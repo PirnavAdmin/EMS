@@ -910,19 +910,32 @@ import { PageSkeleton } from "./components/Skeletons";
 const PUBLIC_ROUTES = new Set([
   "/",
   "/privacy-policy",
+  "/terms-and-conditions",
+  "/terms",
   "/account-deletion",
   "/login",
   "/register",
   "/forgot-password",
   "/otp",
   "/reset-password",
-  "/privacy-policy",
 ]);
+
+const normalizeRoutePath = (pathname) => {
+  const normalized = String(pathname || "/")
+    .trim()
+    .toLowerCase()
+    .replace(/\/+$/, "");
+
+  return normalized || "/";
+};
+
+const isPublicRoute = (pathname) =>
+  PUBLIC_ROUTES.has(normalizeRoutePath(pathname));
 
 const redirectToLoginIfNeeded = () => {
   if (
     typeof window !== "undefined" &&
-    !PUBLIC_ROUTES.has(window.location.pathname)
+    !isPublicRoute(window.location.pathname)
   ) {
     window.location.replace("/login");
   }
@@ -946,7 +959,7 @@ const lazyRoute = (routeName, loader) =>
           endPerformanceTimer(timerLabel);
 
           if (recoverFromChunkLoadError(error)) {
-            return new Promise(() => {});
+            return new Promise(() => { });
           }
 
           throw error;
@@ -964,7 +977,7 @@ const RouteFallback = memo(() => (
 const Register = lazyRoute("register", () => import("./Pages/loginpage/Register"));
 const LandingPage = lazyRoute("landing-page", () => import("./Pages/landing/LandingPage"));
 import PrivacyPolicy from "./Pages/landing/PrivacyPolicy";
-const TermsOfService = lazyRoute("terms-of-service", () => import("./Pages/landing/TermsOfService"));
+import TermsOfService from "./Pages/landing/TermsOfService";
 const AccountDeletion = lazyRoute("account-deletion", () => import("./Pages/landing/AccountDeletion"));
 const Login = lazyRoute("login", () => import("./Pages/loginpage/Login"));
 const ForgotPassword = lazyRoute("forgot-password", () => import("./Pages/loginpage/ForgotPassword"));
@@ -1061,6 +1074,10 @@ const SessionController = () => {
 
     if (isSessionExpired()) {
       handleAutoLogout({
+        redirect:
+          typeof window === "undefined"
+            ? true
+            : !isPublicRoute(window.location.pathname),
         reason: "SessionController detected an expired session",
       });
       return;
@@ -1079,6 +1096,10 @@ const SessionController = () => {
 
       if (isSessionExpired()) {
         handleAutoLogout({
+          redirect:
+            typeof window === "undefined"
+              ? true
+              : !isPublicRoute(window.location.pathname),
           reason: "SessionController detected an expired session",
         });
         return;
@@ -1167,104 +1188,104 @@ function App() {
         <SessionController />
         <Suspense fallback={<RouteFallback />}>
           <Routes>
-          <Route path="/" element={<LandingPage />} />
-           <Route path="/privacy-policy" element={<PrivacyPolicy />} />
-           <Route path="/terms-of-service" element={<TermsOfService />} />
-           <Route path="/terms-and-conditions" element={<TermsOfService />} />
-           <Route path="/terms" element={<TermsOfService />} />
-           <Route path="/account-deletion" element={<AccountDeletion />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route path="/otp" element={<OtpVerification />} />
-          <Route path="/reset-password" element={<ResetPassword />} />
-          <Route path="/access-denied" element={<AccessDenied />} />
-          <Route path="/403" element={<AccessDenied />} />
-          <Route path="/unauthorized" element={<Navigate to="/403" replace />} />
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+            <Route path="/terms-of-service" element={<TermsOfService />} />
+            <Route path="/terms-and-conditions" element={<TermsOfService />} />
+            <Route path="/terms" element={<TermsOfService />} />
+            <Route path="/account-deletion" element={<AccountDeletion />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/otp" element={<OtpVerification />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/access-denied" element={<AccessDenied />} />
+            <Route path="/403" element={<AccessDenied />} />
+            <Route path="/unauthorized" element={<Navigate to="/403" replace />} />
 
-          <Route
-            element={
-            <ProtectedRoute>
-                <ProtectedMainLayout />
-              </ProtectedRoute>
-            }
-          >
-            {/* DASHBOARD */}
-            <Route path="/onboarding" element={<Navigate to="/onboarding/details" replace />} />
-            <Route path="/onboarding/details" element={<OnboardingDetails />} />
-
-            {/* DASHBOARD */}
             <Route
-              path="/dashboard"
               element={
-                <PermissionRoute module="Dashboard">
-                  <Dashboard />
-                </PermissionRoute>
+                <ProtectedRoute>
+                  <ProtectedMainLayout />
+                </ProtectedRoute>
               }
-            />
+            >
+              {/* DASHBOARD */}
+              <Route path="/onboarding" element={<Navigate to="/onboarding/details" replace />} />
+              <Route path="/onboarding/details" element={<OnboardingDetails />} />
 
-            {/* USER DASHBOARD */}
-            <Route
-              path="/user-dashboard"
-              element={<Navigate to="/dashboard" replace />}
-            />
+              {/* DASHBOARD */}
+              <Route
+                path="/dashboard"
+                element={
+                  <PermissionRoute module="Dashboard">
+                    <Dashboard />
+                  </PermissionRoute>
+                }
+              />
 
-            <Route
-              path="/super-admin/dashboard"
-              element={
-                <PermissionRoute module="Dashboard">
-                  <Dashboard />
-                </PermissionRoute>
-              }
-            />
+              {/* USER DASHBOARD */}
+              <Route
+                path="/user-dashboard"
+                element={<Navigate to="/dashboard" replace />}
+              />
 
-            <Route
-              path="/super-admin/profile"
-              element={
-                <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
-                  <SuperAdminProfile />
-                </RoleRoute>
-              }
-            />
+              <Route
+                path="/super-admin/dashboard"
+                element={
+                  <PermissionRoute module="Dashboard">
+                    <Dashboard />
+                  </PermissionRoute>
+                }
+              />
 
-            <Route
-              path="/super-admin/demo-requests"
-              element={
-                <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
-                  <DemoRequests />
-                </RoleRoute>
-              }
-            />
+              <Route
+                path="/super-admin/profile"
+                element={
+                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
+                    <SuperAdminProfile />
+                  </RoleRoute>
+                }
+              />
 
-            <Route
-              path="/admin/dashboard"
-              element={
-                <PermissionRoute module="Dashboard">
-                  <Dashboard />
-                </PermissionRoute>
-              }
-            />
+              <Route
+                path="/super-admin/demo-requests"
+                element={
+                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
+                    <DemoRequests />
+                  </RoleRoute>
+                }
+              />
 
-            <Route
-              path="/employee/dashboard"
-              element={
-                <PermissionRoute module="Dashboard">
-                  <Dashboard />
-                </PermissionRoute>
-              }
-            />
+              <Route
+                path="/admin/dashboard"
+                element={
+                  <PermissionRoute module="Dashboard">
+                    <Dashboard />
+                  </PermissionRoute>
+                }
+              />
 
-            {/* --- old: Admin Management default, replaced by Organizations ---
+              <Route
+                path="/employee/dashboard"
+                element={
+                  <PermissionRoute module="Dashboard">
+                    <Dashboard />
+                  </PermissionRoute>
+                }
+              />
+
+              {/* --- old: Admin Management default, replaced by Organizations ---
             <Route
               path="/super-admin/administration"
               element={<Navigate to="/super-admin/administration/admins" replace />}
             />
             */}
-            <Route
-              path="/super-admin/administration"
-              element={<Navigate to="/super-admin/administration/organizations" replace />}
-            />
-            {/* --- old: Admin Management route, replaced by Organizations ---
+              <Route
+                path="/super-admin/administration"
+                element={<Navigate to="/super-admin/administration/organizations" replace />}
+              />
+              {/* --- old: Admin Management route, replaced by Organizations ---
             <Route
               path="/super-admin/administration/admins"
               element={
@@ -1274,31 +1295,31 @@ function App() {
               }
             />
             */}
-            <Route
-              path="/super-admin/administration/organizations"
-              element={
-                <PermissionRoute module="Admin Management">
-                  <Organizations />
-                </PermissionRoute>
-              }
-            />
-            <Route
-              path="/super-admin/administration/subscriptions"
-              element={
-                <PermissionRoute module="Subscription Management">
-                  <Subscriptions />
-                </PermissionRoute>
-              }
-            />
-            <Route
-              path="/super-admin/administration/permissions"
-              element={
-                <PermissionRoute module="Permissions">
-                  <SuperAdminPermissions />
-                </PermissionRoute>
-              }
-            />
-            {/* <Route
+              <Route
+                path="/super-admin/administration/organizations"
+                element={
+                  <PermissionRoute module="Admin Management">
+                    <Organizations />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="/super-admin/administration/subscriptions"
+                element={
+                  <PermissionRoute module="Subscription Management">
+                    <Subscriptions />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="/super-admin/administration/permissions"
+                element={
+                  <PermissionRoute module="Permissions">
+                    <SuperAdminPermissions />
+                  </PermissionRoute>
+                }
+              />
+              {/* <Route
               path="/super-admin/billing"
               element={
                 isSuperAdmin() || isAdmin() ? (
@@ -1308,27 +1329,27 @@ function App() {
                 )
               }
             /> */}
-            <Route
-              path="/super-admin/settings"
-              element={<Navigate to="/superadmin/settings" replace />}
-            />
-            <Route
-              path="/superadmin/settings"
-              element={
-                <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
-                  <SuperAdminSettingsWorkspace />
-                </RoleRoute>
-              }
-            />
-            <Route
-              path="/super-admin/search"
-              element={
-                <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
-                  <SuperAdminSearch />
-                </RoleRoute>
-              }
-            />
-            {/* --- old: legacy Admin Management route, replaced by Organizations ---
+              <Route
+                path="/super-admin/settings"
+                element={<Navigate to="/superadmin/settings" replace />}
+              />
+              <Route
+                path="/superadmin/settings"
+                element={
+                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
+                    <SuperAdminSettingsWorkspace />
+                  </RoleRoute>
+                }
+              />
+              <Route
+                path="/super-admin/search"
+                element={
+                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
+                    <SuperAdminSearch />
+                  </RoleRoute>
+                }
+              />
+              {/* --- old: legacy Admin Management route, replaced by Organizations ---
             <Route
               path="/admin-management"
               element={
@@ -1338,437 +1359,437 @@ function App() {
               }
             />
             */}
-            <Route
-              path="/subscription-management"
-              element={
-                <PermissionRoute module="Subscription Management">
-                  <Subscriptions />
-                </PermissionRoute>
-              }
-            />
-            <Route
-              path="/permissions"
-              element={
-                <PermissionRoute module="Permissions">
-                  <SuperAdminPermissions />
-                </PermissionRoute>
-              }
-            />
-            <Route
-              path="/super-admin/*"
-              element={<Navigate to="/super-admin/dashboard" replace />}
-            />
+              <Route
+                path="/subscription-management"
+                element={
+                  <PermissionRoute module="Subscription Management">
+                    <Subscriptions />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="/permissions"
+                element={
+                  <PermissionRoute module="Permissions">
+                    <SuperAdminPermissions />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="/super-admin/*"
+                element={<Navigate to="/super-admin/dashboard" replace />}
+              />
 
-            {/* EMPLOYEES */}
-            <Route
-              path="/employees"
-              element={
-                <PermissionRoute module="Employees">
-                  <EmployeeList />
-                </PermissionRoute>
-              }
-            />
+              {/* EMPLOYEES */}
+              <Route
+                path="/employees"
+                element={
+                  <PermissionRoute module="Employees">
+                    <EmployeeList />
+                  </PermissionRoute>
+                }
+              />
 
-            <Route
-              path="/employee-permissions/:id/:roleName"
-              element={
-                <PermissionRoute module="Screen Permissions">
-                  <ScreenPermissions />
-                </PermissionRoute>
-              }
-            />
+              <Route
+                path="/employee-permissions/:id/:roleName"
+                element={
+                  <PermissionRoute module="Screen Permissions">
+                    <ScreenPermissions />
+                  </PermissionRoute>
+                }
+              />
 
-            {/* ADD EMPLOYEE ROUTES */}
-            <Route
-              path="/add-employee"
-              element={
-                hasRole(ROLES.USER, ROLES.EMPLOYEE) ? (
-                  <AddEmployee />
-                ) : (
+              {/* ADD EMPLOYEE ROUTES */}
+              <Route
+                path="/add-employee"
+                element={
+                  hasRole(ROLES.USER, ROLES.EMPLOYEE) ? (
+                    <AddEmployee />
+                  ) : (
+                    <PermissionRoute module="Add Employee">
+                      <AddEmployee />
+                    </PermissionRoute>
+                  )
+                }
+              />
+
+              {/* VIEW / EDIT EMPLOYEE FULL DETAIL */}
+              <Route
+                path="/add-employee/:id"
+                element={
                   <PermissionRoute module="Add Employee">
                     <AddEmployee />
                   </PermissionRoute>
-                )
-              }
-            />
+                }
+              />
 
-            {/* VIEW / EDIT EMPLOYEE FULL DETAIL */}
-            <Route
-              path="/add-employee/:id"
-              element={
-                <PermissionRoute module="Add Employee">
-                  <AddEmployee />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/departments"
-              element={
-                <PermissionRoute module="Departments">
-                  <Departments />
-                </PermissionRoute>
-              }
-            />
-
-            {/* COMPANY */}
-            <Route
-              path="/company"
-              element={
-                <PermissionRoute module="Company Details">
-                  <CompanyDetails />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/projects"
-              element={
-                <PermissionRoute module="Projects">
-                  <Projects />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/admin/onboarding"
-              element={
-                <PermissionRoute module="Onboarding List">
-                  <AdminOnboardingList />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/admin/onboarding/:onboardingId"
-              element={
-                <PermissionRoute module="Onboarding List">
-                  <AdminOnboardingDetails />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/roles/:roleName"
-              element={
-                <PermissionRoute module="Screen Permissions">
-                  <ScreenPermissions />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/projects/:projectId"
-              element={
-                <PermissionRoute module="Projects">
-                  <ProjectDetails />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/holidays"
-              element={
-                <PermissionRoute module="Holidays">
-                  <Holidays />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/user-holidays"
-              element={
-                <PermissionRoute module="User Holidays">
-                  <UserHolidays />
-                </PermissionRoute>
-              }
-            />
-
-            {/* MASTERS */}
-            <Route
-              path="/roles"
-              element={
-                <PermissionRoute module="Roles">
-                  <Roles />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/assets"
-              element={
-                <PermissionRoute module="Assets">
-                  <Assets />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/clients"
-              element={
-                <PermissionRoute module="Clients">
-                  <Clients />
-                </PermissionRoute>
-              }
-            />
-
-            {/* ATTENDANCE */}
-            <Route
-              path="/attendance"
-              element={
-                <PermissionRoute module="Attendance">
-                  <Attendance />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/user-attendance"
-              element={
-                <PermissionRoute module="User Attendance">
-                  <UserAttendance />
-                </PermissionRoute>
-              }
-            />
-
-            {/* TEAMS */}
-            <Route
-              path="/teams"
-              element={
-                <PermissionRoute module="Teams">
-                  <Teams />
-                </PermissionRoute>
-              }
-            />
-            <Route
-              path="/teams/:teamId"
-              element={
-                <PermissionRoute module="Teams">
-                  <TeamDetails />
-                </PermissionRoute>
-              }
-            />
-            <Route
-              path="/my-team"
-              element={<MyTeam />}
-            />
-
-            {/* LEAVE */}
-            <Route
-              path="/leave-management"
-              element={
-                <PermissionRoute module="Leave Management">
-                  <LeaveManagement />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/user-leave-management"
-              element={
-                <PermissionRoute module="User Leave Management">
-                  <UserLeaveManagement />
-                </PermissionRoute>
-              }
-            />
-
-            {/* TICKETS */}
-            <Route
-              path="/admin/tickets"
-              element={
-                <PermissionRoute module="All Tickets">
-                  <TicketManagement />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/admin/tickets/:ticketId"
-              element={
-                <PermissionRoute module="All Tickets">
-                  <TicketDetails />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/admin/tickets/edit/:ticketId"
-              element={
-                <PermissionRoute module="All Tickets">
-                  <EditTicket />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/employee/my-tickets"
-              element={
-                <PermissionRoute module="My Tickets">
-                  <MyTickets />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/employee/my-tickets/:ticketId"
-              element={
-                <PermissionRoute module="My Tickets">
-                  <MyTickets />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/employee/my-tickets/edit/:ticketId"
-              element={
-                <PermissionRoute module="My Tickets">
-                  <EditTicket />
-                </PermissionRoute>
-              }
-            />
-
-            {/* PAYROLL */}
-            <Route
-              path="/payroll"
-              element={
-                <PermissionRoute module="Payroll">
-                  <Payroll />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/user-payslip"
-              element={
-                <PermissionRoute module="User Payslip">
-                  <UserPayslip />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/performance"
-              element={
-                <PermissionRoute module="Performance">
-                  <Performance />
-                </PermissionRoute>
-              }
-            />
-            <Route path="/apply-resignation" element={<PermissionRoute module="My Resignation"><ApplyResignation /></PermissionRoute>} />
-            <Route path="/resignations" element={<PermissionRoute module="EmployeeExit"><ResignationManagement /></PermissionRoute>} />
-            <Route path="/resignations/:id" element={<ResignationDetailsRoute />} />
-            <Route path="/clearances/pending" element={<PermissionRoute module="Employee Clearance"><PendingClearances /></PermissionRoute>} />
-            <Route path="/clearances/completed" element={<PermissionRoute module="Employee Clearance"><CompletedClearances /></PermissionRoute>} />
-            <Route path="/exit-interviews" element={<PermissionRoute module="Exit Interview"><ExitInterviews /></PermissionRoute>} />
-            <Route path="/exit-interviews/:id" element={<PermissionRoute module="Exit Interview"><ExitInterviewDetails /></PermissionRoute>} />
-            <Route path="/settlements" element={<PermissionRoute module={EMPLOYEE_EXIT_MODULE}><Settlements /></PermissionRoute>} />
-            <Route path="/settlements/:id" element={isEmployee() ? <PermissionRoute module="My Resignation"><SettlementDetails /></PermissionRoute> : <PermissionRoute module={EMPLOYEE_EXIT_MODULE}><SettlementDetails /></PermissionRoute>} />
-
-            {/* OTHER */}
-            <Route
-              path="/notifications"
-              element={
-                <PermissionRoute module="Notifications">
-                  <Notifications />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/user-notifications"
-              element={
-                <PermissionRoute module="User Notifications">
-                  <UserNotifications />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/offer-letters"
-              element={
-                <PermissionRoute module="Offer Letters">
-                  <OfferLetters />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/reports"
-              element={
-                <PermissionRoute module="Reports">
-                  <Reports />
-                </PermissionRoute>
-              }
-            />
-
-            <Route
-              path="/audit-logs"
-              element={
-                <RoleRoute allowedRoles={[ROLES.ADMIN]}>
-                  <PermissionRoute module="Audit Logs">
-                    <AuditLogs />
+              <Route
+                path="/departments"
+                element={
+                  <PermissionRoute module="Departments">
+                    <Departments />
                   </PermissionRoute>
-                </RoleRoute>
-              }
-            />
+                }
+              />
 
-            <Route
-              path="/settings"
-              element={
-                <AdminSettingsRoute>
-                  <SettingsPage />
-                </AdminSettingsRoute>
-              }
-            />
-            <Route
-              path="/settings/resignation"
-              element={
-                <AdminSettingsRoute>
-                  <HrmsSettingsPage moduleKey="resignation" />
-                </AdminSettingsRoute>
-              }
-            />
-            <Route
-              path="/settings/employee-clearance"
-              element={
-                <AdminSettingsRoute>
-                  <HrmsSettingsPage moduleKey="employeeClearance" />
-                </AdminSettingsRoute>
-              }
-            />
-            <Route
-              path="/settings/exit-interview"
-              element={
-                <AdminSettingsRoute>
-                  <HrmsSettingsPage moduleKey="exitInterview" />
-                </AdminSettingsRoute>
-              }
-            />
-            <Route
-              path="/settings/full-final-settlement"
-              element={
-                <AdminSettingsRoute>
-                  <HrmsSettingsPage moduleKey="fullFinalSettlement" />
-                </AdminSettingsRoute>
-              }
-            />
-            <Route
-              path="/settings/shift"
-              element={
-                <AdminSettingsRoute>
-                  <HrmsSettingsPage shiftMode />
-                </AdminSettingsRoute>
-              }
-            />
-            <Route
-              path="/settings/templates"
-              element={
-                <AdminSettingsRoute>
-                  <TemplateSettingsPage />
-                </AdminSettingsRoute>
-              }
-            />
-          </Route>
+              {/* COMPANY */}
+              <Route
+                path="/company"
+                element={
+                  <PermissionRoute module="Company Details">
+                    <CompanyDetails />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/projects"
+                element={
+                  <PermissionRoute module="Projects">
+                    <Projects />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/admin/onboarding"
+                element={
+                  <PermissionRoute module="Onboarding List">
+                    <AdminOnboardingList />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/admin/onboarding/:onboardingId"
+                element={
+                  <PermissionRoute module="Onboarding List">
+                    <AdminOnboardingDetails />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/roles/:roleName"
+                element={
+                  <PermissionRoute module="Screen Permissions">
+                    <ScreenPermissions />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/projects/:projectId"
+                element={
+                  <PermissionRoute module="Projects">
+                    <ProjectDetails />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/holidays"
+                element={
+                  <PermissionRoute module="Holidays">
+                    <Holidays />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/user-holidays"
+                element={
+                  <PermissionRoute module="User Holidays">
+                    <UserHolidays />
+                  </PermissionRoute>
+                }
+              />
+
+              {/* MASTERS */}
+              <Route
+                path="/roles"
+                element={
+                  <PermissionRoute module="Roles">
+                    <Roles />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/assets"
+                element={
+                  <PermissionRoute module="Assets">
+                    <Assets />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/clients"
+                element={
+                  <PermissionRoute module="Clients">
+                    <Clients />
+                  </PermissionRoute>
+                }
+              />
+
+              {/* ATTENDANCE */}
+              <Route
+                path="/attendance"
+                element={
+                  <PermissionRoute module="Attendance">
+                    <Attendance />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/user-attendance"
+                element={
+                  <PermissionRoute module="User Attendance">
+                    <UserAttendance />
+                  </PermissionRoute>
+                }
+              />
+
+              {/* TEAMS */}
+              <Route
+                path="/teams"
+                element={
+                  <PermissionRoute module="Teams">
+                    <Teams />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="/teams/:teamId"
+                element={
+                  <PermissionRoute module="Teams">
+                    <TeamDetails />
+                  </PermissionRoute>
+                }
+              />
+              <Route
+                path="/my-team"
+                element={<MyTeam />}
+              />
+
+              {/* LEAVE */}
+              <Route
+                path="/leave-management"
+                element={
+                  <PermissionRoute module="Leave Management">
+                    <LeaveManagement />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/user-leave-management"
+                element={
+                  <PermissionRoute module="User Leave Management">
+                    <UserLeaveManagement />
+                  </PermissionRoute>
+                }
+              />
+
+              {/* TICKETS */}
+              <Route
+                path="/admin/tickets"
+                element={
+                  <PermissionRoute module="All Tickets">
+                    <TicketManagement />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/admin/tickets/:ticketId"
+                element={
+                  <PermissionRoute module="All Tickets">
+                    <TicketDetails />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/admin/tickets/edit/:ticketId"
+                element={
+                  <PermissionRoute module="All Tickets">
+                    <EditTicket />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/employee/my-tickets"
+                element={
+                  <PermissionRoute module="My Tickets">
+                    <MyTickets />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/employee/my-tickets/:ticketId"
+                element={
+                  <PermissionRoute module="My Tickets">
+                    <MyTickets />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/employee/my-tickets/edit/:ticketId"
+                element={
+                  <PermissionRoute module="My Tickets">
+                    <EditTicket />
+                  </PermissionRoute>
+                }
+              />
+
+              {/* PAYROLL */}
+              <Route
+                path="/payroll"
+                element={
+                  <PermissionRoute module="Payroll">
+                    <Payroll />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/user-payslip"
+                element={
+                  <PermissionRoute module="User Payslip">
+                    <UserPayslip />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/performance"
+                element={
+                  <PermissionRoute module="Performance">
+                    <Performance />
+                  </PermissionRoute>
+                }
+              />
+              <Route path="/apply-resignation" element={<PermissionRoute module="My Resignation"><ApplyResignation /></PermissionRoute>} />
+              <Route path="/resignations" element={<PermissionRoute module="EmployeeExit"><ResignationManagement /></PermissionRoute>} />
+              <Route path="/resignations/:id" element={<ResignationDetailsRoute />} />
+              <Route path="/clearances/pending" element={<PermissionRoute module="Employee Clearance"><PendingClearances /></PermissionRoute>} />
+              <Route path="/clearances/completed" element={<PermissionRoute module="Employee Clearance"><CompletedClearances /></PermissionRoute>} />
+              <Route path="/exit-interviews" element={<PermissionRoute module="Exit Interview"><ExitInterviews /></PermissionRoute>} />
+              <Route path="/exit-interviews/:id" element={<PermissionRoute module="Exit Interview"><ExitInterviewDetails /></PermissionRoute>} />
+              <Route path="/settlements" element={<PermissionRoute module={EMPLOYEE_EXIT_MODULE}><Settlements /></PermissionRoute>} />
+              <Route path="/settlements/:id" element={isEmployee() ? <PermissionRoute module="My Resignation"><SettlementDetails /></PermissionRoute> : <PermissionRoute module={EMPLOYEE_EXIT_MODULE}><SettlementDetails /></PermissionRoute>} />
+
+              {/* OTHER */}
+              <Route
+                path="/notifications"
+                element={
+                  <PermissionRoute module="Notifications">
+                    <Notifications />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/user-notifications"
+                element={
+                  <PermissionRoute module="User Notifications">
+                    <UserNotifications />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/offer-letters"
+                element={
+                  <PermissionRoute module="Offer Letters">
+                    <OfferLetters />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/reports"
+                element={
+                  <PermissionRoute module="Reports">
+                    <Reports />
+                  </PermissionRoute>
+                }
+              />
+
+              <Route
+                path="/audit-logs"
+                element={
+                  <RoleRoute allowedRoles={[ROLES.ADMIN]}>
+                    <PermissionRoute module="Audit Logs">
+                      <AuditLogs />
+                    </PermissionRoute>
+                  </RoleRoute>
+                }
+              />
+
+              <Route
+                path="/settings"
+                element={
+                  <AdminSettingsRoute>
+                    <SettingsPage />
+                  </AdminSettingsRoute>
+                }
+              />
+              <Route
+                path="/settings/resignation"
+                element={
+                  <AdminSettingsRoute>
+                    <HrmsSettingsPage moduleKey="resignation" />
+                  </AdminSettingsRoute>
+                }
+              />
+              <Route
+                path="/settings/employee-clearance"
+                element={
+                  <AdminSettingsRoute>
+                    <HrmsSettingsPage moduleKey="employeeClearance" />
+                  </AdminSettingsRoute>
+                }
+              />
+              <Route
+                path="/settings/exit-interview"
+                element={
+                  <AdminSettingsRoute>
+                    <HrmsSettingsPage moduleKey="exitInterview" />
+                  </AdminSettingsRoute>
+                }
+              />
+              <Route
+                path="/settings/full-final-settlement"
+                element={
+                  <AdminSettingsRoute>
+                    <HrmsSettingsPage moduleKey="fullFinalSettlement" />
+                  </AdminSettingsRoute>
+                }
+              />
+              <Route
+                path="/settings/shift"
+                element={
+                  <AdminSettingsRoute>
+                    <HrmsSettingsPage shiftMode />
+                  </AdminSettingsRoute>
+                }
+              />
+              <Route
+                path="/settings/templates"
+                element={
+                  <AdminSettingsRoute>
+                    <TemplateSettingsPage />
+                  </AdminSettingsRoute>
+                }
+              />
+            </Route>
 
           </Routes>
         </Suspense>
