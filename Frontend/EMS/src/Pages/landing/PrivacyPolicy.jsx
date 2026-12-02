@@ -10,7 +10,7 @@ const PrivacyPolicy = () => {
   return (
     <div className="privacy-policy-page privacy-policy-doc-page">
       {/* ================= MAIN NAVIGATION BAR ================= */}
-      <LandingNavbar />
+      <LandingNavbar fixed />
 
       {/* ================= DOCUMENT CONTAINER ================= */}
       <main className="privacy-policy-doc-main">

@@ -1149,11 +1149,22 @@
    page styles completely intact.
    ========================================================= */
 
-html:has(.privacy-policy-doc-page),
-body:has(.privacy-policy-doc-page),
-#root:has(.privacy-policy-doc-page),
 .privacy-policy-doc-page {
-  overflow-x: clip !important;
+  overflow-x: clip;
+}
+
+.privacy-policy-doc-page .landing-navbar.landing-navbar--fixed {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  z-index: 9999;
+}
+
+.privacy-policy-doc-page .landing-navbar-spacer {
+  width: 100%;
+  flex-shrink: 0;
 }
 
 .privacy-policy-doc-main {
