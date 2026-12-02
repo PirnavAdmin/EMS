@@ -16,6 +16,10 @@ public interface IEmployeeLeaveService
 
     Task<IActionResult> CancelLeave(int id, ClaimsPrincipal user);
 
+    Task<IActionResult> RevokeLeave(int id, string? revokeRemark, ClaimsPrincipal user);
+    Task<IActionResult> RevokeWFH(int id, string? revokeRemark, ClaimsPrincipal user);
+
+
     //Task<IActionResult> GetBalance(ClaimsPrincipal user);
     Task<IActionResult> UpdateStatus(
         LeaveApprovalDto dto,

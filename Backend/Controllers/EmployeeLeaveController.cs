@@ -222,6 +222,73 @@ public class EmployeeLeaveController : ControllerBase
         return await _service.GetEmployeeLeaveDetails(employeeId, User);
     }
 
+    // Revoke an approved leave request back to Pending
+
+    [Authorize]
+
+    [Permission(ModuleIds.LeaveManagement, PermissionAction.Edit)]
+
+    [HttpPut("revoke/{id}")]
+
+    public async Task<IActionResult> RevokeLeave(
+
+         int id,
+
+         [FromQuery] string? revokeRemark = null)
+
+    {
+
+        var existingLeave = await _context.EmployeeLeaves.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id);
+
+        var oldValues = existingLeave != null ? new
+
+        {
+
+            existingLeave.Status,
+
+            existingLeave.ApprovedBy,
+
+            existingLeave.ApprovedOn,
+
+            existingLeave.ApprovedType,
+
+            existingLeave.PaidLeaveDays,
+
+            existingLeave.LOPDays,
+
+            existingLeave.ApprovalRemarks
+
+        } : null;
+
+        var result = await _service.RevokeLeave(id, revokeRemark, User);
+
+        if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
+
+        {
+
+            await _auditLogService.LogUpdateAsync(
+
+                module: "LeaveManagement",
+
+                entityName: "EmployeeLeave",
+
+                entityId: id.ToString(),
+
+                description: $"Leave request {id} revoked from '{existingLeave?.Status}' back to 'Pending'. Remark: {revokeRemark ?? "None"}",
+
+                oldValues: oldValues,
+
+                newValues: new { Status = "Pending", ApprovalRemarks = revokeRemark },
+
+                user: User);
+
+        }
+
+        return result;
+
+    }
+
+
     //[Authorize]
     //[Permission(ModuleIds.LeaveManagement, PermissionAction.View)]
     [HttpGet("export")]
@@ -358,6 +425,70 @@ public class EmployeeLeaveController : ControllerBase
         return result;
 
     }
+
+    // Revoke an approved WFH request back to Pending
+
+    [Authorize]
+
+    [Permission(ModuleIds.LeaveManagement, PermissionAction.Edit)]
+
+    [HttpPut("revoke-wfh/{id}")]
+
+    public async Task<IActionResult> RevokeWFH(
+
+         int id,
+
+         [FromQuery] string? revokeRemark = null)
+
+    {
+
+        var existingWFH = await _context.WorkFromHomeRequests.AsNoTracking().FirstOrDefaultAsync(w => w.Id == id);
+
+        var oldValues = existingWFH != null ? new
+
+        {
+
+            existingWFH.Status,
+
+            existingWFH.ApprovedBy,
+
+            existingWFH.ApprovedOn,
+
+            existingWFH.ApprovedType,
+
+            existingWFH.ApprovalRemarks
+
+        } : null;
+
+        var result = await _service.RevokeWFH(id, revokeRemark, User);
+
+        if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
+
+        {
+
+            await _auditLogService.LogUpdateAsync(
+
+                module: "WorkFromHome",
+
+                entityName: "WorkFromHomeRequest",
+
+                entityId: id.ToString(),
+
+                description: $"WFH request {id} revoked from '{existingWFH?.Status}' back to 'Pending'. Remark: {revokeRemark ?? "None"}",
+
+                oldValues: oldValues,
+
+                newValues: new { Status = "Pending", ApprovalRemarks = revokeRemark },
+
+                user: User);
+
+        }
+
+        return result;
+
+    }
+
+
     //[Authorize]
     //[Permission(ModuleIds.LeaveManagement, PermissionAction.Edit)]
 

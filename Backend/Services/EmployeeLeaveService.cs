@@ -4019,3 +4019,640 @@ by the external approver.
 
 }
 
+private static bool IsSuperAdminUser(ClaimsPrincipal user)
+
+{
+
+    var roleClaim = user.FindFirst(ClaimTypes.Role)?.Value
+
+                    ?? user.FindFirst("role")?.Value;
+
+    return string.Equals(roleClaim, "SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+
+           user.HasClaim(c => c.Type == "SuperAdminId");
+
+}
+
+private static bool IsRevocableStatus(string? status)
+
+{
+
+    if (string.IsNullOrWhiteSpace(status)) return false;
+
+    return status.StartsWith("Approved", StringComparison.OrdinalIgnoreCase) ||
+
+           status.StartsWith("Rejected", StringComparison.OrdinalIgnoreCase);
+
+}
+
+private async Task<bool> IsRecordInTenantAsync(
+
+     int? recordOrganizationId,
+
+     string? employeeId,
+
+     int? orgId,
+
+     List<int> adminIds)
+
+{
+
+    if (recordOrganizationId.HasValue)
+
+    {
+
+        return orgId.HasValue && recordOrganizationId.Value == orgId.Value;
+
+    }
+
+    if (string.IsNullOrWhiteSpace(employeeId))
+
+    {
+
+        return false;
+
+    }
+
+    return await CurrentUserHelper.FilterEmployeesByTenant(_context, orgId, adminIds)
+
+        .AnyAsync(e => e.Employee_Id == employeeId);
+
+}
+
+public async Task<IActionResult> RevokeLeave(int id, string? revokeRemark, ClaimsPrincipal user)
+
+{
+
+    if (user?.Identity == null || !user.Identity.IsAuthenticated)
+
+    {
+
+        return new UnauthorizedResult();
+
+    }
+
+    bool isSuperAdmin = IsSuperAdminUser(user);
+
+    var (orgId, adminIds) = await CurrentUserHelper.GetTenantContextAsync(_context, user);
+
+    if (!isSuperAdmin && !orgId.HasValue && (adminIds == null || !adminIds.Any()))
+
+    {
+
+        return new ObjectResult(new { message = "Tenant context could not be resolved." })
+
+        {
+
+            StatusCode = StatusCodes.Status403Forbidden
+
+        };
+
+    }
+
+    var leave = await _context.EmployeeLeaves
+
+        .AsNoTracking()
+
+        .FirstOrDefaultAsync(x => x.Id == id);
+
+    if (leave == null)
+
+        return new NotFoundObjectResult("Leave not found");
+
+    if (!isSuperAdmin && !await IsRecordInTenantAsync(leave.OrganizationId, leave.EmployeeId, orgId, adminIds))
+
+    {
+
+        return new NotFoundObjectResult("Leave not found");
+
+    }
+
+    if (!IsRevocableStatus(leave.Status))
+
+    {
+
+        return new BadRequestObjectResult("Only approved or rejected leaves can be revoked.");
+
+    }
+
+    bool wasApproved = leave.Status!.StartsWith("Approved", StringComparison.OrdinalIgnoreCase);
+
+    var trimmedRemark = string.IsNullOrWhiteSpace(revokeRemark) ? null : revokeRemark.Trim();
+
+    var restoredLeaveType = !string.IsNullOrWhiteSpace(leave.RequestedType)
+
+        ? leave.RequestedType
+
+        : leave.LeaveType;
+
+    var strategy = _context.Database.CreateExecutionStrategy();
+
+    return await strategy.ExecuteAsync<IActionResult>(async () =>
+
+    {
+
+        _context.ChangeTracker.Clear();
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        try
+
+        {
+
+            IQueryable<EmployeeLeave> targetQuery = _context.EmployeeLeaves.Where(l =>
+
+                l.Id == id &&
+
+                l.Status != null &&
+
+                (l.Status.StartsWith("Approved") || l.Status.StartsWith("Rejected")));
+
+            if (!isSuperAdmin)
+
+            {
+
+                targetQuery = targetQuery.Where(l =>
+
+                    (l.OrganizationId.HasValue && orgId.HasValue && l.OrganizationId.Value == orgId.Value) ||
+
+                    (!l.OrganizationId.HasValue && !string.IsNullOrWhiteSpace(l.EmployeeId) &&
+
+                     CurrentUserHelper.FilterEmployeesByTenant(_context, orgId, adminIds)
+
+                         .Any(e => e.Employee_Id == l.EmployeeId)));
+
+            }
+
+            int affectedRows = await targetQuery.ExecuteUpdateAsync(setters => setters
+
+                .SetProperty(l => l.Status, "Pending")
+
+                .SetProperty(l => l.ManagerStatus, "Pending")
+
+                .SetProperty(l => l.HRStatus, "Pending")
+
+                .SetProperty(l => l.ApprovedBy, (string?)null)
+
+                .SetProperty(l => l.ApprovedOn, (DateTime?)null)
+
+                .SetProperty(l => l.ApprovalRemarks, trimmedRemark)
+
+                .SetProperty(l => l.ApprovedType, (string?)null)
+
+                .SetProperty(l => l.PaidLeaveDays, 0)
+
+                .SetProperty(l => l.LOPDays, 0)
+
+                .SetProperty(l => l.LeaveType, restoredLeaveType));
+
+            if (affectedRows == 0)
+
+            {
+
+                await transaction.RollbackAsync();
+
+                return new BadRequestObjectResult("Only approved or rejected leaves can be revoked.");
+
+            }
+
+            // Restore deducted paid leave balance when the request was approved as Leave
+
+            if (wasApproved &&
+
+                leave.PaidLeaveDays > 0 &&
+
+                !string.Equals(leave.ApprovedType, "WFH", StringComparison.OrdinalIgnoreCase))
+
+            {
+
+                await _leaveBalanceService.RestoreLeaveAsync(leave);
+
+            }
+
+            if (!string.IsNullOrWhiteSpace(leave.EmployeeId))
+
+            {
+
+                if (wasApproved)
+
+                {
+
+                    await RevertApprovedAttendanceAsync(
+
+                        leave.EmployeeId,
+
+                        leave.FromDate,
+
+                        leave.ToDate,
+
+                        "OL", "LOP", "WFH");
+
+                }
+
+                _context.UserNotifications.Add(new UserNotification
+
+                {
+
+                    Employee_Id = leave.EmployeeId,
+
+                    Title = wasApproved ? "Leave Approval Revoked" : "Leave Rejection Revoked",
+
+                    Message = $"Your {(wasApproved ? "approved" : "rejected")} leave request ({leave.FromDate:dd-MMM-yyyy} to {leave.ToDate:dd-MMM-yyyy}) has been revoked and reset to Pending.",
+
+                    IsRead = false,
+
+                    CreatedAt = DateTime.UtcNow
+
+                });
+
+            }
+
+            await _context.SaveChangesAsync();
+
+            await transaction.CommitAsync();
+
+            return new OkObjectResult(new
+
+            {
+
+                message = "Leave request revoked and reset to Pending.",
+
+                status = "Pending"
+
+            });
+
+        }
+
+        catch
+
+        {
+
+            await transaction.RollbackAsync();
+
+            throw;
+
+        }
+
+    });
+
+}
+
+public async Task<IActionResult> RevokeWFH(int id, string? revokeRemark, ClaimsPrincipal user)
+
+{
+
+    if (user?.Identity == null || !user.Identity.IsAuthenticated)
+
+    {
+
+        return new UnauthorizedResult();
+
+    }
+
+    bool isSuperAdmin = IsSuperAdminUser(user);
+
+    var (orgId, adminIds) = await CurrentUserHelper.GetTenantContextAsync(_context, user);
+
+    if (!isSuperAdmin && !orgId.HasValue && (adminIds == null || !adminIds.Any()))
+
+    {
+
+        return new ObjectResult(new { message = "Tenant context could not be resolved." })
+
+        {
+
+            StatusCode = StatusCodes.Status403Forbidden
+
+        };
+
+    }
+
+    var request = await _context.WorkFromHomeRequests
+
+        .AsNoTracking()
+
+        .FirstOrDefaultAsync(x => x.Id == id);
+
+    if (request == null)
+
+        return new NotFoundObjectResult("WFH request not found");
+
+    if (!isSuperAdmin && !await IsRecordInTenantAsync(request.OrganizationId, request.EmployeeId, orgId, adminIds))
+
+    {
+
+        return new NotFoundObjectResult("WFH request not found");
+
+    }
+
+    if (!IsRevocableStatus(request.Status))
+
+    {
+
+        return new BadRequestObjectResult("Only approved or rejected WFH requests can be revoked.");
+
+    }
+
+    bool wasApproved = request.Status!.StartsWith("Approved", StringComparison.OrdinalIgnoreCase);
+
+    var trimmedRemark = string.IsNullOrWhiteSpace(revokeRemark) ? null : revokeRemark.Trim();
+
+    var restoredLeaveType = string.IsNullOrWhiteSpace(request.RequestedType) ? "WFH" : request.RequestedType;
+
+    bool wasApprovedAsLeave = wasApproved && (string.Equals(request.ApprovedType, "Leave", StringComparison.OrdinalIgnoreCase) ||
+
+        request.Status.StartsWith("Approved As Leave", StringComparison.OrdinalIgnoreCase));
+
+    var strategy = _context.Database.CreateExecutionStrategy();
+
+    return await strategy.ExecuteAsync<IActionResult>(async () =>
+
+    {
+
+        _context.ChangeTracker.Clear();
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        try
+
+        {
+
+            IQueryable<WorkFromHomeRequest> targetQuery = _context.WorkFromHomeRequests.Where(w =>
+
+                w.Id == id &&
+
+                w.Status != null &&
+
+                (w.Status.StartsWith("Approved") || w.Status.StartsWith("Rejected")));
+
+            if (!isSuperAdmin)
+
+            {
+
+                targetQuery = targetQuery.Where(w =>
+
+                    (w.OrganizationId.HasValue && orgId.HasValue && w.OrganizationId.Value == orgId.Value) ||
+
+                    (!w.OrganizationId.HasValue && !string.IsNullOrWhiteSpace(w.EmployeeId) &&
+
+                     CurrentUserHelper.FilterEmployeesByTenant(_context, orgId, adminIds)
+
+                         .Any(e => e.Employee_Id == w.EmployeeId)));
+
+            }
+
+            int affectedRows = await targetQuery.ExecuteUpdateAsync(setters => setters
+
+                .SetProperty(w => w.Status, "Pending")
+
+                .SetProperty(w => w.ManagerStatus, "Pending")
+
+                .SetProperty(w => w.HRStatus, "Pending")
+
+                .SetProperty(w => w.ApprovedBy, (string?)null)
+
+                .SetProperty(w => w.ApprovedOn, (DateTime?)null)
+
+                .SetProperty(w => w.ApprovalRemarks, trimmedRemark)
+
+                .SetProperty(w => w.ApprovedType, (string?)null)
+
+                .SetProperty(w => w.LeaveType, restoredLeaveType));
+
+            if (affectedRows == 0)
+
+            {
+
+                await transaction.RollbackAsync();
+
+                return new BadRequestObjectResult("Only approved or rejected WFH requests can be revoked.");
+
+            }
+
+            // If WFH was approved as Leave, uniquely identify and remove the linked EmployeeLeave and restore its balance
+
+            if (wasApprovedAsLeave)
+
+            {
+
+                IQueryable<EmployeeLeave> linkedQuery = _context.EmployeeLeaves.Where(l =>
+
+                    l.EmployeeId == request.EmployeeId &&
+
+                    l.FromDate.Date == request.FromDate.Date &&
+
+                    l.ToDate.Date == request.ToDate.Date &&
+
+                    l.LeaveType == "Leave");
+
+                if (!isSuperAdmin)
+
+                {
+
+                    linkedQuery = linkedQuery.Where(l =>
+
+                        (l.OrganizationId.HasValue && orgId.HasValue && l.OrganizationId.Value == orgId.Value) ||
+
+                        (!l.OrganizationId.HasValue && !string.IsNullOrWhiteSpace(l.EmployeeId) &&
+
+                         CurrentUserHelper.FilterEmployeesByTenant(_context, orgId, adminIds)
+
+                             .Any(e => e.Employee_Id == l.EmployeeId)));
+
+                }
+
+                if (string.Equals(request.ApprovedType, "Leave", StringComparison.OrdinalIgnoreCase))
+
+                {
+
+                    // Path A: WFHMailAction sets ApprovedType = "Leave", Status = "Approved As Leave By {email}", ApprovalToken = null
+
+                    linkedQuery = linkedQuery.Where(l =>
+
+                        l.ApprovedType == "Leave" &&
+
+                        l.Status != null &&
+
+                        l.Status.StartsWith("Approved As Leave") &&
+
+                        l.ApprovedBy == request.ApprovedBy &&
+
+                        (!request.OrganizationId.HasValue || l.OrganizationId == request.OrganizationId.Value));
+
+                }
+
+                else
+
+                {
+
+                    // Path B: UpdateWFHStatus leaves ApprovedType = null, sets Status = "Approved", copies ApprovalToken
+
+                    linkedQuery = linkedQuery.Where(l =>
+
+                        l.ApprovedType == null &&
+
+                        l.Status == "Approved" &&
+
+                        l.ApprovedBy == request.ApprovedBy &&
+
+                        (request.OrganizationId.HasValue
+
+                            ? l.OrganizationId == request.OrganizationId.Value
+
+                            : (!orgId.HasValue || l.OrganizationId == orgId.Value)));
+
+                    if (!string.IsNullOrWhiteSpace(request.ApprovalToken))
+
+                    {
+
+                        linkedQuery = linkedQuery.Where(l => l.ApprovalToken == request.ApprovalToken);
+
+                    }
+
+                }
+
+                var matches = await linkedQuery.ToListAsync();
+
+                if (matches.Count != 1)
+
+                {
+
+                    await transaction.RollbackAsync();
+
+                    return new BadRequestObjectResult("Unable to uniquely identify linked leave record for this WFH request.");
+
+                }
+
+                var linkedLeave = matches[0];
+
+                if (linkedLeave.PaidLeaveDays > 0)
+
+                {
+
+                    await _leaveBalanceService.RestoreLeaveAsync(linkedLeave);
+
+                }
+
+                _context.EmployeeLeaves.Remove(linkedLeave);
+
+            }
+
+            if (wasApproved)
+
+            {
+
+                await RevertApprovedAttendanceAsync(
+
+                    request.EmployeeId,
+
+                    request.FromDate,
+
+                    request.ToDate,
+
+                    "WFH", "OL", "LOP");
+
+            }
+
+            _context.UserNotifications.Add(new UserNotification
+
+            {
+
+                Employee_Id = request.EmployeeId,
+
+                Title = wasApproved ? "WFH Approval Revoked" : "WFH Rejection Revoked",
+
+                Message = $"Your {(wasApproved ? "approved" : "rejected")} Work From Home request ({request.FromDate:dd-MMM-yyyy} to {request.ToDate:dd-MMM-yyyy}) has been revoked and reset to Pending.",
+
+                IsRead = false,
+
+                CreatedAt = DateTime.UtcNow
+
+            });
+
+            await _context.SaveChangesAsync();
+
+            await transaction.CommitAsync();
+
+            return new OkObjectResult(new
+
+            {
+
+                message = "WFH request revoked and reset to Pending.",
+
+                status = "Pending"
+
+            });
+
+        }
+
+        catch
+
+        {
+
+            await transaction.RollbackAsync();
+
+            throw;
+
+        }
+
+    });
+
+}
+
+private async Task RevertApprovedAttendanceAsync(
+
+     string employeeId,
+
+     DateTime fromDate,
+
+     DateTime toDate,
+
+     params string[] targetStatuses)
+
+{
+
+    var start = fromDate.Date;
+
+    var end = toDate.Date;
+
+    var attendanceRows = await _context.Attendance
+
+        .Where(a =>
+
+            a.Employee_Id == employeeId &&
+
+            a.Attendance_Date.Date >= start &&
+
+            a.Attendance_Date.Date <= end &&
+
+            a.Status != null &&
+
+            targetStatuses.Contains(a.Status))
+
+        .ToListAsync();
+
+    foreach (var row in attendanceRows)
+
+    {
+
+        // Remove synthetic attendance rows created solely by approval; preserve rows with actual punches
+
+        if (row.Check_In == null && row.Check_Out == null && row.WorkingMinutes == 0)
+
+        {
+
+            _context.Attendance.Remove(row);
+
+        }
+
+        else
+
+        {
+
+            row.Status = "Present";
+
+        }
+
+    }
+
+}
