@@ -4016,9 +4016,6 @@ by the external approver.
     }
 
 
-
-}
-
 private static bool IsSuperAdminUser(ClaimsPrincipal user)
 
 {
@@ -4655,4 +4652,5 @@ private async Task RevertApprovedAttendanceAsync(
 
     }
 
+}
 }
