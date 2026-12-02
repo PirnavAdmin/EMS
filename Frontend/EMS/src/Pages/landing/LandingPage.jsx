@@ -373,7 +373,7 @@ const FOOTER_LINKS = {
 
 const FOOTER_POLICY_LINKS = [
   { label: "Privacy Policy", href: "/privacy-policy" },
-  { label: "Terms of Service", href: "/terms-of-service" },
+  { label: "Terms and conditions", href: "/terms-and-conditions" },
   { label: "Cookie Policy", href: "#cookies" },
 ];
 
@@ -755,8 +755,8 @@ const PricingSection = () => {
       setPricingPlans(mergePricingPlans(DEFAULT_PRICING_PLANS));
       setPricingError(
         error?.response?.data?.message ||
-          error?.message ||
-          "Unable to load pricing plans."
+        error?.message ||
+        "Unable to load pricing plans."
       );
       setRenderRevision((revision) => revision + 1);
     } finally {
@@ -854,122 +854,122 @@ const PricingSection = () => {
             onRetry={() => void fetchPricing(true)}
           >
             <>
-          {pricingLoading ? (
-            Array.from({ length: 3 }, (_, index) => (
-              <article
-                className="landing-card landing-pricing-skeleton"
-                key={`pricing-skeleton-${index}`}
-                aria-hidden="true"
-              >
-                <span />
-                <span />
-                <span />
-                <span />
-              </article>
-            ))
-          ) : pricingError ? (
-            <div className="landing-pricing-status" role="alert">
-              <p>
-                Unable to load the latest pricing plans. Showing default plans.
-                {" "}{pricingError}
-              </p>
-              <button
-                type="button"
-                className="landing-pricing-retry"
-                onClick={() => {
-                  void fetchPricing(true);
-                }}
-              >
-                Try again
-              </button>
-            </div>
-          ) : pricingPlans.length === 0 ? (
-            <p className="landing-pricing-status" role="status">
-              Pricing will be available soon
-            </p>
-          ) : null}
-          {!pricingLoading && pricingPlans.map((plan) => {
-            const pricing = getPricingDetails(plan, isAnnual);
-
-            return (
-              <article
-                className={`landing-card landing-pricing-card ${plan.featured ? "is-featured" : ""
-                  }`}
-                key={plan.planKey}
-              >
-                {plan.featured && (
-                  <div className="landing-pricing-badge-row">
-                    <span className="landing-pricing-badge">Most Popular</span>
-                  </div>
-                )}
-
-                <div className="landing-pricing-head">
-                  <span className="landing-pricing-icon" aria-hidden="true">
-                    {React.createElement(plan.icon || FaBox)}
-                  </span>
-                  <div className="landing-pricing-plan-copy">
-                    <h3 className="landing-pricing-name">{plan.name}</h3>
-                    <p className="landing-pricing-note">{pricing.note}</p>
-                  </div>
-                  <div
-                    className="landing-pricing-price-panel"
-                    key={`${plan.name}-${billing}`}
-                    aria-live="polite"
+              {pricingLoading ? (
+                Array.from({ length: 3 }, (_, index) => (
+                  <article
+                    className="landing-card landing-pricing-skeleton"
+                    key={`pricing-skeleton-${index}`}
+                    aria-hidden="true"
                   >
-                    <div className="landing-pricing-price-row">
-                      <p className="landing-pricing-price">{pricing.currentPrice}</p>
-                      {pricing.currentSuffix ? (
-                        <span className="landing-pricing-price-period">{pricing.currentSuffix}</span>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-
-                <p className="landing-pricing-description">{plan.description}</p>
-
-                <ul className="landing-pricing-list">
-                  {plan.features.map((feature, featureIndex) => (
-                    <li className="landing-pricing-item" key={`${feature}-${featureIndex}`}>
-                      <FaCheck aria-hidden="true" />
-                      <span>{feature}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                {plan.to ? (
-                  <Link
-                    className={`${plan.monthlyPrice == null || plan.annualPrice == null ? "landing-secondary-action is-custom" : "landing-primary-action"} landing-pricing-action`}
-                    to={plan.to}
-                  >
-                    {plan.ctaLabel}
-                    {plan.monthlyPrice != null && plan.annualPrice != null && (
-                      <FaArrowRight aria-hidden="true" />
-                    )}
-                  </Link>
-                ) : (
-                  <a
-                    className={`${plan.monthlyPrice == null || plan.annualPrice == null ? "landing-secondary-action is-custom" : "landing-primary-action"} landing-pricing-action`}
-                    href={plan.href}
-                    target={plan.external ? "_blank" : undefined}
-                    rel={plan.external ? "noopener noreferrer" : undefined}
-                    onClick={(event) => {
-                      if (plan.demoAnchor) {
-                        event.preventDefault();
-                        document
-                          .getElementById(plan.href.slice(1))
-                          ?.scrollIntoView({ behavior: "smooth", block: "center" });
-                      }
+                    <span />
+                    <span />
+                    <span />
+                    <span />
+                  </article>
+                ))
+              ) : pricingError ? (
+                <div className="landing-pricing-status" role="alert">
+                  <p>
+                    Unable to load the latest pricing plans. Showing default plans.
+                    {" "}{pricingError}
+                  </p>
+                  <button
+                    type="button"
+                    className="landing-pricing-retry"
+                    onClick={() => {
+                      void fetchPricing(true);
                     }}
                   >
-                    {plan.ctaLabel}
-                    {plan.monthlyPrice != null && plan.annualPrice != null && (
-                      <FaArrowRight aria-hidden="true" />
+                    Try again
+                  </button>
+                </div>
+              ) : pricingPlans.length === 0 ? (
+                <p className="landing-pricing-status" role="status">
+                  Pricing will be available soon
+                </p>
+              ) : null}
+              {!pricingLoading && pricingPlans.map((plan) => {
+                const pricing = getPricingDetails(plan, isAnnual);
+
+                return (
+                  <article
+                    className={`landing-card landing-pricing-card ${plan.featured ? "is-featured" : ""
+                      }`}
+                    key={plan.planKey}
+                  >
+                    {plan.featured && (
+                      <div className="landing-pricing-badge-row">
+                        <span className="landing-pricing-badge">Most Popular</span>
+                      </div>
                     )}
-                  </a>
-                )}
-              </article>
-            );
-          })}
+
+                    <div className="landing-pricing-head">
+                      <span className="landing-pricing-icon" aria-hidden="true">
+                        {React.createElement(plan.icon || FaBox)}
+                      </span>
+                      <div className="landing-pricing-plan-copy">
+                        <h3 className="landing-pricing-name">{plan.name}</h3>
+                        <p className="landing-pricing-note">{pricing.note}</p>
+                      </div>
+                      <div
+                        className="landing-pricing-price-panel"
+                        key={`${plan.name}-${billing}`}
+                        aria-live="polite"
+                      >
+                        <div className="landing-pricing-price-row">
+                          <p className="landing-pricing-price">{pricing.currentPrice}</p>
+                          {pricing.currentSuffix ? (
+                            <span className="landing-pricing-price-period">{pricing.currentSuffix}</span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="landing-pricing-description">{plan.description}</p>
+
+                    <ul className="landing-pricing-list">
+                      {plan.features.map((feature, featureIndex) => (
+                        <li className="landing-pricing-item" key={`${feature}-${featureIndex}`}>
+                          <FaCheck aria-hidden="true" />
+                          <span>{feature}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {plan.to ? (
+                      <Link
+                        className={`${plan.monthlyPrice == null || plan.annualPrice == null ? "landing-secondary-action is-custom" : "landing-primary-action"} landing-pricing-action`}
+                        to={plan.to}
+                      >
+                        {plan.ctaLabel}
+                        {plan.monthlyPrice != null && plan.annualPrice != null && (
+                          <FaArrowRight aria-hidden="true" />
+                        )}
+                      </Link>
+                    ) : (
+                      <a
+                        className={`${plan.monthlyPrice == null || plan.annualPrice == null ? "landing-secondary-action is-custom" : "landing-primary-action"} landing-pricing-action`}
+                        href={plan.href}
+                        target={plan.external ? "_blank" : undefined}
+                        rel={plan.external ? "noopener noreferrer" : undefined}
+                        onClick={(event) => {
+                          if (plan.demoAnchor) {
+                            event.preventDefault();
+                            document
+                              .getElementById(plan.href.slice(1))
+                              ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                          }
+                        }}
+                      >
+                        {plan.ctaLabel}
+                        {plan.monthlyPrice != null && plan.annualPrice != null && (
+                          <FaArrowRight aria-hidden="true" />
+                        )}
+                      </a>
+                    )}
+                  </article>
+                );
+              })}
             </>
           </PricingCardsErrorBoundary>
         </div>
@@ -1014,97 +1014,97 @@ const FooterSection = () => {
   const displayedLogo = logoSrc || pirnavLogo;
 
   return (
-  <footer className="landing-footer">
-    <div className="landing-shell">
-      <div className="landing-footer-grid landing-fade-up" style={{ "--reveal-delay": "100ms" }}>
-        <div className="landing-footer-brand landing-fade-up" style={{ "--reveal-delay": "80ms" }}>
-          <div className="landing-footer-logo">
-            {displayedLogo && (
-              <img src={displayedLogo} alt="Pirnav" className="landing-footer-mark" />
-            )}
+    <footer className="landing-footer">
+      <div className="landing-shell">
+        <div className="landing-footer-grid landing-fade-up" style={{ "--reveal-delay": "100ms" }}>
+          <div className="landing-footer-brand landing-fade-up" style={{ "--reveal-delay": "80ms" }}>
+            <div className="landing-footer-logo">
+              {displayedLogo && (
+                <img src={displayedLogo} alt="Pirnav" className="landing-footer-mark" />
+              )}
+            </div>
+
+
+
+            <p className="landing-footer-copy">
+              A modern HRMS platform for smarter employee management, attendance, payroll, leave, and workforce operations.
+            </p>
+
+            <div className="landing-footer-socials" aria-label="Social links">
+              {SOCIAL_LINKS.map(({ label, icon }) => (
+                <a className="landing-social-link" href="#contact" aria-label={label} key={label}>
+                  {React.createElement(icon, { "aria-hidden": true })}
+                </a>
+              ))}
+            </div>
           </div>
 
-       
-
-          <p className="landing-footer-copy">
-            A modern HRMS platform for smarter employee management, attendance, payroll, leave, and workforce operations.
-          </p>
-
-          <div className="landing-footer-socials" aria-label="Social links">
-            {SOCIAL_LINKS.map(({ label, icon }) => (
-              <a className="landing-social-link" href="#contact" aria-label={label} key={label}>
-                {React.createElement(icon, { "aria-hidden": true })}
-              </a>
-            ))}
+          <div className="landing-footer-links-group landing-fade-up" style={{ "--reveal-delay": "140ms" }}>
+            <h3 className="landing-footer-title">Quick Links</h3>
+            <div className="landing-footer-links">
+              {FOOTER_LINKS.quick.map((link) => (
+                <a className="landing-footer-link" href={link.href} key={link.label}>
+                  {link.label}
+                </a>
+              ))}
+            </div>
           </div>
-        </div>
 
-        <div className="landing-footer-links-group landing-fade-up" style={{ "--reveal-delay": "140ms" }}>
-          <h3 className="landing-footer-title">Quick Links</h3>
-          <div className="landing-footer-links">
-            {FOOTER_LINKS.quick.map((link) => (
-              <a className="landing-footer-link" href={link.href} key={link.label}>
-                {link.label}
-              </a>
-            ))}
+          <div className="landing-footer-links-group landing-fade-up" style={{ "--reveal-delay": "180ms" }}>
+            <h3 className="landing-footer-title">Company</h3>
+            <div className="landing-footer-links">
+              {FOOTER_LINKS.company.map((link) => (
+                <a className="landing-footer-link" href={link.href} key={link.label}>
+                  {link.label}
+                </a>
+              ))}
+            </div>
           </div>
-        </div>
 
-        <div className="landing-footer-links-group landing-fade-up" style={{ "--reveal-delay": "180ms" }}>
-          <h3 className="landing-footer-title">Company</h3>
-          <div className="landing-footer-links">
-            {FOOTER_LINKS.company.map((link) => (
-              <a className="landing-footer-link" href={link.href} key={link.label}>
-                {link.label}
-              </a>
-            ))}
+          <div className="landing-footer-links-group landing-fade-up" style={{ "--reveal-delay": "220ms" }}>
+            <h3 className="landing-footer-title">Resources</h3>
+            <div className="landing-footer-links">
+              {FOOTER_LINKS.resources.map((link) => (
+                <a className="landing-footer-link" href={link.href} key={link.label}>
+                  {link.label}
+                </a>
+              ))}
+            </div>
           </div>
-        </div>
 
-        <div className="landing-footer-links-group landing-fade-up" style={{ "--reveal-delay": "220ms" }}>
-          <h3 className="landing-footer-title">Resources</h3>
-          <div className="landing-footer-links">
-            {FOOTER_LINKS.resources.map((link) => (
-              <a className="landing-footer-link" href={link.href} key={link.label}>
-                {link.label}
-              </a>
-            ))}
-          </div>
-        </div>
+          <div className="landing-footer-links-group landing-footer-links-group--contact landing-fade-up" style={{ "--reveal-delay": "260ms" }}>
+            <h3 className="landing-footer-title">Contact</h3>
+            <div className="landing-footer-contact">
+              <LandingContactEmailLink />
 
-        <div className="landing-footer-links-group landing-footer-links-group--contact landing-fade-up" style={{ "--reveal-delay": "260ms" }}>
-          <h3 className="landing-footer-title">Contact</h3>
-          <div className="landing-footer-contact">
-            <LandingContactEmailLink />
-          
-            <div className="landing-footer-contact-link landing-footer-contact-link--static">
-              <FaMapMarkerAlt aria-hidden="true" />
-              <span>India</span>
+              <div className="landing-footer-contact-link landing-footer-contact-link--static">
+                <FaMapMarkerAlt aria-hidden="true" />
+                <span>India</span>
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <div className="landing-footer-divider" aria-hidden="true" />
+        <div className="landing-footer-divider" aria-hidden="true" />
 
-      <div className="landing-footer-bottom landing-fade-up" style={{ "--reveal-delay": "300ms" }}>
-        <p className="landing-footer-bottom-copy">
-          {"\u00A9"} 2026 Peoplehrsync. All rights reserved.
-        </p>
-        <nav className="landing-footer-bottom-links" aria-label="Footer policy links">
-          {FOOTER_POLICY_LINKS.map((link) => (
-            <Link
-              className="landing-footer-bottom-link"
-              to={link.href}
-              key={link.label}
-            >
-              {link.label}
-            </Link>
-          ))}
-        </nav>
+        <div className="landing-footer-bottom landing-fade-up" style={{ "--reveal-delay": "300ms" }}>
+          <p className="landing-footer-bottom-copy">
+            {"\u00A9"} 2026 Peoplehrsync. All rights reserved.
+          </p>
+          <nav className="landing-footer-bottom-links" aria-label="Footer policy links">
+            {FOOTER_POLICY_LINKS.map((link) => (
+              <Link
+                className="landing-footer-bottom-link"
+                to={link.href}
+                key={link.label}
+              >
+                {link.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
       </div>
-    </div>
-  </footer>
+    </footer>
   );
 };
 
