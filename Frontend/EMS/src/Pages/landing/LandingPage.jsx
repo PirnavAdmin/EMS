@@ -30,11 +30,12 @@ import {
   FaRegClock,
   FaBox,
 } from "react-icons/fa";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import pirnavLogo from "../../assets/pirnav4.png";
 import { useSuperAdminLogo } from "../../utils/brandingLogo";
 import DemoRequestSection from "./DemoRequestSection";
 import LandingContactEmailLink from "./LandingContactEmailLink";
+import LandingNavbar from "./LandingNavbar";
 import ProductShowcase from "./ProductShowcase";
 import {
   DEFAULT_PRICING_PLANS,
@@ -43,14 +44,6 @@ import {
 } from "../../api/pricingApi";
 import { useLandingRevealObserver, useOnceInView } from "./landingMotion";
 import "./LandingPage.css";
-
-const NAV_LINKS = [
-  { label: "Home", href: "#home" },
-  { label: "Features", href: "#features" },
-  { label: "Pricing", href: "#pricing" },
-  { label: "Contact", href: "#contact" },
-  { label: "Request Demo", href: "#request-demo" },
-];
 
 const HERO_BENEFITS = [
   "14-Day Free Trial",
@@ -380,7 +373,7 @@ const FOOTER_LINKS = {
 
 const FOOTER_POLICY_LINKS = [
   { label: "Privacy Policy", href: "/privacy-policy" },
-  { label: "Terms of Service", href: "#terms" },
+  { label: "Terms of Service", href: "/terms-of-service" },
   { label: "Cookie Policy", href: "#cookies" },
 ];
 
@@ -1115,44 +1108,28 @@ const FooterSection = () => {
   );
 };
 
-const LandingNavbar = () => {
-  const { logoSrc } = useSuperAdminLogo();
-  const displayedLogo = logoSrc || pirnavLogo;
-
-  return (
-  <header className="landing-navbar">
-    <div className="landing-shell landing-navbar-inner">
-      <Link className="landing-brand" to="/">
-        <div className="landing-brand-mark">
-          {displayedLogo && <img src={displayedLogo} alt="Pirnav logo" />}
-        </div>
-      </Link>
-
-      <nav className="landing-nav" aria-label="Primary">
-        {NAV_LINKS.map((link) => (
-          <a className="landing-nav-link" href={link.href} key={link.label}>
-            {link.label}
-          </a>
-        ))}
-      </nav>
-
-      <div className="landing-nav-actions">
-        <Link className="landing-secondary-action landing-nav-action" to="/login">
-          Login
-        </Link>
-        <Link className="landing-primary-action landing-nav-action" to="/register">
-          Get Started
-        </Link>
-      </div>
-    </div>
-  </header>
-  );
-};
-
 function LandingPage() {
   const landingRootRef = useRef(null);
+  const { hash } = useLocation();
 
   useLandingRevealObserver(landingRootRef);
+
+  useEffect(() => {
+    if (!hash) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+      return;
+    }
+
+    const targetId = hash.slice(1);
+    const frameId = window.requestAnimationFrame(() => {
+      const target = document.getElementById(targetId);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [hash]);
 
   return (
     <div className="landing-page" ref={landingRootRef}>

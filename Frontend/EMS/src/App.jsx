@@ -964,6 +964,7 @@ const RouteFallback = memo(() => (
 const Register = lazyRoute("register", () => import("./Pages/loginpage/Register"));
 const LandingPage = lazyRoute("landing-page", () => import("./Pages/landing/LandingPage"));
 import PrivacyPolicy from "./Pages/landing/PrivacyPolicy";
+const TermsOfService = lazyRoute("terms-of-service", () => import("./Pages/landing/TermsOfService"));
 const AccountDeletion = lazyRoute("account-deletion", () => import("./Pages/landing/AccountDeletion"));
 const Login = lazyRoute("login", () => import("./Pages/loginpage/Login"));
 const ForgotPassword = lazyRoute("forgot-password", () => import("./Pages/loginpage/ForgotPassword"));
@@ -1168,6 +1169,9 @@ function App() {
           <Routes>
           <Route path="/" element={<LandingPage />} />
            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+           <Route path="/terms-of-service" element={<TermsOfService />} />
+           <Route path="/terms-and-conditions" element={<TermsOfService />} />
+           <Route path="/terms" element={<TermsOfService />} />
            <Route path="/account-deletion" element={<AccountDeletion />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
