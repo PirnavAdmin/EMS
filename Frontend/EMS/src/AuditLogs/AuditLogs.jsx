@@ -9,6 +9,8 @@ import {
   getAuditLogSummary,
   getAuditLogs,
 } from "../services/auditLogService";
+import { getEmployees } from "../services/employeeService";
+import { extractCollection } from "../utils/collections";
 import "./AuditLogs.css";
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -28,6 +30,21 @@ const parseAuditTimestamp = (value) => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 const dateLabel = (value) => parseAuditTimestamp(value)?.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) || "—";
+const descriptionLabel = (value) => {
+  if (typeof value !== "string") return value;
+
+  return value.replace(/\b([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)\s*UTC\b/gi, (_match, hour, minute, second) => {
+    const utcTime = new Date(Date.UTC(2000, 0, 1, Number(hour), Number(minute), Number(second)));
+    const indiaTime = utcTime.toLocaleTimeString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: true,
+    });
+    return `${indiaTime} IST`;
+  });
+};
 const deviceName = (userAgent = "") => {
   if (/iPhone/i.test(userAgent)) return "iPhone";
   if (/iPad/i.test(userAgent)) return "iPad";
@@ -43,9 +60,27 @@ const deviceName = (userAgent = "") => {
 const errorMessage = (error, fallback) =>
   error?.response?.data?.message || error?.response?.data?.title || error?.message || fallback;
 
+const employeeNameFor = (record, employees) => {
+  const rawRecord = record?.raw || record;
+  const explicitName = auditLogField(rawRecord, "employeeName", "EmployeeName", "fullName", "FullName");
+  if (explicitName && !String(explicitName).includes("@")) return explicitName;
+
+  const auditEmail = String(record?.userName || "").trim().toLowerCase();
+  const auditUserId = String(record?.userId || "").trim().toLowerCase();
+  const matchingEmployee = employees.find((employee) => {
+    const email = String(auditLogField(employee, "email", "Email")).trim().toLowerCase();
+    const employeeId = String(auditLogField(employee, "employee_Id", "Employee_Id", "employeeId", "EmployeeId")).trim().toLowerCase();
+    return (auditEmail && email === auditEmail) || (auditUserId && employeeId === auditUserId);
+  });
+
+  return auditLogField(matchingEmployee, "name", "Name", "employeeName", "EmployeeName", "fullName", "FullName") ||
+    (record?.userName && !String(record.userName).includes("@") ? record.userName : "—");
+};
+
 function AuditLogs() {
   const [summary, setSummary] = useState(null);
   const [records, setRecords] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -92,6 +127,11 @@ function AuditLogs() {
 
   useEffect(() => { void loadSummary(); }, [loadSummary]);
   useEffect(() => { void loadRecords(); }, [loadRecords]);
+  useEffect(() => {
+    getEmployees({ cacheTTL: 60 * 1000 })
+      .then((response) => setEmployees(extractCollection(response.data)))
+      .catch(() => setEmployees([]));
+  }, []);
 
   const updateFilter = (name, value) => {
     setFilters((current) => ({ ...current, [name]: value }));
@@ -121,7 +161,7 @@ function AuditLogs() {
       delete params.PageSize;
       const response = await exportAuditLogs(params);
       const disposition = response.headers?.["content-disposition"] || "";
-      const filename = disposition.match(/filename\*?=(?:UTF-8''|\")?([^;\"]+)/i)?.[1] || "audit-logs.xlsx";
+      const filename = disposition.match(/filename\*?=(?:UTF-8''|")?([^;"]+)/i)?.[1] || "audit-logs.xlsx";
       const blobUrl = URL.createObjectURL(response.data);
       const anchor = document.createElement("a");
       anchor.href = blobUrl;
@@ -149,7 +189,7 @@ function AuditLogs() {
     { label: "Unique Users", value: summaryValue(summary, "uniqueUsers", "UniqueUsers") },
     {
       label: "Recent Activity",
-      value: recentActivity !== "—" ? recentActivity : latestRecord?.description || (latestRecord ? `${latestRecord.action} · ${latestRecord.module}` : "—"),
+      value: recentActivity !== "—" ? descriptionLabel(String(recentActivity)) : descriptionLabel(latestRecord?.description) || (latestRecord ? `${latestRecord.action} · ${latestRecord.module}` : "—"),
       detail: latestRecord ? dateLabel(latestRecord.dateTime) : "",
       recent: true,
     },
@@ -189,10 +229,10 @@ function AuditLogs() {
         {error && <div className="audit-error" role="alert">{error}{/403/.test(error) ? " You do not have permission to view these records." : ""}</div>}
         <div className="audit-table-wrap">
           <table className="audit-table">
-            <thead><tr><th>Date &amp; Time</th><th>User Name</th><th>Role</th><th>Device</th><th>Module</th><th>Action</th><th>Description</th><th>Entity</th><th>Details</th></tr></thead>
+            <thead><tr><th>Date &amp; Time</th><th>Employee Name</th><th>Role</th><th>Device</th><th>Module</th><th>Action</th><th>Description</th><th>Entity</th><th>Details</th></tr></thead>
             <tbody>
               {loading ? <tr><td colSpan="9" className="audit-message">Loading audit logs…</td></tr> : error ? <tr><td colSpan="9" className="audit-message">Audit records could not be loaded.</td></tr> : visibleRecords.length === 0 ? <tr><td colSpan="9" className="audit-message">No audit records match these filters.</td></tr> : visibleRecords.map((record, index) => <tr key={record.id || `${record.dateTime}-${index}`}>
-                <td>{dateLabel(record.dateTime)}</td><td>{record.userName || "—"}</td><td>{record.role || "—"}</td><td title={record.userAgent || ""}>{deviceName(record.userAgent)}</td><td>{record.module || "—"}</td><td>{record.action || "—"}</td><td className="audit-description">{record.description || "—"}</td><td>{record.entityName || record.entityId || "—"}</td><td><button type="button" className="audit-view" onClick={() => showDetails(record)} disabled={!record.id} aria-label="View audit details"><FaEye /> View</button></td>
+                <td>{dateLabel(record.dateTime)}</td><td>{employeeNameFor(record, employees)}</td><td>{record.role || "—"}</td><td title={record.userAgent || ""}>{deviceName(record.userAgent)}</td><td>{record.module || "—"}</td><td>{record.action || "—"}</td><td className="audit-description">{descriptionLabel(record.description) || "—"}</td><td>{record.entityName || record.entityId || "—"}</td><td><button type="button" className="audit-view" onClick={() => showDetails(record)} disabled={!record.id} aria-label="View audit details"><FaEye /> View</button></td>
               </tr>)}
             </tbody>
           </table>
@@ -200,7 +240,7 @@ function AuditLogs() {
         <footer className="audit-pagination"><span>{filters.role ? `${visibleRecords.length} matching on this page` : total ? `Showing ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} of ${total}` : "0 records"} · Page {page} of {pageCount}</span><label>Rows per page <select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}><option value={10}>10</option><option value={20}>20</option><option value={50}>50</option><option value={100}>100</option></select></label><div><button type="button" className="audit-button secondary" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={loading || page <= 1}>Previous</button><button type="button" className="audit-button secondary" onClick={() => setPage((current) => Math.min(pageCount, current + 1))} disabled={loading || page >= pageCount}>Next</button></div></footer>
       </section>
 
-      {detail && <div className="audit-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null); }}><section className="audit-detail-modal" role="dialog" aria-modal="true" aria-labelledby="audit-detail-title"><header><div><h2 id="audit-detail-title">Audit log details</h2><p>{detailLoading ? "Loading record…" : dateLabel(detail.dateTime)}</p></div><button type="button" className="audit-close" onClick={() => setDetail(null)} aria-label="Close details"><FaTimes /></button></header>{!detailLoading && <dl className="audit-detail-grid">{[["User Name", detail.userName], ["User Role", detail.role], ["Organization Code", detail.organizationCode], ["Action", detail.action], ["Module", detail.module], ["Entity Name", detail.entityName], ["Entity ID", detail.entityId], ["Date and Time", dateLabel(detail.dateTime)], ["IP Address", detail.ipAddress], ["Description", detail.description]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "—"}</dd></div>)}</dl>}</section></div>}
+      {detail && <div className="audit-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetail(null); }}><section className="audit-detail-modal" role="dialog" aria-modal="true" aria-labelledby="audit-detail-title"><header><div><h2 id="audit-detail-title">Audit log details</h2><p>{detailLoading ? "Loading record…" : dateLabel(detail.dateTime)}</p></div><button type="button" className="audit-close" onClick={() => setDetail(null)} aria-label="Close details"><FaTimes /></button></header>{!detailLoading && <dl className="audit-detail-grid">{[["Employee Name", employeeNameFor(detail, employees)], ["User Role", detail.role], ["Organization Code", detail.organizationCode], ["Action", detail.action], ["Module", detail.module], ["Entity Name", detail.entityName], ["Employee ID", detail.entityId], ["Date and Time", dateLabel(detail.dateTime)], ["IP Address", detail.ipAddress], ["Description", descriptionLabel(detail.description)]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "—"}</dd></div>)}</dl>}</section></div>}
     </main>
   );
 }

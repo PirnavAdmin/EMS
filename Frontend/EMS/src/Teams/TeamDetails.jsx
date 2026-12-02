@@ -675,6 +675,36 @@ function TeamDetails({ mode = "management" }) {
     };
   }, [canViewTeam, isMyTeamMode, refreshTeam]);
 
+  useEffect(() => {
+    if (isMyTeamMode || !canViewTeam || teamId == null) return undefined;
+
+    const refreshAfterTeamUpdate = (detail = {}) => {
+      const changedTeamIds = [detail.teamId, ...(detail.teamIds || [])]
+        .filter((id) => id !== undefined && id !== null)
+        .map(String);
+      if (changedTeamIds.length > 0 && !changedTeamIds.includes(String(teamId))) return;
+
+      void refreshTeam().catch(() => { });
+      void loadRosterWeek(selectedRosterWeekRef.current, {
+        currentWeek: getWeekDateValue(selectedRosterWeekRef.current) === getWeekDateValue(new Date())
+      });
+      if (isEditingReportingDays) {
+        void loadReportingSchedule(selectedReportingTimeline);
+      }
+    };
+
+    return subscribeToTeamDataChanges(refreshAfterTeamUpdate);
+  }, [
+    canViewTeam,
+    isEditingReportingDays,
+    isMyTeamMode,
+    loadReportingSchedule,
+    loadRosterWeek,
+    refreshTeam,
+    selectedReportingTimeline,
+    teamId
+  ]);
+
   const handleToggleReportingDay = (day) => {
     if (isLoadingReportingSchedule || isSavingReportingDays) return;
     setDraftReportingDays((current) => {

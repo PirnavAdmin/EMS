@@ -1,6 +1,14 @@
 import api from "../api/axiosInstance";
 import { API_ENDPOINTS } from "../api/endpoints";
 
+const createReportingDaysFormData = (file, weekStartDate, weekEndDate) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("weekStartDate", weekStartDate);
+  formData.append("weekEndDate", weekEndDate);
+  return formData;
+};
+
 export const getTeams = (config = {}) =>
   api.get(API_ENDPOINTS.team.list, config);
 
@@ -30,6 +38,51 @@ export const removeTeamMember = (teamId, employeeId, config = {}) =>
 
 export const updateTeamReportingDays = (payload, config = {}) =>
   api.put(API_ENDPOINTS.team.updateReportingDays, payload, config);
+
+export const uploadReportingDays = (file, weekStartDate, weekEndDate, config = {}) =>
+  api.post(
+    API_ENDPOINTS.team.uploadReportingDays,
+    createReportingDaysFormData(file, weekStartDate, weekEndDate),
+    config
+  );
+
+export const uploadTeamReportingDays = (
+  teamId,
+  file,
+  weekStartDate,
+  weekEndDate,
+  config = {}
+) => {
+  return api.post(
+    API_ENDPOINTS.team.uploadTeamReportingDays,
+    createReportingDaysFormData(file, weekStartDate, weekEndDate),
+    {
+    ...config,
+    params: {
+      ...(config.params || {}),
+      teamId,
+    },
+    }
+  );
+};
+
+export const downloadReportingDaysTemplate = (config = {}) =>
+  api.get(API_ENDPOINTS.team.downloadReportingDaysTemplate, {
+    ...config,
+    responseType: "blob",
+    dedupe: false,
+  });
+
+export const downloadTeamReportingDaysTemplate = (params, config = {}) =>
+  api.get(API_ENDPOINTS.team.downloadTeamReportingDaysTemplate, {
+    ...config,
+    params: {
+      ...(config.params || {}),
+      ...params,
+    },
+    responseType: "blob",
+    dedupe: false,
+  });
 
 export const updateTeamWeeklyOff = (payload, config = {}) =>
   api.put(API_ENDPOINTS.team.updateWeeklyOff, payload, config);

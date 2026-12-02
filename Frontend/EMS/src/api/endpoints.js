@@ -384,6 +384,7 @@ export const API = {
         LIST: "/EmployeeLeave",
         ALL: "/EmployeeLeave/all",
         APPROVE: (id) => `/EmployeeLeave/approve-reject/${id}`,
+        REVOKE: (id) => `/EmployeeLeave/revoke/${id}`,
         BALANCE: "/EmployeeLeave/balance",
         UPDATE_STATUS: (id) => `/EmployeeLeave/update-status/${id}`,
         employeeLeaveDetails: (employeeId) =>
@@ -400,6 +401,7 @@ export const API = {
         ALL: "/EmployeeLeave/all-wfh",
         MY: "/EmployeeLeave/my-wfh",
         UPDATE_STATUS: (id) => `/EmployeeLeave/update-wfh-status/${id}`,
+        REVOKE: (id) => `/EmployeeLeave/revoke-wfh/${id}`,
         CANCEL: (id) => `/EmployeeLeave/cancel-wfh/${id}`,
     },
 
@@ -651,6 +653,10 @@ export const API = {
         REMOVE_MEMBER: (teamId, employeeId) =>
             `/Team/${teamId}/member/${employeeId}`,
         UPDATE_REPORTING_DAYS: "/Team/update-reporting-days",
+        UPLOAD_REPORTING_DAYS: "/Team/upload-reporting-days",
+        UPLOAD_TEAM_REPORTING_DAYS: "/Team/upload-team-reporting-days",
+        DOWNLOAD_REPORTING_DAYS_TEMPLATE: "/Team/download-reporting-days-template",
+        DOWNLOAD_TEAM_REPORTING_DAYS_TEMPLATE: "/Team/download-team-reporting-days-template",
         UPDATE_WEEKLY_OFF: "/Team/update-weekly-off",
         MEMBER_OVERRIDE: "/Team/member-override",
         AVAILABLE_EMPLOYEES: "/Team/available-employees",
@@ -1113,6 +1119,7 @@ export const API_ENDPOINTS = {
         balance: API.LEAVE.BALANCE,
         byId: API.LEAVE.DELETE,
         updateStatus: API.LEAVE.APPROVE,
+        revoke: API.LEAVE.REVOKE,
         employeeLeaveDetails: API.LEAVE.employeeLeaveDetails,
         cancel: (id) => `/EmployeeLeave/cancel/${id}`,
     },
@@ -1122,6 +1129,7 @@ export const API_ENDPOINTS = {
         my: API.WFH.MY,
         myWfh: API.WFH.MY,
         updateStatus: API.WFH.UPDATE_STATUS,
+        revoke: API.WFH.REVOKE,
         cancel: API.WFH.CANCEL,
     },
     settings: {
@@ -1344,6 +1352,10 @@ export const API_ENDPOINTS = {
         addMembers: API.TEAM.ADD_MEMBERS,
         removeMember: API.TEAM.REMOVE_MEMBER,
         updateReportingDays: API.TEAM.UPDATE_REPORTING_DAYS,
+        uploadReportingDays: API.TEAM.UPLOAD_REPORTING_DAYS,
+        uploadTeamReportingDays: API.TEAM.UPLOAD_TEAM_REPORTING_DAYS,
+        downloadReportingDaysTemplate: API.TEAM.DOWNLOAD_REPORTING_DAYS_TEMPLATE,
+        downloadTeamReportingDaysTemplate: API.TEAM.DOWNLOAD_TEAM_REPORTING_DAYS_TEMPLATE,
         updateWeeklyOff: API.TEAM.UPDATE_WEEKLY_OFF,
         memberOverride: API.TEAM.MEMBER_OVERRIDE,
         availableEmployees: API.TEAM.AVAILABLE_EMPLOYEES,

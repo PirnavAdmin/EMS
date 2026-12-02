@@ -31,6 +31,24 @@ export const cancelLeave = (leaveId, config = {}) =>
 export const updateLeaveStatus = (leaveId, payload, config = {}) =>
   api.put(API_ENDPOINTS.leave.updateStatus(leaveId), payload, config);
 
+export const revokeLeaveApproval = (leaveId, revokeRemark, config = {}) =>
+  api.put(API_ENDPOINTS.leave.revoke(leaveId), null, {
+    ...config,
+    params: {
+      ...(config.params || {}),
+      ...(revokeRemark?.trim() ? { revokeRemark: revokeRemark.trim() } : {})
+    }
+  });
+
+export const revokeWfhApproval = (requestId, revokeRemark, config = {}) =>
+  api.put(API_ENDPOINTS.wfh.revoke(requestId), null, {
+    ...config,
+    params: {
+      ...(config.params || {}),
+      ...(revokeRemark?.trim() ? { revokeRemark: revokeRemark.trim() } : {})
+    }
+  });
+
 export const getWfhRequests = (config = {}) =>
   api.get(API_ENDPOINTS.wfh.all, config);
 

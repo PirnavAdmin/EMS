@@ -376,8 +376,8 @@
 
 
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { FaCalendarAlt, FaFileExcel, FaPlus, FaSearch, FaUsers } from "react-icons/fa";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FaCalendarAlt, FaChevronDown, FaFileExcel, FaPlus, FaSearch, FaUsers } from "react-icons/fa";
 import { useNavigate } from "react-router-dom";
 import { toastError, toastSuccess } from "@/components/common/Toast/toastService";
 import "./Teams.css";
@@ -391,9 +391,14 @@ import { BASE_URL } from "../api/config";
 import { API_ENDPOINTS } from "../api/endpoints";
 import {
   createTeam,
+  downloadReportingDaysTemplate,
+  downloadTeamReportingDaysTemplate,
   exportTeams,
   getTeamById,
   getTeams,
+  uploadReportingDays,
+  uploadTeamReportingDays,
+  updateTeamReportingDays,
   updateTeamWeeklyOff
 } from "../services/teamService";
 import {
@@ -405,8 +410,10 @@ import { hasAddPermission, hasEditPermission } from "../utils/authorization";
 import { notifyTeamDataChanged, subscribeToTeamDataChanges } from "./teamDataSync";
 import {
   buildCreateTeamPayload,
+  buildUpdateReportingDaysPayload,
   extractApiErrorMessage,
   normalizeCollection,
+  normalizeReportingDaysForUi,
   normalizeTeamRecord
 } from "./teamUtils";
 
@@ -414,6 +421,44 @@ const PAGE_SIZE = 6;
 const TEAMS_EXPORT_FALLBACK_FILE_NAME = "Teams_Export.xlsx";
 const TEAMS_EXPORT_MIME_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const dateInputToIsoDateTime = (value) => value ? `${value}T00:00:00.000Z` : "";
+const getUploadedReportingDays = (record = {}) => normalizeReportingDaysForUi(
+  record.reportingDays ?? record.ReportingDays ?? record.wfoDays ?? record.WfoDays ?? []
+);
+const reportingDaysSignature = (days = []) => [...days].sort().join("|");
+
+const saveReportingDaysTemplate = async (response, fallbackFileName) => {
+  const contentType = getDownloadContentType(response?.headers);
+
+  if (/json|text\/html|text\/plain/i.test(String(contentType || ""))) {
+    throw new Error(await getDownloadErrorMessage(
+      { response },
+      "The server returned an invalid template response."
+    ));
+  }
+
+  const blob = response?.data instanceof Blob
+    ? response.data
+    : new Blob([response?.data], { type: contentType });
+  if (!blob.size) {
+    throw new Error("The downloaded template was empty.");
+  }
+
+  const fileName = extractDownloadFileName(
+    response.headers,
+    fallbackFileName,
+    contentType
+  );
+  const downloadUrl = window.URL.createObjectURL(blob);
+  const downloadLink = document.createElement("a");
+  downloadLink.href = downloadUrl;
+  downloadLink.download = fileName;
+  downloadLink.rel = "noopener";
+  document.body.appendChild(downloadLink);
+  downloadLink.click();
+  downloadLink.remove();
+  window.setTimeout(() => window.URL.revokeObjectURL(downloadUrl), 1000);
+};
 
 const logCreateTeamDebug = (...args) => {
   if (import.meta.env.DEV) {
@@ -433,7 +478,7 @@ const getTeamIdValue = (team = {}) =>
 const normalizeMemberCount = (team = {}) =>
   Number(team?.memberCount || team?.membersCount || team?.members?.length || 0) || 0;
 
-const enrichTeamMemberCount = async (team, signal) => {
+const enrichTeamMemberCount = async (team, signal, cacheTTL = 60 * 1000) => {
   const teamId = getTeamIdValue(team);
   const fallbackMemberCount = normalizeMemberCount(team);
 
@@ -454,7 +499,8 @@ const enrichTeamMemberCount = async (team, signal) => {
   try {
     const response = await getTeamById(teamId, {
       signal,
-      cacheTTL: 60 * 1000
+      cacheTTL,
+      dedupe: cacheTTL > 0,
     });
 
     logTeamMemberCountDebug("/api/Team/{teamId} response:", response.data);
@@ -500,9 +546,163 @@ function Teams() {
   const [isAddTeamOpen, setIsAddTeamOpen] = useState(false);
   const [isSavingTeam, setIsSavingTeam] = useState(false);
   const [isExportingTeams, setIsExportingTeams] = useState(false);
+  const [reportingDaysFile, setReportingDaysFile] = useState(null);
+  const [reportingTemplateWeekStartDate, setReportingTemplateWeekStartDate] = useState("");
+  const [reportingTemplateWeekEndDate, setReportingTemplateWeekEndDate] = useState("");
+  const [reportingUploadSummary, setReportingUploadSummary] = useState(null);
+  const [teamReportingDaysFile, setTeamReportingDaysFile] = useState(null);
+  const [teamTemplateId, setTeamTemplateId] = useState("");
+  const [teamTemplateWeekStartDate, setTeamTemplateWeekStartDate] = useState("");
+  const [teamTemplateWeekEndDate, setTeamTemplateWeekEndDate] = useState("");
+  const [teamReportingUploadSummary, setTeamReportingUploadSummary] = useState(null);
+  const [isUploadingReportingDays, setIsUploadingReportingDays] = useState(false);
+  const [isUploadingTeamReportingDays, setIsUploadingTeamReportingDays] = useState(false);
+  const [isDownloadingReportingDaysTemplate, setIsDownloadingReportingDaysTemplate] = useState(false);
+  const [isDownloadingTeamReportingDaysTemplate, setIsDownloadingTeamReportingDaysTemplate] = useState(false);
+  const reportingDaysFileInputRef = useRef(null);
+  const teamReportingDaysFileInputRef = useRef(null);
+  const uploadsMenuRef = useRef(null);
   const [isAssignWeekendsOpen, setIsAssignWeekendsOpen] = useState(false);
+  const [isUploadsMenuOpen, setIsUploadsMenuOpen] = useState(false);
+  const [activeReportingUpload, setActiveReportingUpload] = useState(null);
   const canAddTeam = hasAddPermission("Teams");
   const canEditTeams = hasEditPermission("Teams");
+  const isReportingUploadInProgress = isUploadingReportingDays || isUploadingTeamReportingDays;
+  const numericTeamTemplateId = Number(teamTemplateId);
+  const isAllTeamsReportingUploadValid =
+    Boolean(reportingDaysFile) &&
+    reportingDaysFile.name.toLowerCase().endsWith(".xlsx") &&
+    Boolean(reportingTemplateWeekStartDate) &&
+    Boolean(reportingTemplateWeekEndDate) &&
+    reportingTemplateWeekEndDate >= reportingTemplateWeekStartDate;
+  const isTeamWiseReportingUploadValid =
+    Number.isInteger(numericTeamTemplateId) &&
+    numericTeamTemplateId > 0 &&
+    Boolean(teamTemplateWeekStartDate) &&
+    Boolean(teamTemplateWeekEndDate) &&
+    teamTemplateWeekEndDate >= teamTemplateWeekStartDate &&
+    Boolean(teamReportingDaysFile) &&
+    teamReportingDaysFile.name.toLowerCase().endsWith(".xlsx");
+  const uploadSuccessfulRecords =
+    reportingUploadSummary?.successfulRecords || reportingUploadSummary?.SuccessfulRecords || [];
+  const uploadFailedRecords =
+    reportingUploadSummary?.failedRecords || reportingUploadSummary?.FailedRecords || [];
+  const uploadSuccessCount = Number(
+    reportingUploadSummary?.successCount ?? reportingUploadSummary?.SuccessCount ?? 0
+  );
+  const uploadFailureCount = Number(
+    reportingUploadSummary?.failureCount ?? reportingUploadSummary?.FailureCount ?? 0
+  );
+  const successfulTeamIds = [...new Set(uploadSuccessfulRecords
+    .map((record) => record?.teamId ?? record?.TeamId)
+    .filter((teamId) => teamId !== undefined && teamId !== null)
+    .map(String))];
+  const successfulTeamLabels = successfulTeamIds.map((teamId) => {
+    const team = teams.find((item) => getTeamIdValue(item) === teamId);
+    const teamLabel = team?.teamNumber || team?.teamName;
+    return teamLabel ? `${teamLabel} (${teamId})` : `Team ${teamId}`;
+  });
+  const teamWiseUpdatedCount = Number(
+    teamReportingUploadSummary?.updatedCount ?? teamReportingUploadSummary?.UpdatedCount ?? 0
+  );
+  const teamWiseFailureCount = Number(
+    teamReportingUploadSummary?.failedCount ?? teamReportingUploadSummary?.FailedCount ?? 0
+  );
+  const teamWiseFailedEmployees =
+    teamReportingUploadSummary?.failedEmployees || teamReportingUploadSummary?.FailedEmployees || [];
+  const updateTeamDefaultReportingDays = async (teamId, days) => {
+    const response = await updateTeamReportingDays(buildUpdateReportingDaysPayload(
+      teamId,
+      days,
+      { weekStartDate: null, weekEndDate: null, isDefaultAllWeeks: true }
+    ));
+    if (response?.data?.success === false || response?.data?.data?.success === false) {
+      throw new Error(response.data?.message || response.data?.data?.message || "The server did not confirm the team default update.");
+    }
+  };
+  const syncBulkUploadDaysToTeamDefaults = async (records = []) => {
+    if (records.length === 0) {
+      return ["The upload response did not include row Reporting Days, so team defaults were left unchanged."];
+    }
+    const groupedRecords = new Map();
+    records.forEach((record) => {
+      const teamId = Number(record?.teamId ?? record?.TeamId);
+      if (!Number.isInteger(teamId) || teamId <= 0) return;
+      groupedRecords.set(teamId, [...(groupedRecords.get(teamId) || []), record]);
+    });
+
+    const warnings = [];
+    for (const [teamId, teamRecords] of groupedRecords) {
+      const daysByRecord = teamRecords.map(getUploadedReportingDays);
+      const signatures = new Set(daysByRecord.map(reportingDaysSignature));
+      if (daysByRecord.some((days) => days.length === 0) || signatures.size !== 1) {
+        warnings.push(`Team ${teamId} has missing or different Reporting Days across uploaded rows, so its default was left unchanged.`);
+        continue;
+      }
+      try {
+        await updateTeamDefaultReportingDays(teamId, daysByRecord[0]);
+      } catch (error) {
+        warnings.push(`Rows for team ${teamId} uploaded, but its default days could not be updated: ${extractApiErrorMessage(error, "Team default update failed.")}`);
+      }
+    }
+    if (records.length > 0 && groupedRecords.size === 0) {
+      warnings.push("Uploaded rows did not include valid team IDs, so team defaults could not be updated.");
+    }
+    return warnings;
+  };
+  const syncTeamWiseUploadDaysToDefault = async (teamId, result) => {
+    const successfulEmployees = result?.successfulEmployees || result?.SuccessfulEmployees || [];
+    const employeeIds = new Set(successfulEmployees.map((employee) => String(
+      typeof employee === "object"
+        ? employee?.employeeId ?? employee?.EmployeeId ?? employee?.employeeCode ?? employee?.EmployeeCode ?? ""
+        : employee
+    ).trim().toLowerCase()).filter(Boolean));
+    if (employeeIds.size === 0) {
+      throw new Error("The upload response did not identify successful employees, so team default days could not be derived safely.");
+    }
+
+    const response = await getTeamById(teamId, {
+      cacheTTL: 0,
+      dedupe: false,
+      params: { date: teamTemplateWeekStartDate }
+    });
+    const refreshedTeam = normalizeTeamRecord(response?.data);
+    const matchedMembers = (refreshedTeam?.members || []).filter((member) => {
+      const identifiers = [member.employeeId, member.employee_Id, member.employeeCode, member.id]
+        .filter((value) => value !== undefined && value !== null)
+        .map((value) => String(value).trim().toLowerCase());
+      return identifiers.some((identifier) => employeeIds.has(identifier));
+    });
+    if (matchedMembers.length !== employeeIds.size) {
+      throw new Error("The latest team GET did not return every successfully uploaded employee; team defaults were left unchanged.");
+    }
+
+    const daysByMember = matchedMembers.map(getUploadedReportingDays);
+    const signatures = new Set(daysByMember.map(reportingDaysSignature));
+    if (daysByMember.some((days) => days.length === 0) || signatures.size !== 1) {
+      throw new Error("Uploaded employees have different or missing Reporting Days, so there is no single team default to apply.");
+    }
+
+    await updateTeamDefaultReportingDays(teamId, daysByMember[0]);
+  };
+
+  const closeReportingUploadPanel = () => {
+    if (isReportingUploadInProgress) return;
+    setActiveReportingUpload(null);
+  };
+
+  useEffect(() => {
+    if (!isUploadsMenuOpen) return undefined;
+
+    const closeMenuOnOutsideClick = (event) => {
+      if (!uploadsMenuRef.current?.contains(event.target)) {
+        setIsUploadsMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", closeMenuOnOutsideClick);
+    return () => document.removeEventListener("mousedown", closeMenuOnOutsideClick);
+  }, [isUploadsMenuOpen]);
 
   const fetchTeams = useCallback(async (signal, { showLoading = true, cacheTTL = 60 * 1000 } = {}) => {
     if (showLoading) setIsLoading(true);
@@ -510,7 +710,8 @@ function Teams() {
     try {
       const res = await getTeams({
         signal,
-        cacheTTL
+        cacheTTL,
+        dedupe: cacheTTL > 0,
       });
 
       const normalizedTeams = normalizeCollection(res.data)
@@ -518,7 +719,7 @@ function Teams() {
         .filter(Boolean);
 
       const enrichedTeams = await Promise.all(
-        normalizedTeams.map((team) => enrichTeamMemberCount(team, signal))
+        normalizedTeams.map((team) => enrichTeamMemberCount(team, signal, cacheTTL))
       );
 
       setTeams(enrichedTeams);
@@ -734,6 +935,206 @@ function Teams() {
     }
   };
 
+  const handleUploadReportingDays = async () => {
+    if (isUploadingReportingDays) return;
+    if (!reportingDaysFile) {
+      toastError("Choose an Excel file before uploading.");
+      return;
+    }
+    if (!reportingDaysFile.name.toLowerCase().endsWith(".xlsx")) {
+      toastError("Choose an .xlsx Excel file.");
+      return;
+    }
+    if (!reportingTemplateWeekStartDate || !reportingTemplateWeekEndDate ||
+        reportingTemplateWeekEndDate < reportingTemplateWeekStartDate) {
+      toastError("Select a valid week start and end date before uploading.");
+      return;
+    }
+
+    setIsUploadingReportingDays(true);
+    setReportingUploadSummary(null);
+    try {
+      const response = await uploadReportingDays(
+        reportingDaysFile,
+        dateInputToIsoDateTime(reportingTemplateWeekStartDate),
+        dateInputToIsoDateTime(reportingTemplateWeekEndDate)
+      );
+      const result = response?.data || {};
+      const successCount = Number(result.successCount ?? result.SuccessCount);
+      const failureCount = Number(result.failureCount ?? result.FailureCount);
+      const affectedTeamIds = [...new Set(
+        (result.successfulRecords || result.SuccessfulRecords || [])
+          .map((record) => record?.teamId ?? record?.TeamId)
+          .filter((teamId) => teamId !== undefined && teamId !== null)
+          .map(Number)
+          .filter((teamId) => Number.isInteger(teamId) && teamId > 0)
+      )];
+
+      if (!Number.isFinite(successCount) || !Number.isFinite(failureCount)) {
+        throw new Error("The upload response did not include row success and failure counts.");
+      }
+
+      let teamDefaultSyncWarnings = [];
+
+      if (successCount > 0) {
+        teamDefaultSyncWarnings = await syncBulkUploadDaysToTeamDefaults(
+          result.successfulRecords || result.SuccessfulRecords || []
+        );
+        setReportingUploadSummary({ ...result, teamDefaultSyncWarnings });
+        await fetchTeams(undefined, { showLoading: false, cacheTTL: 0 });
+        notifyTeamDataChanged({
+          reason: "all-teams-reporting-days-uploaded",
+          teamIds: affectedTeamIds,
+        });
+      } else {
+        setReportingUploadSummary(result);
+      }
+
+      if (failureCount > 0) {
+        toastError(`${successCount} row(s) updated; ${failureCount} row(s) failed. Review the row details below.`);
+      } else if (teamDefaultSyncWarnings.length > 0) {
+        toastError("Reporting Days rows uploaded, but one or more team defaults could not be synchronized. Review the details below.");
+      } else if (successCount > 0) {
+        toastSuccess(result.message || result.Message || "All Teams Reporting Days uploaded successfully.");
+        setReportingDaysFile(null);
+        if (reportingDaysFileInputRef.current) reportingDaysFileInputRef.current.value = "";
+      } else {
+        toastError("The server did not accept any Reporting Days rows.");
+      }
+    } catch (error) {
+      toastError(extractApiErrorMessage(error, "Unable to upload All Teams Reporting Days."));
+    } finally {
+      setIsUploadingReportingDays(false);
+    }
+  };
+
+  const handleUploadTeamReportingDays = async () => {
+    if (isUploadingTeamReportingDays) return;
+    if (!Number.isInteger(numericTeamTemplateId) || numericTeamTemplateId <= 0) {
+      toastError("Select an existing team before uploading.");
+      return;
+    }
+    if (!teamReportingDaysFile || !teamReportingDaysFile.name.toLowerCase().endsWith(".xlsx")) {
+      toastError("Choose an .xlsx Excel file before uploading.");
+      return;
+    }
+    if (!teamTemplateWeekStartDate || !teamTemplateWeekEndDate ||
+        teamTemplateWeekEndDate < teamTemplateWeekStartDate) {
+      toastError("Select a valid week start and end date before uploading.");
+      return;
+    }
+
+    setIsUploadingTeamReportingDays(true);
+    setTeamReportingUploadSummary(null);
+    try {
+      const response = await uploadTeamReportingDays(
+        numericTeamTemplateId,
+        teamReportingDaysFile,
+        dateInputToIsoDateTime(teamTemplateWeekStartDate),
+        dateInputToIsoDateTime(teamTemplateWeekEndDate)
+      );
+      const result = response?.data || {};
+      const updatedCount = Number(result.updatedCount ?? result.UpdatedCount);
+      const failedCount = Number(result.failedCount ?? result.FailedCount);
+
+      if (!Number.isFinite(updatedCount) || !Number.isFinite(failedCount)) {
+        throw new Error("The upload response did not include updated and failed counts.");
+      }
+
+      let teamDefaultSyncWarnings = [];
+
+      if (updatedCount > 0) {
+        try {
+          await syncTeamWiseUploadDaysToDefault(numericTeamTemplateId, result);
+        } catch (error) {
+          teamDefaultSyncWarnings = [extractApiErrorMessage(
+            error,
+            "Rows uploaded, but team default days could not be synchronized."
+          )];
+        }
+        setTeamReportingUploadSummary({ ...result, teamDefaultSyncWarnings });
+        await fetchTeams(undefined, { showLoading: false, cacheTTL: 0 });
+        notifyTeamDataChanged({
+          reason: "team-reporting-days-uploaded",
+          teamIds: [numericTeamTemplateId],
+        });
+      }
+
+      if (failedCount > 0) {
+        toastError(`${updatedCount} row(s) updated for this team; ${failedCount} failed. Review the response details below.`);
+      } else if (teamDefaultSyncWarnings.length > 0) {
+        toastError("Reporting Days rows uploaded, but the team default was not synchronized. Review the details below.");
+      } else if (updatedCount > 0) {
+        toastSuccess(result.message || result.Message || "Team Reporting Days uploaded successfully.");
+        setTeamReportingDaysFile(null);
+        if (teamReportingDaysFileInputRef.current) teamReportingDaysFileInputRef.current.value = "";
+      } else {
+        setTeamReportingUploadSummary(result);
+        toastError("The server did not update any Team Reporting Days rows.");
+      }
+    } catch (error) {
+      toastError(extractApiErrorMessage(error, "Unable to upload Team-wise Reporting Days."));
+    } finally {
+      setIsUploadingTeamReportingDays(false);
+    }
+  };
+
+  const handleDownloadReportingDaysTemplate = async () => {
+    if (isDownloadingReportingDaysTemplate) return;
+    if (!reportingTemplateWeekStartDate || !reportingTemplateWeekEndDate) {
+      toastError("Select both week dates before downloading the template.");
+      return;
+    }
+    if (reportingTemplateWeekStartDate > reportingTemplateWeekEndDate) {
+      toastError("Week end date must be on or after the week start date.");
+      return;
+    }
+
+    setIsDownloadingReportingDaysTemplate(true);
+    try {
+      const response = await downloadReportingDaysTemplate({
+        params: {
+          weekStartDate: reportingTemplateWeekStartDate,
+          weekEndDate: reportingTemplateWeekEndDate,
+        },
+      });
+      await saveReportingDaysTemplate(response, "All_Teams_Reporting_Days_Template.xlsx");
+      toastSuccess("All Teams Reporting Days template downloaded.");
+    } catch (error) {
+      toastError(await getDownloadErrorMessage(error, "Unable to download Reporting Days template."));
+    } finally {
+      setIsDownloadingReportingDaysTemplate(false);
+    }
+  };
+
+  const handleDownloadTeamReportingDaysTemplate = async () => {
+    if (isDownloadingTeamReportingDaysTemplate) return;
+    if (!Number.isInteger(numericTeamTemplateId) || numericTeamTemplateId <= 0) {
+      toastError("Select a team before downloading the template.");
+      return;
+    }
+    if (!teamTemplateWeekStartDate || !teamTemplateWeekEndDate ||
+        teamTemplateWeekEndDate < teamTemplateWeekStartDate) {
+      toastError("Select a valid week start and end date before downloading the template.");
+      return;
+    }
+
+    setIsDownloadingTeamReportingDaysTemplate(true);
+    try {
+      const response = await downloadTeamReportingDaysTemplate({
+        teamId: numericTeamTemplateId,
+        weekStartDate: teamTemplateWeekStartDate,
+        weekEndDate: teamTemplateWeekEndDate,
+      });
+      await saveReportingDaysTemplate(response, "Team_Reporting_Days_Template.xlsx");
+      toastSuccess("Team Reporting Days template downloaded.");
+    } catch (error) {
+      toastError(await getDownloadErrorMessage(error, "Unable to download Team Reporting Days template."));
+    } finally {
+      setIsDownloadingTeamReportingDaysTemplate(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="teams-page">
@@ -785,6 +1186,63 @@ function Teams() {
             {isExportingTeams ? "Exporting..." : "Export Excel"}
           </button>
 
+          <div ref={uploadsMenuRef} style={{ position: "relative" }}>
+            <button
+              type="button"
+              className="team-action-btn secondary"
+              onClick={() => setIsUploadsMenuOpen((open) => !open)}
+              aria-expanded={isUploadsMenuOpen}
+              aria-haspopup="menu"
+            >
+              Uploads <FaChevronDown aria-hidden="true" />
+            </button>
+            {isUploadsMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Uploads"
+                style={{
+                  position: "absolute",
+                  top: "calc(100% + 8px)",
+                  right: 0,
+                  zIndex: 20,
+                  display: "grid",
+                  gap: 4,
+                  minWidth: 230,
+                  padding: 8,
+                  border: "1px solid var(--border-soft)",
+                  borderRadius: 12,
+                  background: "var(--bg-page)",
+                  boxShadow: "var(--theme-shadow-lg)",
+                }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="team-action-btn secondary"
+                  style={{ justifyContent: "flex-start", width: "100%" }}
+                  onClick={() => {
+                    setIsUploadsMenuOpen(false);
+                    setActiveReportingUpload("all-teams");
+                  }}
+                >
+                  All Teams Reporting Days
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="team-action-btn secondary"
+                  style={{ justifyContent: "flex-start", width: "100%" }}
+                  onClick={() => {
+                    setIsUploadsMenuOpen(false);
+                    setActiveReportingUpload("team-wise");
+                  }}
+                >
+                  Team-wise Reporting Days
+                </button>
+              </div>
+            )}
+          </div>
+
           {canEditTeams && (
             <button
               type="button"
@@ -808,6 +1266,267 @@ function Teams() {
           )}
         </div>
       </div>
+
+      {activeReportingUpload && (
+        <section
+          aria-labelledby="active-reporting-upload-title"
+          style={{
+            display: "grid",
+            gap: 16,
+            marginBottom: 20,
+            padding: 18,
+            border: "1px solid var(--border-soft)",
+            borderRadius: 16,
+            background: "var(--bg-page)",
+            boxShadow: "var(--theme-shadow-sm)",
+          }}
+        >
+          <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <h2 id="active-reporting-upload-title" className="teams-title" style={{ fontSize: 20 }}>
+              {activeReportingUpload === "all-teams" ? "All Teams Reporting Days" : "Team-wise Reporting Days"}
+            </h2>
+            <button
+              type="button"
+              className="team-action-btn secondary"
+              onClick={closeReportingUploadPanel}
+              disabled={isReportingUploadInProgress}
+            >
+              Back to Teams
+            </button>
+          </header>
+
+          {activeReportingUpload === "all-teams" ? (
+          <div style={{ display: "grid", justifyItems: "start", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, width: "100%" }}>
+                <div className="team-form-field">
+                  <label htmlFor="reporting-template-week-start">Week Start Date</label>
+                  <input
+                    id="reporting-template-week-start"
+                    className="team-form-input"
+                    type="date"
+                    value={reportingTemplateWeekStartDate}
+                    onChange={(event) => {
+                      setReportingTemplateWeekStartDate(event.target.value);
+                      setReportingUploadSummary(null);
+                    }}
+                    required
+                  />
+                </div>
+                <div className="team-form-field">
+                  <label htmlFor="reporting-template-week-end">Week End Date</label>
+                  <input
+                    id="reporting-template-week-end"
+                    className="team-form-input"
+                    type="date"
+                    value={reportingTemplateWeekEndDate}
+                    min={reportingTemplateWeekStartDate || undefined}
+                    onChange={(event) => {
+                      setReportingTemplateWeekEndDate(event.target.value);
+                      setReportingUploadSummary(null);
+                    }}
+                    required
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                className="teams-export-btn"
+                onClick={handleDownloadReportingDaysTemplate}
+                disabled={isDownloadingReportingDaysTemplate}
+              >
+                {isDownloadingReportingDaysTemplate ? "Downloading..." : "Download All Teams Reporting Days Template"}
+              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <label className="team-action-btn secondary" htmlFor="reporting-days-upload-file">
+                  Choose Excel File
+                </label>
+                <span aria-live="polite">{reportingDaysFile?.name || "No file selected"}</span>
+              </div>
+              <input
+                id="reporting-days-upload-file"
+                ref={reportingDaysFileInputRef}
+                type="file"
+                accept=".xlsx"
+                aria-label="Choose All Teams Reporting Days Excel file"
+                style={{ display: "none" }}
+                onChange={(event) => {
+                  setReportingDaysFile(event.target.files?.[0] || null);
+                  setReportingUploadSummary(null);
+                  event.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                className="team-action-btn"
+                onClick={handleUploadReportingDays}
+                disabled={!canEditTeams || !isAllTeamsReportingUploadValid || isUploadingReportingDays}
+              >
+                {isUploadingReportingDays ? "Uploading..." : "Upload All Teams Reporting Days"}
+              </button>
+            {!canEditTeams && <small>Team edit permission is required to upload.</small>}
+            {reportingUploadSummary && (
+              <section
+                role={uploadFailureCount > 0 ? "alert" : "status"}
+                style={{ width: "100%", padding: 14, border: "1px solid var(--border-soft)", borderRadius: 12 }}
+              >
+                <strong>Upload results</strong>
+                <p style={{ margin: "8px 0" }}>
+                  {uploadSuccessCount} row(s) updated across {successfulTeamIds.length} team(s); {uploadFailureCount} row(s) failed.
+                </p>
+                {(reportingUploadSummary.teamDefaultSyncWarnings || []).map((warning, index) => (
+                  <p key={`team-default-warning-${index}`} role="alert" style={{ margin: "8px 0", color: "var(--danger, #b42318)" }}>
+                    {warning}
+                  </p>
+                ))}
+                {successfulTeamLabels.length > 0 && (
+                  <p style={{ margin: "8px 0" }}>
+                    Updated teams: {successfulTeamLabels.join(", ")}
+                  </p>
+                )}
+                {uploadFailureCount > 0 && uploadFailedRecords.length > 0 && (
+                  <div style={{ maxHeight: 220, overflowY: "auto" }}>
+                    <ul style={{ margin: 0, paddingLeft: 20 }}>
+                      {uploadFailedRecords.slice(0, 25).map((record, index) => (
+                        <li key={`${record?.rowNumber ?? record?.RowNumber ?? "row"}-${index}`}>
+                          Row {record?.rowNumber ?? record?.RowNumber ?? "—"}
+                          {record?.employeeId || record?.EmployeeId ? ` · ${record.employeeId || record.EmployeeId}` : ""}
+                          {record?.teamId || record?.TeamId ? ` · Team ${record.teamId || record.TeamId}` : ""}
+                          {`: ${record?.error || record?.Error || "Upload validation failed."}`}
+                        </li>
+                      ))}
+                    </ul>
+                    {uploadFailedRecords.length > 25 && (
+                      <small>Showing 25 of {uploadFailedRecords.length} failed rows.</small>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+          ) : (
+            <div style={{ display: "grid", justifyItems: "start", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, width: "100%" }}>
+                <div className="team-form-field">
+                  <label htmlFor="team-reporting-days-team">Team</label>
+                  <select
+                    id="team-reporting-days-team"
+                    className="team-form-input"
+                    value={teamTemplateId}
+                    onChange={(event) => {
+                      setTeamTemplateId(event.target.value);
+                      setTeamReportingUploadSummary(null);
+                    }}
+                    required
+                  >
+                    <option value="">Select a team</option>
+                    {teams.map((team) => {
+                      const id = getTeamIdValue(team);
+                      if (!id || !Number.isInteger(Number(id))) return null;
+                      return (
+                        <option key={String(id)} value={String(id)}>
+                          {team.teamNumber || team.teamName || `Team ${id}`}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+                <div className="team-form-field">
+                  <label htmlFor="team-reporting-week-start">Week Start Date</label>
+                  <input
+                    id="team-reporting-week-start"
+                    className="team-form-input"
+                    type="date"
+                    value={teamTemplateWeekStartDate}
+                    onChange={(event) => {
+                      setTeamTemplateWeekStartDate(event.target.value);
+                      setTeamReportingUploadSummary(null);
+                    }}
+                    required
+                  />
+                </div>
+                <div className="team-form-field">
+                  <label htmlFor="team-reporting-week-end">Week End Date</label>
+                  <input
+                    id="team-reporting-week-end"
+                    className="team-form-input"
+                    type="date"
+                    min={teamTemplateWeekStartDate || undefined}
+                    value={teamTemplateWeekEndDate}
+                    onChange={(event) => {
+                      setTeamTemplateWeekEndDate(event.target.value);
+                      setTeamReportingUploadSummary(null);
+                    }}
+                    required
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                className="teams-export-btn"
+                onClick={handleDownloadTeamReportingDaysTemplate}
+                disabled={isDownloadingTeamReportingDaysTemplate}
+              >
+                {isDownloadingTeamReportingDaysTemplate ? "Downloading..." : "Download Team Reporting Days Template"}
+              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <label className="team-action-btn secondary" htmlFor="team-reporting-days-upload-file">
+                  Choose Excel File
+                </label>
+                <span aria-live="polite">{teamReportingDaysFile?.name || "No file selected"}</span>
+              </div>
+              <input
+                id="team-reporting-days-upload-file"
+                ref={teamReportingDaysFileInputRef}
+                type="file"
+                accept=".xlsx"
+                aria-label="Choose Team Reporting Days Excel file"
+                style={{ display: "none" }}
+                onChange={(event) => {
+                  setTeamReportingDaysFile(event.target.files?.[0] || null);
+                  setTeamReportingUploadSummary(null);
+                  event.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                className="team-action-btn"
+                onClick={handleUploadTeamReportingDays}
+                disabled={!canEditTeams || !isTeamWiseReportingUploadValid || isUploadingTeamReportingDays}
+              >
+                {isUploadingTeamReportingDays ? "Uploading..." : "Upload Team-wise Reporting Days"}
+              </button>
+              {!canEditTeams && <small>Team edit permission is required to upload.</small>}
+              {teamReportingUploadSummary && (
+                <section
+                  role={teamWiseFailureCount > 0 ? "alert" : "status"}
+                  style={{ width: "100%", padding: 14, border: "1px solid var(--border-soft)", borderRadius: 12 }}
+                >
+                  <strong>Upload results</strong>
+                  <p style={{ margin: "8px 0" }}>
+                    {teamWiseUpdatedCount} row(s) updated for {teamReportingUploadSummary.teamNumber || `team ${numericTeamTemplateId}`}; {teamWiseFailureCount} failed.
+                  </p>
+                  {(teamReportingUploadSummary.teamDefaultSyncWarnings || []).map((warning, index) => (
+                    <p key={`team-default-warning-${index}`} role="alert" style={{ margin: "8px 0", color: "var(--danger, #b42318)" }}>
+                      {warning}
+                    </p>
+                  ))}
+                  {teamWiseFailedEmployees.length > 0 && (
+                    <ul style={{ margin: 0, paddingLeft: 20 }}>
+                      {teamWiseFailedEmployees.slice(0, 25).map((employee, index) => (
+                        <li key={`${typeof employee === "string" ? employee : employee?.employeeId || "employee"}-${index}`}>
+                          {typeof employee === "string"
+                            ? employee
+                            : `${employee?.employeeId || employee?.EmployeeId || "Employee"}${employee?.error || employee?.Error ? `: ${employee.error || employee.Error}` : ""}`}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="teams-toolbar">
         <label className="teams-search-wrap" htmlFor="teams-search">

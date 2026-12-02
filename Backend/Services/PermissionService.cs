@@ -168,5 +168,99 @@ namespace EmployeeManagementSystem.Services
                 _ => false
             };
         }
+
+        public async Task<bool> HasModuleAccessAsync(string employeeId, int moduleId) // varsha
+        {
+            if (string.IsNullOrWhiteSpace(employeeId))
+                return false;
+
+            var authorizedIds = await GetEmployeesWithModuleAccessAsync(new[] { employeeId }, moduleId);
+            return authorizedIds.Contains(employeeId.Trim());
+        }
+
+        public async Task<HashSet<string>> GetEmployeesWithModuleAccessAsync(IEnumerable<string> employeeIds, int moduleId) // varsha
+        {
+            var normalizedIds = employeeIds?
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList() ?? new List<string>();
+
+            var authorizedEmployeeIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!normalizedIds.Any())
+                return authorizedEmployeeIds;
+
+            var employees = await _context.Employees
+                .AsNoTracking()
+                .Where(e => normalizedIds.Contains(e.Employee_Id))
+                .Select(e => new { e.Employee_Id, e.RoleId, e.OrganizationId })
+                .ToListAsync();
+
+            if (!employees.Any())
+                return authorizedEmployeeIds;
+
+            var fetchedEmployeeIds = employees
+                .Select(e => e.Employee_Id)
+                .ToList();
+
+            // Individual UserPermission overrides for the target module
+            var userPermissions = await _context.UserPermissions
+                .AsNoTracking()
+                .Where(up => fetchedEmployeeIds.Contains(up.EmployeeId) && up.ModuleId == moduleId)
+                .ToListAsync();
+
+            // RolePermissions for all non-null RoleIds present among candidate employees
+            var roleIds = employees
+                .Where(e => e.RoleId.HasValue)
+                .Select(e => e.RoleId!.Value)
+                .Distinct()
+                .ToList();
+
+            var rolePermissions = roleIds.Any()
+                ? await _context.RolePermissions
+                    .AsNoTracking()
+                    .Where(rp => roleIds.Contains(rp.RoleId) && rp.ModuleId == moduleId)
+                    .ToListAsync()
+                : new List<Models.RolePermission>();
+
+            foreach (var emp in employees)
+            {
+                // 1. If an individual UserPermission exists for this module, use it exclusively
+                var userPermission = userPermissions
+                    .Where(up =>
+                        string.Equals(up.EmployeeId, emp.Employee_Id, StringComparison.OrdinalIgnoreCase) &&
+                        (!emp.OrganizationId.HasValue || up.OrganizationId == null || up.OrganizationId == emp.OrganizationId.Value))
+                    .OrderByDescending(up => up.OrganizationId.HasValue && emp.OrganizationId.HasValue && up.OrganizationId.Value == emp.OrganizationId.Value)
+                    .FirstOrDefault();
+
+                if (userPermission != null)
+                {
+                    if (userPermission.CanAccess)
+                    {
+                        authorizedEmployeeIds.Add(emp.Employee_Id);
+                    }
+                    continue;
+                }
+
+                // 2. Otherwise fall back to RolePermission when RoleId is assigned
+                if (!emp.RoleId.HasValue)
+                {
+                    continue;
+                }
+
+                var rolePermission = emp.OrganizationId.HasValue
+                    ? rolePermissions.FirstOrDefault(rp => rp.RoleId == emp.RoleId.Value && rp.OrganizationId == emp.OrganizationId.Value)
+                      ?? rolePermissions.FirstOrDefault(rp => rp.RoleId == emp.RoleId.Value && rp.OrganizationId == null)
+                    : rolePermissions.FirstOrDefault(rp => rp.RoleId == emp.RoleId.Value && rp.OrganizationId == null);
+
+                // 3. Deny access by default if neither UserPermission nor RolePermission enables access
+                if (rolePermission != null && rolePermission.CanAccess)
+                {
+                    authorizedEmployeeIds.Add(emp.Employee_Id);
+                }
+            }
+
+            return authorizedEmployeeIds;
+        }
     }
 }

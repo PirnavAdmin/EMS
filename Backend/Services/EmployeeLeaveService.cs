@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using EmployeeManagementSystem.Constants; // varsha
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.DTOs;
 using EmployeeManagementSystem.Helpers;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using OpenXmlPowerTools;
+using System.Net.Mail; // varsha
 using System.Security.Claims;
 
 public class EmployeeLeaveService : IEmployeeLeaveService
@@ -18,19 +20,22 @@ public class EmployeeLeaveService : IEmployeeLeaveService
     private readonly IEmailService _emailService;
     private readonly ILeaveBalanceService _leaveBalanceService;
     private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly IPermissionService _permissionService; // varsha
 
     public EmployeeLeaveService(
         AppDbContext context,
         IAdminNotificationService notificationService,
         IEmailService emailService,
         ILeaveBalanceService leaveBalanceService,
-        IHttpContextAccessor httpContextAccessor)
+        IHttpContextAccessor httpContextAccessor,
+        IPermissionService permissionService) // varsha
     {
         _context = context;
         _notificationService = notificationService;
         _emailService = emailService;
         _leaveBalanceService = leaveBalanceService;
         _httpContextAccessor = httpContextAccessor;
+        _permissionService = permissionService; // varsha
     }
 
     private async Task<(int? OrgId, List<string> EmployeeIds)> GetCurrentOrgEmployeeContextAsync(ClaimsPrincipal? user = null)
@@ -81,16 +86,109 @@ public class EmployeeLeaveService : IEmployeeLeaveService
     }
 
 
-    private NotificationSettings GetNotificationSettings()
+    private NotificationSettings GetNotificationSettings(int? orgId = null) // varsha
     {
-        var settings = _context.NotificationSettings
-            .AsNoTracking()
-            .FirstOrDefault();
+        var query = _context.NotificationSettings.AsNoTracking(); // varsha
+        if (orgId.HasValue && orgId.Value > 0) // varsha
+        {
+            var orgSettings = query.FirstOrDefault(s => s.OrganizationId == orgId.Value); // varsha
+            if (orgSettings != null) return orgSettings; // varsha
+        }
+
+        var settings = query.FirstOrDefault();
 
         if (settings == null)
             throw new Exception("Notification Settings not configured.");
 
         return settings;
+    }
+
+    private static bool IsValidEmail(string? email) // varsha
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return false;
+
+        var trimmed = email.Trim();
+        if (!MailAddress.TryCreate(trimmed, out var parsed))
+            return false;
+
+        return string.Equals(parsed.Address, trimmed, StringComparison.OrdinalIgnoreCase) &&
+               parsed.Host.Contains('.') &&
+               !parsed.Host.StartsWith('.') &&
+               !parsed.Host.EndsWith('.');
+    }
+
+    private async Task<List<string>> GetEligibleConfiguredRoleEmailsAsync( // varsha
+        LeaveSettings leaveSettings,
+        int? organizationId,
+        List<int>? adminIds = null)
+    {
+        var approvalRoles = (leaveSettings.ApprovalRoles ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim().ToLower())
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct()
+            .ToList();
+
+        if (!approvalRoles.Any())
+        {
+            return new List<string>();
+        }
+
+        var matchingRoleIds = await _context.Roles
+            .AsNoTracking()
+            .Where(r =>
+                r.IsActive &&
+                (!organizationId.HasValue || r.OrganizationId == null || r.OrganizationId == organizationId.Value) &&
+                !string.IsNullOrWhiteSpace(r.Name) &&
+                approvalRoles.Contains(r.Name.Trim().ToLower()))
+            .Select(r => r.RoleId)
+            .ToListAsync();
+
+        var employeesQuery = _context.Employees.AsNoTracking();
+
+        if (organizationId.HasValue && organizationId.Value > 0)
+        {
+            employeesQuery = employeesQuery.Where(x => x.OrganizationId == organizationId.Value);
+        }
+        else if (adminIds != null && adminIds.Any())
+        {
+            employeesQuery = employeesQuery.Where(x => x.AdminId.HasValue && adminIds.Contains(x.AdminId.Value));
+        }
+        else
+        {
+            employeesQuery = employeesQuery.Where(x => x.OrganizationId == null);
+        }
+
+        var candidateEmployees = await employeesQuery
+            .Where(x =>
+                !string.IsNullOrWhiteSpace(x.Status) &&
+                x.Status.Trim().ToLower() == "active" &&
+                (
+                    (x.RoleId.HasValue && matchingRoleIds.Contains(x.RoleId.Value)) ||
+                    (!string.IsNullOrWhiteSpace(x.RoleName) && approvalRoles.Contains(x.RoleName.Trim().ToLower()))
+                ))
+            .Select(x => new
+            {
+                x.Employee_Id,
+                x.Email
+            })
+            .ToListAsync();
+
+        if (!candidateEmployees.Any())
+        {
+            return new List<string>();
+        }
+
+        var authorizedEmployeeIds = await _permissionService.GetEmployeesWithModuleAccessAsync(
+            candidateEmployees.Select(x => x.Employee_Id),
+            ModuleIds.LeaveManagement);
+
+        return candidateEmployees
+            .Where(x => authorizedEmployeeIds.Contains(x.Employee_Id) && IsValidEmail(x.Email))
+            .Select(x => x.Email!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public async Task<IActionResult> ApplyLeave(EmployeeLeaveDto dto, ClaimsPrincipal user)
@@ -332,39 +430,21 @@ Employee ID: {employee.Employee_Id}";
         await _context.EmployeeLeaves.AddAsync(leave);
         await _context.SaveChangesAsync();
 
-        var leaveSettings = GetLeaveSettings(employee.OrganizationId ?? CurrentUserHelper.GetOrganizationId(user));
+        var (tenantOrgId, adminIds) = await CurrentUserHelper.GetTenantContextAsync(_context, user); // varsha
+        var targetOrgId = employee.OrganizationId ?? tenantOrgId; // varsha
+        var leaveSettings = GetLeaveSettings(targetOrgId); // varsha
 
-        var approvalRoles = leaveSettings.ApprovalRoles
-            .Split(',', StringSplitOptions.RemoveEmptyEntries)
-            .Select(x => x.Trim().ToLower())
-            .ToList();
-
-        var approvers = await _context.Employees
-    .Where(x =>
-        (!employee.OrganizationId.HasValue || x.OrganizationId == employee.OrganizationId.Value) &&
-        !string.IsNullOrWhiteSpace(x.RoleName) &&
-        approvalRoles.Contains(x.RoleName.ToLower()))
-    .ToListAsync();
-
-
-        var internalEmails = approvers
-
-    .Where(x => !string.IsNullOrWhiteSpace(x.Email))
-
-    .Select(x => x.Email.Trim().ToLower())
-
-    .Distinct()
-
-    .ToList();
+        var internalEmails = await GetEligibleConfiguredRoleEmailsAsync(leaveSettings, targetOrgId, adminIds); // varsha
 
         var externalEmails = leaveSettings.ExternalEmails?
             .Split(';', StringSplitOptions.RemoveEmptyEntries)
             .Select(x => x.Trim())
+            .Where(IsValidEmail) // varsha
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList() ?? new List<string>();
 
         string baseUrl = "https://peoplehrsync.com";
-        var notification = GetNotificationSettings();
+        var notification = GetNotificationSettings(targetOrgId); // varsha
 
         if (!notification.EnableEmailNotifications ||
             !notification.EnableLeaveEmails)
@@ -395,16 +475,12 @@ Employee ID: {employee.Employee_Id}";
             });
         }
 
-        foreach (var approver in approvers)
-
+        foreach (var recipientEmail in internalEmails) // varsha
         {
-
-            if (!string.IsNullOrWhiteSpace(approver.Email))
-
+            try // varsha
             {
-
                 await _emailService.SendEmailWithAttachment(
-     approver.Email,
+     recipientEmail, // varsha
      $"Leave Approval Request - {employee.Name} ({employee.Employee_Id}) - #{leave.Id}",
      $@"
 <html>
@@ -540,7 +616,10 @@ Pirnav Software Solutions Pvt. Ltd.
      attachmentPhysicalPath ?? string.Empty
  );
             }
-
+            catch (Exception ex) // varsha
+            {
+                Console.WriteLine($"Failed to send leave notification email to {recipientEmail}: {ex.Message}"); // varsha
+            }
         }
 
         if (externalEmails != null && externalEmails.Any())
@@ -559,7 +638,9 @@ Pirnav Software Solutions Pvt. Ltd.
 
                 var rejectLink =
                     $"{baseUrl}/api/EmployeeLeave/mail-action?leaveId={leave.Id}&action=Reject&token={approvalToken}&approverEmail={externalEmail}";
-                await _emailService.SendEmailWithAttachment(
+                try // varsha
+                {
+                    await _emailService.SendEmailWithAttachment(
                     externalEmail,
                     $"Leave Approval Required - {employee.Name} - Leave #{leave.Id}",
                     $@"
@@ -691,6 +772,11 @@ Pirnav Software Solutions Pvt. Ltd.
 </html>",
                     attachmentPhysicalPath ?? string.Empty
                 );
+                }
+                catch (Exception ex) // varsha
+                {
+                    Console.WriteLine($"Failed to send external leave notification email to {externalEmail}: {ex.Message}"); // varsha
+                }
             }
         }
 
@@ -1057,37 +1143,26 @@ Pirnav Software Solutions Pvt. Ltd.
             await _context.SaveChangesAsync();
 
             // Fixed email addresses
-            var leaveSettings = GetLeaveSettings(leave.OrganizationId ?? orgId);
+            var targetOrgId = leave.OrganizationId ?? employee?.OrganizationId ?? orgId; // varsha
+            var leaveSettings = GetLeaveSettings(targetOrgId); // varsha
 
             var emailList = leaveSettings.ExternalEmails?
                 .Split(';', StringSplitOptions.RemoveEmptyEntries)
                 .Select(x => x.Trim())
+                .Where(IsValidEmail) // varsha
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList() ?? new List<string>();
 
-            // Fetch all HR, HRAdmin and Manager emails from database
-            var approvalRoles = leaveSettings.ApprovalRoles
-    .Split(',', StringSplitOptions.RemoveEmptyEntries)
-    .Select(x => x.Trim().ToLower())
-    .ToList();
-
-            var roleEmails = await _context.Employees
-    .Where(x =>
-        (employee == null || !employee.OrganizationId.HasValue || x.OrganizationId == employee.OrganizationId.Value) &&
-        !string.IsNullOrWhiteSpace(x.Email) &&
-        !string.IsNullOrWhiteSpace(x.RoleName) &&
-        approvalRoles.Contains(x.RoleName.ToLower()))
-    .Select(x => x.Email)
-    .ToListAsync();
-
+            // Fetch eligible employees belonging to configured roles with effective Leave Management permission (ModuleId = 60) // varsha
+            var roleEmails = await GetEligibleConfiguredRoleEmailsAsync(leaveSettings, targetOrgId, adminIds); // varsha
 
             // Add role emails
             emailList.AddRange(roleEmails);
 
             // Add employee email
-            if (employee != null && !string.IsNullOrWhiteSpace(employee.Email))
+            if (employee != null && IsValidEmail(employee.Email)) // varsha
             {
-                emailList.Add(employee.Email);
+                emailList.Add(employee.Email!.Trim()); // varsha
             }
 
             // Remove duplicate email IDs
@@ -1143,7 +1218,7 @@ Pirnav Software Solutions Pvt. Ltd.
 
             // Send email to everyone
 
-            var notification = GetNotificationSettings();
+            var notification = GetNotificationSettings(targetOrgId); // varsha
 
             if (notification.EnableEmailNotifications &&
                 notification.EnableLeaveEmails)
@@ -1214,37 +1289,26 @@ Pirnav Software Solutions Pvt. Ltd.
             await _context.SaveChangesAsync();
 
             // Fixed email addresses
-            var leaveSettings = GetLeaveSettings(leave.OrganizationId ?? orgId);
+            var targetOrgId = leave.OrganizationId ?? employee?.OrganizationId ?? orgId; // varsha
+            var leaveSettings = GetLeaveSettings(targetOrgId); // varsha
 
             var emailList = leaveSettings.ExternalEmails?
                 .Split(';', StringSplitOptions.RemoveEmptyEntries)
                 .Select(x => x.Trim())
+                .Where(IsValidEmail) // varsha
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList() ?? new List<string>();
 
-            // Fetch all HR, HRAdmin and Manager emails
-            var approvalRoles = leaveSettings.ApprovalRoles
-                .Split(',', StringSplitOptions.RemoveEmptyEntries)
-                .Select(x => x.Trim().ToLower())
-                .ToList();
-
-            var roleEmails = await _context.Employees
-    .Where(x =>
-        (employee == null || !employee.OrganizationId.HasValue || x.OrganizationId == employee.OrganizationId.Value) &&
-        !string.IsNullOrWhiteSpace(x.Email) &&
-        !string.IsNullOrWhiteSpace(x.RoleName) &&
-        approvalRoles.Contains(x.RoleName.ToLower()))
-    .Select(x => x.Email)
-    .ToListAsync();
-
+            // Fetch eligible employees belonging to configured roles with effective Leave Management permission (ModuleId = 60) // varsha
+            var roleEmails = await GetEligibleConfiguredRoleEmailsAsync(leaveSettings, targetOrgId, adminIds); // varsha
 
             emailList.AddRange(roleEmails);
 
             // Add employee email
             if (employee != null &&
-                !string.IsNullOrWhiteSpace(employee.Email))
+                IsValidEmail(employee.Email)) // varsha
             {
-                emailList.Add(employee.Email);
+                emailList.Add(employee.Email!.Trim()); // varsha
             }
 
             emailList = emailList
@@ -1313,7 +1377,7 @@ Pirnav Software Solutions Pvt. Ltd.
 <br/>
 
 <p>Regards,<br/>EMS Team</p>";
-            var notification = GetNotificationSettings();
+            var notification = GetNotificationSettings(targetOrgId); // varsha
 
             if (notification.EnableEmailNotifications &&
                 notification.EnableLeaveEmails)
@@ -2288,37 +2352,23 @@ Employee ID: {employee.Employee_Id}";
         // Dynamic Leave Settings
         //==========================================================
 
-        var leaveSettings = GetLeaveSettings(employee.OrganizationId ?? CurrentUserHelper.GetOrganizationId(user));
+        var (tenantOrgId, adminIds) = await CurrentUserHelper.GetTenantContextAsync(_context, user); // varsha
+        var targetOrgId = employee.OrganizationId ?? tenantOrgId; // varsha
+        var leaveSettings = GetLeaveSettings(targetOrgId); // varsha
 
-        var approvalRoles = leaveSettings.ApprovalRoles
-            .Split(',', StringSplitOptions.RemoveEmptyEntries)
-            .Select(x => x.Trim().ToLower())
-            .ToList();
-
-        var approvers = await _context.Employees
-    .Where(x =>
-        (!employee.OrganizationId.HasValue || x.OrganizationId == employee.OrganizationId.Value) &&
-        !string.IsNullOrWhiteSpace(x.RoleName) &&
-        approvalRoles.Contains(x.RoleName.ToLower()))
-    .ToListAsync();
-
-
-        var internalEmails = approvers
-            .Where(x => !string.IsNullOrWhiteSpace(x.Email))
-            .Select(x => x.Email.Trim().ToLower())
-            .Distinct()
-            .ToList();
+        var internalEmails = await GetEligibleConfiguredRoleEmailsAsync(leaveSettings, targetOrgId, adminIds); // varsha
 
         var externalEmails = leaveSettings.ExternalEmails?
             .Split(';', StringSplitOptions.RemoveEmptyEntries)
             .Select(x => x.Trim())
+            .Where(IsValidEmail) // varsha
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList()
             ?? new List<string>();
 
         string baseUrl = "https://peoplehrsync.com";
 
-        var notification = GetNotificationSettings();
+        var notification = GetNotificationSettings(targetOrgId); // varsha
 
         if (!notification.EnableEmailNotifications ||
             !notification.EnableWFHEmails)
@@ -2353,12 +2403,12 @@ Employee ID: {employee.Employee_Id}";
         // Internal Mail
         //==========================================================
 
-        foreach (var approver in approvers)
+        foreach (var recipientEmail in internalEmails) // varsha
         {
-            if (!string.IsNullOrWhiteSpace(approver.Email))
+            try // varsha
             {
                 await _emailService.SendEmailWithAttachment(
-      approver.Email,
+      recipientEmail, // varsha
       $"WFH Approval Request - {employee.Name} ({employee.Employee_Id}) - #{wfh.Id}",
       $@"
 <html>
@@ -2481,6 +2531,10 @@ Pirnav Software Solutions Pvt. Ltd.
       attachmentPhysicalPath ?? string.Empty
   );
             }
+            catch (Exception ex) // varsha
+            {
+                Console.WriteLine($"Failed to send WFH notification email to {recipientEmail}: {ex.Message}"); // varsha
+            }
         }
                 //==========================================================
                 // External Mail
@@ -2501,7 +2555,8 @@ Pirnav Software Solutions Pvt. Ltd.
                     var rejectLink =
                         $"{baseUrl}/api/WorkFromHome/mail-action?requestId={wfh.Id}&action=Reject&token={approvalToken}&approverEmail={externalEmail}";
 
-
+            try // varsha
+            {
             await _emailService.SendEmailWithAttachment(
 
 externalEmail,
@@ -2638,6 +2693,11 @@ Pirnav Software Solutions Pvt. Ltd.
 
 attachmentPhysicalPath ?? string.Empty
 );
+            }
+            catch (Exception ex) // varsha
+            {
+                Console.WriteLine($"Failed to send external WFH notification email to {externalEmail}: {ex.Message}"); // varsha
+            }
         }
 
                 // ==========================================================
@@ -2902,35 +2962,24 @@ attachmentPhysicalPath ?? string.Empty
         var employee = await _context.Employees
             .FirstOrDefaultAsync(x => x.Employee_Id == request.EmployeeId);
 
-        var leaveSettings = GetLeaveSettings(request.OrganizationId ?? orgId);
+        var targetOrgId = request.OrganizationId ?? employee?.OrganizationId ?? orgId; // varsha
+        var leaveSettings = GetLeaveSettings(targetOrgId); // varsha
 
         var emailList = leaveSettings.ExternalEmails?
             .Split(';', StringSplitOptions.RemoveEmptyEntries)
             .Select(x => x.Trim())
+            .Where(IsValidEmail) // varsha
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList()
             ?? new List<string>();
 
-        var approvalRoles = leaveSettings.ApprovalRoles
-     .Split(',', StringSplitOptions.RemoveEmptyEntries)
-     .Select(x => x.Trim().ToLower())
-     .ToList();
-
-        var roleEmails = await _context.Employees
-    .Where(x =>
-        (employee == null || !employee.OrganizationId.HasValue || x.OrganizationId == employee.OrganizationId.Value) &&
-        !string.IsNullOrWhiteSpace(x.Email) &&
-        !string.IsNullOrWhiteSpace(x.RoleName) &&
-        approvalRoles.Contains(x.RoleName.ToLower()))
-    .Select(x => x.Email)
-    .ToListAsync();
-
+        var roleEmails = await GetEligibleConfiguredRoleEmailsAsync(leaveSettings, targetOrgId, adminIds); // varsha
 
         emailList.AddRange(roleEmails);
 
-        if (employee != null && !string.IsNullOrWhiteSpace(employee.Email))
+        if (employee != null && IsValidEmail(employee.Email)) // varsha
         {
-            emailList.Add(employee.Email);
+            emailList.Add(employee.Email!.Trim()); // varsha
         }
 
         emailList = emailList
@@ -3022,7 +3071,7 @@ style='border-collapse:collapse;'>
 
 <p>Regards,<br/>EMS Team</p>";
 
-            var notification = GetNotificationSettings();
+            var notification = GetNotificationSettings(targetOrgId); // varsha
 
             if (notification.EnableEmailNotifications &&
                 notification.EnableWFHEmails)
@@ -3235,7 +3284,7 @@ style='border-collapse:collapse;'>
 
 <p>Regards,<br/>EMS Team</p>";
 
-            var notification = GetNotificationSettings();
+            var notification = GetNotificationSettings(targetOrgId); // varsha
 
             if (notification.EnableEmailNotifications &&
                 notification.EnableWFHEmails)
@@ -3496,33 +3545,23 @@ style='border-collapse:collapse;'>
                 x.Employee_Id == leave.EmployeeId);
 
         // ============================================================
-        // SEND RESULT EMAIL TO EMPLOYEE + HR + MANAGER
+        // SEND RESULT EMAIL TO EMPLOYEE + CONFIGURED ELIGIBLE ROLES // varsha
         // ============================================================
 
-        // Get HR and Manager employees
-        var hrManagerEmails = await _context.Employees
-     .Where(x =>
-         (employee == null || !employee.OrganizationId.HasValue || x.OrganizationId == employee.OrganizationId.Value) &&
-         !string.IsNullOrWhiteSpace(x.Email) &&
-         !string.IsNullOrWhiteSpace(x.RoleName) &&
-         (
-             x.RoleName.ToLower() == "hr" ||
-             x.RoleName.ToLower() == "manager"
-         ))
-     .Select(x => x.Email)
-     .ToListAsync();
-
+        var targetOrgId = leave.OrganizationId ?? employee?.OrganizationId; // varsha
+        var leaveSettings = GetLeaveSettings(targetOrgId); // varsha
+        var recipientEmails = await GetEligibleConfiguredRoleEmailsAsync(leaveSettings, targetOrgId); // varsha
 
         // Add employee email
         if (employee != null &&
-            !string.IsNullOrWhiteSpace(employee.Email))
+            IsValidEmail(employee.Email)) // varsha
         {
-            hrManagerEmails.Add(employee.Email);
+            recipientEmails.Add(employee.Email!.Trim()); // varsha
         }
 
         // Remove duplicate emails
-        var recipientEmails = hrManagerEmails
-            .Where(x => !string.IsNullOrWhiteSpace(x))
+        recipientEmails = recipientEmails
+            .Where(IsValidEmail) // varsha
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -3594,13 +3633,20 @@ by the external approver.
 <p>Regards,<br/>EMS Team</p>
 ";
 
-        // Send email to employee + HR + Manager
+        // Send email to employee + configured eligible roles // varsha
         foreach (var email in recipientEmails)
         {
-            await _emailService.SendEmailAsync(
-                email,
-                $"Leave Request {resultText} | #{leave.Id}",
-                employeeMailBody);
+            try // varsha
+            {
+                await _emailService.SendEmailAsync(
+                    email,
+                    $"Leave Request {resultText} | #{leave.Id}",
+                    employeeMailBody);
+            }
+            catch (Exception ex) // varsha
+            {
+                Console.WriteLine($"Failed to send leave mail-action notification to {email}: {ex.Message}"); // varsha
+            }
         }
         return new OkObjectResult(
             $"Leave request {resultText} successfully");
@@ -3862,33 +3908,23 @@ by the external approver.
                 x.Employee_Id == request.EmployeeId);
 
         // ============================================================
-        // SEND RESULT EMAIL TO EMPLOYEE + HR + MANAGER
+        // SEND RESULT EMAIL TO EMPLOYEE + CONFIGURED ELIGIBLE ROLES // varsha
         // ============================================================
 
-        // Get HR and Manager emails
-        var hrManagerEmails = await _context.Employees
-    .Where(x =>
-        (employee == null || !employee.OrganizationId.HasValue || x.OrganizationId == employee.OrganizationId.Value) &&
-        !string.IsNullOrWhiteSpace(x.Email) &&
-        !string.IsNullOrWhiteSpace(x.RoleName) &&
-        (
-            x.RoleName.ToLower() == "hr" ||
-            x.RoleName.ToLower() == "manager"
-        ))
-    .Select(x => x.Email)
-    .ToListAsync();
-
+        var targetOrgId = request.OrganizationId ?? employee?.OrganizationId; // varsha
+        var leaveSettings = GetLeaveSettings(targetOrgId); // varsha
+        var recipientEmails = await GetEligibleConfiguredRoleEmailsAsync(leaveSettings, targetOrgId); // varsha
 
         // Add employee email
         if (employee != null &&
-            !string.IsNullOrWhiteSpace(employee.Email))
+            IsValidEmail(employee.Email)) // varsha
         {
-            hrManagerEmails.Add(employee.Email);
+            recipientEmails.Add(employee.Email!.Trim()); // varsha
         }
 
         // Remove duplicate emails
-        var recipientEmails = hrManagerEmails
-            .Where(x => !string.IsNullOrWhiteSpace(x))
+        recipientEmails = recipientEmails
+            .Where(IsValidEmail) // varsha
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -3960,13 +3996,20 @@ by the external approver.
 <p>Regards,<br/>EMS Team</p>
 ";
 
-        // Send to Employee + HR + Manager
+        // Send to Employee + configured eligible roles // varsha
         foreach (var email in recipientEmails)
         {
-            await _emailService.SendEmailAsync(
-                email,
-                $"Work From Home Request {resultText} | #{request.Id}",
-                employeeMailBody);
+            try // varsha
+            {
+                await _emailService.SendEmailAsync(
+                    email,
+                    $"Work From Home Request {resultText} | #{request.Id}",
+                    employeeMailBody);
+            }
+            catch (Exception ex) // varsha
+            {
+                Console.WriteLine($"Failed to send WFH mail-action notification to {email}: {ex.Message}"); // varsha
+            }
         }
         return new OkObjectResult(
             $"WFH request {resultText} successfully");

@@ -1564,12 +1564,15 @@ import { API_ENDPOINTS, buildApiUrl } from "../api/endpoints";
 import AppPagination from "../components/AppPagination";
 import { toast } from "../components/common/Toast/toastService";
 import { TableSkeleton } from "../components/Skeletons";
-import { extractCollection, sortByRecency } from "../utils/collections";
+import { extractCollection, sortByDateDesc, sortByRecency } from "../utils/collections";
 import { formatDate, isDateRangeValid, parseDate } from "../utils/date";
+import { hasApprovePermission, isAdmin } from "../utils/authorization";
 import { FaChevronDown, FaFilter, FaPaperclip } from "react-icons/fa";
 import {
   getAllLeaveRequests,
   getWfhRequests,
+  revokeLeaveApproval,
+  revokeWfhApproval,
   updateLeaveStatus,
   updateWfhStatus,
 } from "../services/leaveService";
@@ -1601,6 +1604,8 @@ function LeaveManagement() {
     getLocalDateKey(new Date())
   );
   const ROWS_PER_PAGE = 5;
+  const canRevokeLeaveApproval =
+    isAdmin() || hasApprovePermission("Leave Management");
   const FILTER_OPTIONS = [
     "All",
     "Pending",
@@ -1894,10 +1899,12 @@ function LeaveManagement() {
   };
 
   /* ================= FETCH LEAVES ================= */
-  const fetchLeaves = async () => {
+  const fetchLeaves = async (config = {}) => {
     try {
       const res = await getAllLeaveRequests({
+        ...config,
         headers: {
+          ...(config.headers || {}),
           Authorization: `Bearer ${getToken()}`
         }
       });
@@ -1912,11 +1919,13 @@ function LeaveManagement() {
     }
   };
 
-  const fetchWFH = async () => {
+  const fetchWFH = async (config = {}) => {
     try {
       const res = await getWfhRequests(
         {
+          ...config,
           headers: {
+            ...(config.headers || {}),
             Authorization: `Bearer ${getToken()}`
           }
         }
@@ -2136,6 +2145,71 @@ function LeaveManagement() {
     }
   };
 
+  const handleRevokeApproval = async (request) => {
+    if (!canRevokeLeaveApproval) {
+      toast.error("You are not authorized to revoke leave approvals.");
+      return;
+    }
+    const leaveId = Number(request?.id);
+    if (
+      !Number.isInteger(leaveId) ||
+      leaveId <= 0 ||
+      !["Leave", "WFH"].includes(request?.requestType) ||
+      !(isApprovedStatus(request?.status) || isRejectedStatus(request?.status)) ||
+      actionLoading
+    ) {
+      return;
+    }
+    setActionLoading(`${leaveId}-Revoke`);
+    try {
+      const revokeRequest = request.requestType === "WFH"
+        ? revokeWfhApproval
+        : revokeLeaveApproval;
+      const response = await revokeRequest(leaveId, undefined, {
+        headers: {
+          Authorization: `Bearer ${getToken()}`
+        }
+      });
+      const result = response?.data || {};
+      const serverStatus = result.status ?? result.Status;
+      if (!isPendingStatus(serverStatus)) {
+        throw new Error(
+          result.message || result.Message ||
+          "The server did not confirm that this leave request returned to Pending."
+        );
+      }
+
+      await Promise.all([
+        fetchLeaves({ cacheTTL: 0, dedupe: false }),
+        fetchWFH({ cacheTTL: 0, dedupe: false })
+      ]);
+      const updateRequestStatus = (current) => current.map((item) => {
+        const itemId = getValue(item, ["id", "Id", "leaveId", "LeaveId"]);
+        return String(itemId) === String(leaveId)
+          ? { ...item, status: "Pending", ...(Object.hasOwn(item, "Status") ? { Status: "Pending" } : {}) }
+          : item;
+      });
+      if (request.requestType === "WFH") {
+        setWfhData(updateRequestStatus);
+      } else {
+        setLeaveData(updateRequestStatus);
+      }
+      setSelectedLeave((current) => current && String(current.id) === String(leaveId)
+        ? { ...current, status: "Pending" }
+        : current);
+      toast.success(result.message || result.Message || "Revoke successful.");
+    } catch (error) {
+      const responseData = error?.response?.data;
+      toast.error(
+        responseData?.message || responseData?.Message ||
+        (typeof responseData === "string" ? responseData : null) ||
+        error?.message || "Unable to revoke leave approval."
+      );
+    } finally {
+      setActionLoading("");
+    }
+  };
+
   const updateWFHStatus = async (
     id,
     status,
@@ -2268,14 +2342,14 @@ function LeaveManagement() {
     };
   };
 
-  const combinedData = [
+  const combinedData = sortByDateDesc([
     ...(leaveData || []).map((item, index) =>
       normalizeRequestRecord(item, "Leave", index)
     ),
 
     ...(wfhData || []).map((item, index) =>
       normalizeRequestRecord(item, "WFH", index)
-    )];
+    )], (item) => item.appliedDate);
 
   const filteredLeaves = combinedData.filter((item) => {
     const itemStatus = normalizeStatusToken(item.status);
@@ -2329,17 +2403,14 @@ function LeaveManagement() {
       startIndex + ROWS_PER_PAGE
     );
 
-  const isOverduePendingLeave = (leave) => {
-    if (
-      !["Leave", "WFH"].includes(leave.requestType) ||
-      !isPendingStatus(leave.status)
-    ) {
+  const isExpiredLeaveRequest = (leave) => {
+    if (!["Leave", "WFH"].includes(leave.requestType)) {
       return false;
     }
 
-    const startDate = parseDate(leave.fromDate);
+    const endDate = parseDate(leave.toDate);
     return Boolean(
-      startDate && getLocalDateKey(startDate) < todayDateKey
+      endDate && getLocalDateKey(endDate) < todayDateKey
     );
   };
 
@@ -2472,7 +2543,7 @@ function LeaveManagement() {
                   const days = calculateDays(leave.fromDate, leave.toDate);
                   const isFinalRequest = isFinalApprovalStatus(leave.status);
                   const isRowActionLoading = actionLoading.startsWith(`${leave.id}-`);
-                  const isOverdue = isOverduePendingLeave(leave);
+                  const isOverdue = isExpiredLeaveRequest(leave);
                   const isRowActionDisabled =
                     isFinalRequest || isRowActionLoading || isOverdue;
                   const reasonText = String(leave.reason ?? "").trim();
@@ -2533,29 +2604,43 @@ function LeaveManagement() {
                       <td
                         className="action-cell"
                         onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          className="approve-btn"
-                          onClick={() => !isRowActionDisabled && setPendingApproval(leave)}
-                          disabled={isRowActionDisabled}>
-                          {isRowActionLoading ?
-                            "Processing..." :
-                            "Approve"}
-                        </button>
+                        {(["Leave", "WFH"].includes(leave.requestType)) &&
+                          (isApprovedStatus(leave.status) || isRejectedStatus(leave.status)) ? (
+                          canRevokeLeaveApproval && (
+                            <button
+                              type="button"
+                              className="reject-btn"
+                              onClick={() => handleRevokeApproval(leave)}
+                              disabled={isRowActionLoading || isOverdue}
+                            >
+                              {actionLoading === `${leave.id}-Revoke` ? "Revoking..." : "Revoke"}
+                            </button>
+                          )
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="approve-btn"
+                              onClick={() => !isRowActionDisabled && setPendingApproval(leave)}
+                              disabled={isRowActionDisabled}>
+                              {isRowActionLoading ? "Processing..." : "Approve"}
+                            </button>
 
-                        <button
-                          type="button"
-                          className="reject-btn"
-                          onClick={() => {
-                            if (isRowActionDisabled) return;
+                            <button
+                              type="button"
+                              className="reject-btn"
+                              onClick={() => {
+                                if (isRowActionDisabled) return;
 
-                            setRejectRequest(leave);
-                            setRejectRemark("");
-                          }}
-                          disabled={isRowActionDisabled}
-                        >
-                          Reject
-                        </button>
+                                setRejectRequest(leave);
+                                setRejectRemark("");
+                              }}
+                              disabled={isRowActionDisabled}
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
                       </td>
                     </tr>);
                 })
