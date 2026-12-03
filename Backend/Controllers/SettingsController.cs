@@ -973,13 +973,15 @@
 //}
 
 using EmployeeManagementSystem.Data;
+using EmployeeManagementSystem.Helpers; // varsha
 using EmployeeManagementSystem.Models;
-using EmployeeManagementSystem.Interfaces; // varsha
+using EmployeeManagementSystem.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using EmployeeManagementSystem.DTOs;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims; // varsha
 
 namespace EmployeeManagementSystem.Controllers
 {
@@ -990,18 +992,18 @@ namespace EmployeeManagementSystem.Controllers
         private readonly AppDbContext _context;
         private readonly IWebHostEnvironment _environment; //vishnu
         private readonly IDataProtector _emailPasswordProtector;
-        private readonly IAuditLogService _auditLogService; // varsha - Audit logging service
+        private readonly IAuditLogService _auditLogService;
 
         public SettingsController(
             AppDbContext context,
             IWebHostEnvironment environment,
             IDataProtectionProvider dataProtectionProvider,
-            IAuditLogService auditLogService) // varsha
+            IAuditLogService auditLogService)
         {
             _context = context;
             _environment = environment;  //vishnu
             _emailPasswordProtector = dataProtectionProvider.CreateProtector(EmailSenderPasswordProtection.Purpose);
-            _auditLogService = auditLogService; // varsha
+            _auditLogService = auditLogService;
         }
 
         // Landing-page contact email is stored as a key/value entry in the existing systemsettings table.
@@ -1325,7 +1327,6 @@ namespace EmployeeManagementSystem.Controllers
 
      .FirstOrDefault();
 
-            // varsha - Capture existing attendance settings before mutation
             var oldValues = settings != null ? new
             {
                 settings.OfficeStartTime,
@@ -1370,7 +1371,6 @@ namespace EmployeeManagementSystem.Controllers
 
             _context.SaveChanges();
 
-            // varsha - Audit attendance organization settings update with delta
             _auditLogService.LogUpdateAsync(
                 module: "OrganizationSettings",
                 entityName: "AttendanceSettings",
@@ -1391,31 +1391,140 @@ namespace EmployeeManagementSystem.Controllers
         }
 
 
-        [HttpGet("leave")]
-
-        public IActionResult GetLeaveSettings()
-
+        private static string GetWfhRolesSettingKey(int? orgId) // varsha
         {
+            return orgId.HasValue && orgId.Value > 0
+                ? $"WfhApprovalRoles_Org_{orgId.Value}"
+                : "WfhApprovalRoles_Default";
+        }
 
-            var settings = _context.LeaveSettings.FirstOrDefault();
+        private static string GetLeaveEmployeesSettingKey(int? orgId) // varsha
+        {
+            return orgId.HasValue && orgId.Value > 0
+                ? $"LeaveNotificationEmployees_Org_{orgId.Value}"
+                : "LeaveNotificationEmployees_Default";
+        }
+
+        private static string GetWfhEmployeesSettingKey(int? orgId) // varsha
+        {
+            return orgId.HasValue && orgId.Value > 0
+                ? $"WfhNotificationEmployees_Org_{orgId.Value}"
+                : "WfhNotificationEmployees_Default";
+        }
+
+        private static List<string> ParseIdList(string? raw) // varsha
+        {
+            return (raw ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private async Task<List<string>> FilterEmployeeIdsToOrganizationAsync(IEnumerable<string>? employeeIds, int? orgId) // varsha
+        {
+            var normalized = (employeeIds ?? Enumerable.Empty<string>())
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (!normalized.Any())
+                return new List<string>();
+
+            var query = _context.Employees.AsNoTracking()
+                .Where(e => normalized.Contains(e.Employee_Id));
+
+            if (orgId.HasValue && orgId.Value > 0)
+            {
+                query = query.Where(e => e.OrganizationId == orgId.Value);
+            }
+
+            return await query
+                .Select(e => e.Employee_Id)
+                .ToListAsync();
+        }
+
+        private async Task<(SystemSetting Setting, string? PreviousValue)> UpsertSystemSettingAsync( // varsha
+            string settingKey,
+            string settingValue,
+            string description,
+            string groupName,
+            string updatedBy)
+        {
+            var setting = await _context.SystemSettings
+                .FirstOrDefaultAsync(x => x.SettingKey == settingKey);
+
+            string? previousValue = setting?.SettingValue;
+
+            if (setting == null)
+            {
+                setting = new SystemSetting
+                {
+                    SettingKey = settingKey,
+                    SettingValue = settingValue,
+                    Description = description,
+                    GroupName = groupName,
+                    UpdatedAt = DateTime.UtcNow,
+                    UpdatedBy = updatedBy
+                };
+                _context.SystemSettings.Add(setting);
+            }
+            else
+            {
+                setting.SettingValue = settingValue;
+                setting.UpdatedAt = DateTime.UtcNow;
+                setting.UpdatedBy = updatedBy;
+            }
+
+            return (setting, previousValue);
+        }
+
+        [HttpGet("leave")]
+        public async Task<IActionResult> GetLeaveSettings()
+        {
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, User); // varsha
+            LeaveSettings? settings = null; // varsha
+
+            if (orgId.HasValue && orgId.Value > 0) // varsha
+            {
+                settings = await _context.LeaveSettings.FirstOrDefaultAsync(s => s.OrganizationId == orgId.Value); // varsha
+            }
+
+            settings ??= await _context.LeaveSettings.FirstOrDefaultAsync(); // varsha
 
             if (settings == null)
 
                 return NotFound("Leave settings not found.");
+
+            var leaveEmployeesKey = GetLeaveEmployeesSettingKey(settings.OrganizationId ?? orgId); // varsha
+            var leaveEmployeesRaw = await _context.SystemSettings // varsha
+                .AsNoTracking()
+                .Where(x => x.SettingKey == leaveEmployeesKey)
+                .Select(x => x.SettingValue)
+                .FirstOrDefaultAsync();
+            settings.SelectedEmployeeIds = ParseIdList(leaveEmployeesRaw); // varsha
 
             return Ok(settings);
 
         }
 
         [HttpPut("leave")]
-
-        public IActionResult UpdateLeaveSettings([FromBody] LeaveSettings model)
-
+        public async Task<IActionResult> UpdateLeaveSettings([FromBody] LeaveSettings model)
         {
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, User); // varsha
+            LeaveSettings? settings = null; // varsha
 
-            var settings = _context.LeaveSettings.FirstOrDefault();
+            if (orgId.HasValue && orgId.Value > 0) // varsha
+            {
+                settings = await _context.LeaveSettings.FirstOrDefaultAsync(s => s.OrganizationId == orgId.Value); // varsha
+            }
+            else // varsha
+            {
+                settings = await _context.LeaveSettings.FirstOrDefaultAsync(); // varsha
+            }
 
-            // varsha - Capture existing leave settings before mutation
             var oldValues = settings != null ? new
             {
                 settings.ApprovalRoles,
@@ -1430,6 +1539,10 @@ namespace EmployeeManagementSystem.Controllers
             if (settings == null)
 
             {
+                if (orgId.HasValue && orgId.Value > 0) // varsha
+                {
+                    model.OrganizationId = orgId.Value; // varsha
+                }
 
                 model.UpdatedAt = DateTime.Now;
 
@@ -1459,26 +1572,216 @@ namespace EmployeeManagementSystem.Controllers
 
             }
 
-            _context.SaveChanges();
+            List<string>? savedEmployeeIds = null; // varsha
+            if (model.SelectedEmployeeIds != null) // varsha
+            {
+                var effectiveOrgId = settings?.OrganizationId ?? (orgId.HasValue && orgId.Value > 0 ? orgId : model.OrganizationId); // varsha
+                savedEmployeeIds = await FilterEmployeeIdsToOrganizationAsync(model.SelectedEmployeeIds, effectiveOrgId); // varsha
+                var leaveEmployeesKey = GetLeaveEmployeesSettingKey(effectiveOrgId); // varsha
+                var updatedBy = User.FindFirst(ClaimTypes.Email)?.Value ?? "Admin"; // varsha
 
-            // varsha - Audit leave organization settings update with delta
-            _auditLogService.LogUpdateAsync(
+                await UpsertSystemSettingAsync(
+                    leaveEmployeesKey,
+                    string.Join(",", savedEmployeeIds),
+                    "Selected employee IDs configured to receive Leave notification emails.",
+                    "Leave",
+                    updatedBy); // varsha
+            }
+
+            await _context.SaveChangesAsync(); // varsha
+
+            await _auditLogService.LogUpdateAsync(
                 module: "OrganizationSettings",
                 entityName: "LeaveSettings",
                 entityId: "Leave",
                 description: "Leave organization settings updated successfully",
                 oldValues: oldValues,
                 newValues: model,
-                user: User).GetAwaiter().GetResult();
+                user: User); // varsha
 
             return Ok(new
 
             {
 
-                message = "Leave Settings Updated Successfully"
+                message = "Leave Settings Updated Successfully",
+                selectedEmployeeIds = savedEmployeeIds // varsha
 
             });
 
+        }
+
+        [HttpGet("wfh")] // varsha
+        public async Task<IActionResult> GetWfhSettings() // varsha
+        {
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, User);
+            var settingKey = GetWfhRolesSettingKey(orgId);
+            var employeesSettingKey = GetWfhEmployeesSettingKey(orgId); // varsha
+
+            var setting = await _context.SystemSettings
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.SettingKey == settingKey);
+
+            var employeesSetting = await _context.SystemSettings // varsha
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.SettingKey == employeesSettingKey);
+
+            return Ok(new
+            {
+                organizationId = orgId,
+                approvalRoles = setting?.SettingValue ?? string.Empty,
+                wfhApprovalRoles = setting?.SettingValue ?? string.Empty,
+                selectedEmployeeIds = ParseIdList(employeesSetting?.SettingValue), // varsha
+                settingKey = settingKey,
+                employeesSettingKey = employeesSettingKey, // varsha
+                updatedAt = setting?.UpdatedAt ?? employeesSetting?.UpdatedAt, // varsha
+                updatedBy = setting?.UpdatedBy ?? employeesSetting?.UpdatedBy // varsha
+            });
+        }
+
+        [HttpPut("wfh")] // varsha
+        public async Task<IActionResult> UpdateWfhSettings([FromBody] WfhSettingsDto model) // varsha
+        {
+            if (model == null)
+            {
+                return BadRequest(new { message = "Request body is required." });
+            }
+
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, User);
+            var settingKey = GetWfhRolesSettingKey(orgId);
+            var employeesSettingKey = GetWfhEmployeesSettingKey(orgId); // varsha
+            var updatedBy = User.FindFirst(ClaimTypes.Email)?.Value ?? "Admin";
+
+            var rolesProvided = model.ApprovalRoles != null || model.WfhApprovalRoles != null; // varsha
+            string? normalizedRoles = null; // varsha
+            string? previousRoles = null; // varsha
+            DateTime? updatedAt = null; // varsha
+
+            if (rolesProvided) // varsha
+            {
+                var rawRoles = model.ApprovalRoles ?? model.WfhApprovalRoles ?? string.Empty;
+                normalizedRoles = string.Join(
+                    ",",
+                    rawRoles
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(r => r.Trim())
+                        .Where(r => !string.IsNullOrWhiteSpace(r))
+                        .Distinct(StringComparer.OrdinalIgnoreCase));
+
+                var (roleSetting, prevRoles) = await UpsertSystemSettingAsync(
+                    settingKey,
+                    normalizedRoles,
+                    "Configured approval and notification roles for Work From Home (WFH) requests.",
+                    "WorkFromHome",
+                    updatedBy); // varsha
+
+                previousRoles = prevRoles;
+                updatedAt = roleSetting.UpdatedAt;
+            }
+            else // varsha
+            {
+                normalizedRoles = await _context.SystemSettings
+                    .AsNoTracking()
+                    .Where(x => x.SettingKey == settingKey)
+                    .Select(x => x.SettingValue)
+                    .FirstOrDefaultAsync() ?? string.Empty;
+            }
+
+            List<string>? savedEmployeeIds = null; // varsha
+            string? previousEmployees = null; // varsha
+            if (model.SelectedEmployeeIds != null) // varsha
+            {
+                savedEmployeeIds = await FilterEmployeeIdsToOrganizationAsync(model.SelectedEmployeeIds, orgId);
+                var (empSetting, prevEmps) = await UpsertSystemSettingAsync(
+                    employeesSettingKey,
+                    string.Join(",", savedEmployeeIds),
+                    "Selected employee IDs configured to receive Work From Home (WFH) notification emails.",
+                    "WorkFromHome",
+                    updatedBy);
+
+                previousEmployees = prevEmps;
+                updatedAt ??= empSetting.UpdatedAt;
+            }
+            else // varsha
+            {
+                var existingEmpsRaw = await _context.SystemSettings
+                    .AsNoTracking()
+                    .Where(x => x.SettingKey == employeesSettingKey)
+                    .Select(x => x.SettingValue)
+                    .FirstOrDefaultAsync();
+                savedEmployeeIds = ParseIdList(existingEmpsRaw);
+            }
+
+            await _context.SaveChangesAsync();
+
+            await _auditLogService.LogUpdateAsync(
+                module: "OrganizationSettings",
+                entityName: "SystemSetting",
+                entityId: settingKey,
+                description: "WFH organization notification settings updated successfully", // varsha
+                oldValues: new { SettingKey = settingKey, ApprovalRoles = previousRoles, SelectedEmployeeIds = previousEmployees }, // varsha
+                newValues: new { SettingKey = settingKey, ApprovalRoles = normalizedRoles, SelectedEmployeeIds = savedEmployeeIds }, // varsha
+                user: User);
+
+            return Ok(new
+            {
+                message = "WFH Settings Updated Successfully",
+                organizationId = orgId,
+                approvalRoles = normalizedRoles,
+                wfhApprovalRoles = normalizedRoles,
+                selectedEmployeeIds = savedEmployeeIds, // varsha
+                settingKey = settingKey,
+                employeesSettingKey = employeesSettingKey, // varsha
+                updatedAt = updatedAt ?? DateTime.UtcNow // varsha
+            });
+        }
+
+        [HttpGet("notification-employees")] // varsha
+        public async Task<IActionResult> GetNotificationEmployees([FromQuery] string? roles = null) // varsha
+        {
+            var (orgId, adminIds) = await CurrentUserHelper.GetTenantContextAsync(_context, User);
+
+            var employeesQuery = CurrentUserHelper.FilterEmployeesByTenant(_context, orgId, adminIds)
+                .AsNoTracking()
+                .Where(e => !string.IsNullOrWhiteSpace(e.Status) && e.Status.Trim().ToLower() == "active");
+
+            var roleFilters = (roles ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(r => r.Trim().ToLower())
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Distinct()
+                .ToList();
+
+            if (roleFilters.Any())
+            {
+                var matchingRoleIds = await _context.Roles
+                    .AsNoTracking()
+                    .Where(r =>
+                        r.IsActive &&
+                        (!orgId.HasValue || r.OrganizationId == null || r.OrganizationId == orgId.Value) &&
+                        !string.IsNullOrWhiteSpace(r.Name) &&
+                        roleFilters.Contains(r.Name.Trim().ToLower()))
+                    .Select(r => r.RoleId)
+                    .ToListAsync();
+
+                employeesQuery = employeesQuery.Where(e =>
+                    (e.RoleId.HasValue && matchingRoleIds.Contains(e.RoleId.Value)) ||
+                    (!string.IsNullOrWhiteSpace(e.RoleName) && roleFilters.Contains(e.RoleName.Trim().ToLower())));
+            }
+
+            var employees = await employeesQuery
+                .OrderBy(e => e.Name)
+                .Select(e => new
+                {
+                    employeeId = e.Employee_Id,
+                    name = e.Name,
+                    email = e.Email,
+                    roleId = e.RoleId,
+                    roleName = e.RoleName,
+                    department = e.Department
+                })
+                .ToListAsync();
+
+            return Ok(employees);
         }
 
 
@@ -1506,7 +1809,6 @@ namespace EmployeeManagementSystem.Controllers
 
             var settings = _context.CompanySettings.FirstOrDefault();
 
-            // varsha - Capture existing company settings before mutation
             var oldValues = settings != null ? new
             {
                 settings.CompanyName,
@@ -1582,7 +1884,6 @@ namespace EmployeeManagementSystem.Controllers
 
             _context.SaveChanges();
 
-            // varsha - Audit company organization settings update with delta
             _auditLogService.LogUpdateAsync(
                 module: "OrganizationSettings",
                 entityName: "CompanySettings",
@@ -1625,7 +1926,6 @@ namespace EmployeeManagementSystem.Controllers
 
             var settings = _context.NotificationSettings.FirstOrDefault();
 
-            // varsha - Capture existing notification settings before mutation
             var oldValues = settings != null ? new
             {
                 settings.EnableEmailNotifications,
@@ -1677,7 +1977,6 @@ namespace EmployeeManagementSystem.Controllers
 
             _context.SaveChanges();
 
-            // varsha - Audit notification settings update with delta
             _auditLogService.LogUpdateAsync(
                 module: "OrganizationSettings",
                 entityName: "NotificationSettings",
@@ -1721,7 +2020,6 @@ namespace EmployeeManagementSystem.Controllers
 
             var settings = _context.GeneralSettings.FirstOrDefault();
 
-            // varsha - Capture existing general settings before mutation
             var oldValues = settings != null ? new
             {
                 settings.CompanyTimeZone,
@@ -1764,7 +2062,6 @@ namespace EmployeeManagementSystem.Controllers
 
             _context.SaveChanges();
 
-            // varsha - Audit general organization configuration update with delta
             _auditLogService.LogUpdateAsync(
                 module: "OrganizationSettings",
                 entityName: "GeneralSettings",
@@ -1961,7 +2258,6 @@ namespace EmployeeManagementSystem.Controllers
 
             await _context.SaveChangesAsync();
 
-            // varsha - Audit theme branding logo upload
             await _auditLogService.LogActionAsync(
                 action: "ThemeChange",
                 module: "OrganizationSettings",

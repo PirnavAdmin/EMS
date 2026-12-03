@@ -30,6 +30,12 @@ namespace EmployeeManagementSystem.Models
 
         public DateTime UpdatedAt { get; set; }
 
+        [NotMapped] // varsha
+
+        public List<string>? SelectedEmployeeIds { get; set; } // varsha
+
+
+
     }
 
 }

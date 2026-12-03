@@ -25,7 +25,17 @@ const LEAVE_HINTS = [
 "allowHalfDay",
 "maxLeaveDays",
 "advanceNoticeDays",
-"attachmentRequired"];
+"attachmentRequired",
+"selectedEmployeeIds"];
+
+const WFH_HINTS = [
+"approvalRoles",
+"wfhApprovalRoles",
+"selectedEmployeeIds",
+"settingKey",
+"employeesSettingKey",
+"updatedAt",
+"updatedBy"];
 
 const COMPANY_HINTS = [
 "companyName",
@@ -114,6 +124,28 @@ META_KEYS.includes(key) || String(key).startsWith("__");
 
 export const normalizeTextValue = (value) =>
 String(firstDefined(value, "")).trim();
+
+const normalizeNotificationRoleNames = (value) =>
+  String(firstDefined(value, ""))
+    .split(",")
+    .map((roleName) => roleName.trim())
+    .filter(
+      (roleName) =>
+        roleName &&
+        !["it", "employee"].includes(roleName.toLowerCase())
+    )
+    .join(", ");
+
+const normalizeSelectedEmployeeIds = (value) =>
+  Array.isArray(value) ?
+    Array.from(
+      new Set(
+        value
+          .map((employeeId) => normalizeTextValue(employeeId))
+          .filter(Boolean)
+      )
+    ) :
+    [];
 
 export const normalizeNumberString = (value) => {
   const rawValue = String(firstDefined(value, "")).replace(/,/g, "").trim();
@@ -492,6 +524,7 @@ export const ATTENDANCE_SETTINGS_DEFAULTS = {
 
 export const LEAVE_SETTINGS_DEFAULTS = {
   approvalRoles: "",
+  selectedEmployeeIds: [],
   externalEmails: "",
   ccEmails: "",
   allowHalfDay: false,
@@ -560,13 +593,35 @@ export const normalizeLeaveSettings = (payload = {}) => {
   const record = extractSettingsRecord(payload, LEAVE_HINTS);
 
   return {
-    approvalRoles: normalizeTextValue(record.approvalRoles),
+    approvalRoles: normalizeNotificationRoleNames(record.approvalRoles),
+    selectedEmployeeIds: normalizeSelectedEmployeeIds(
+      firstDefined(record.selectedEmployeeIds, record.SelectedEmployeeIds, [])
+    ),
     externalEmails: normalizeTextValue(record.externalEmails),
     ccEmails: normalizeTextValue(record.ccEmails),
     allowHalfDay: normalizeBooleanValue(record.allowHalfDay),
     maxLeaveDays: normalizeNumberString(record.maxLeaveDays),
     advanceNoticeDays: normalizeNumberString(record.advanceNoticeDays),
     attachmentRequired: normalizeBooleanValue(record.attachmentRequired)
+  };
+};
+
+export const normalizeWfhSettings = (payload = {}) => {
+  const record = extractSettingsRecord(payload, WFH_HINTS);
+  const wfhRoleValue = hasOwn(record, "wfhApprovalRoles") ?
+    record.wfhApprovalRoles :
+    hasOwn(record, "WfhApprovalRoles") ?
+      record.WfhApprovalRoles :
+      firstDefined(record.approvalRoles, record.ApprovalRoles);
+
+  return {
+    wfhApprovalRoles: normalizeNotificationRoleNames(wfhRoleValue),
+    selectedEmployeeIds: normalizeSelectedEmployeeIds(
+      firstDefined(record.selectedEmployeeIds, record.SelectedEmployeeIds, [])
+    ),
+    updatedAt: normalizeTextValue(
+      firstDefined(record.updatedAt, record.UpdatedAt)
+    )
   };
 };
 
@@ -902,16 +957,68 @@ requestSettings({
   endpoint: API_ENDPOINTS.settings.leave,
   method: "put",
   payload: {
-    approvalRoles: normalizeTextValue(values?.approvalRoles),
+    approvalRoles: normalizeNotificationRoleNames(values?.approvalRoles),
     externalEmails: normalizeTextValue(values?.externalEmails),
     ccEmails: normalizeTextValue(values?.ccEmails),
     allowHalfDay: Boolean(values?.allowHalfDay),
     maxLeaveDays: toNullableNumber(values?.maxLeaveDays),
     advanceNoticeDays: toNullableNumber(values?.advanceNoticeDays),
-    attachmentRequired: Boolean(values?.attachmentRequired)
+    attachmentRequired: Boolean(values?.attachmentRequired),
+    selectedEmployeeIds: normalizeSelectedEmployeeIds(
+      values?.selectedEmployeeIds
+    )
   },
   normalize: normalizeLeaveSettings,
   hintKeys: LEAVE_HINTS
+});
+
+export const fetchWfhSettings = () =>
+requestSettings({
+  endpoint: API_ENDPOINTS.settings.wfh,
+  method: "get",
+  normalize: normalizeWfhSettings,
+  hintKeys: WFH_HINTS
+});
+
+export const fetchNotificationEmployees = async () => {
+  const response = await api.get(API_ENDPOINTS.settings.notificationEmployees);
+
+  return extractSettingsCollection(response?.data)
+    .map((employee) => ({
+      employeeId: normalizeTextValue(
+        firstDefined(
+          employee.employeeId,
+          employee.EmployeeId,
+          employee.employee_Id,
+          employee.Employee_Id
+        )
+      ),
+      name: normalizeTextValue(
+        firstDefined(employee.name, employee.Name, employee.employeeName, employee.EmployeeName)
+      ),
+      email: normalizeTextValue(firstDefined(employee.email, employee.Email)),
+      roleName: normalizeTextValue(
+        firstDefined(employee.roleName, employee.RoleName)
+      ),
+      department: normalizeTextValue(
+        firstDefined(employee.department, employee.Department)
+      )
+    }))
+    .filter((employee) => employee.employeeId);
+};
+
+export const saveWfhSettings = (values) =>
+requestSettings({
+  endpoint: API_ENDPOINTS.settings.wfh,
+  method: "put",
+  payload: {
+    approvalRoles: normalizeNotificationRoleNames(values?.approvalRoles),
+    selectedEmployeeIds: normalizeSelectedEmployeeIds(
+      values?.selectedEmployeeIds
+    )
+  },
+  normalize: normalizeWfhSettings,
+  hintKeys: WFH_HINTS
 });
 
 export const fetchCompanySettings = () =>

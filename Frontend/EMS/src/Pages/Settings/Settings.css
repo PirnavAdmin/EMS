@@ -420,6 +420,132 @@
   align-content: start;
 }
 
+.settings-role-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.settings-role-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--card-bg);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.settings-role-option input {
+  flex: 0 0 auto;
+  accent-color: var(--theme-primary);
+}
+
+.settings-role-option span {
+  overflow-wrap: anywhere;
+}
+
+.settings-role-option small {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-align: right;
+}
+
+.settings-role-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.settings-employee-picker {
+  display: grid;
+  gap: 12px;
+}
+
+.settings-employee-picker-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.settings-employee-search {
+  height: 48px;
+  padding: 0 16px;
+}
+
+.settings-employee-clear {
+  min-height: 48px;
+  white-space: nowrap;
+}
+
+.settings-employee-mode {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.settings-employee-list {
+  display: grid;
+  gap: 8px;
+  max-height: 320px;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--section-bg);
+}
+
+.settings-employee-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--card-bg);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.settings-employee-option input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+  accent-color: var(--theme-primary);
+}
+
+.settings-employee-option-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.settings-employee-option-copy strong {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.settings-employee-option-copy strong small,
+.settings-employee-option-copy > span {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 .settings-field-label-row {
   display: flex;
   align-items: flex-start;
@@ -1225,6 +1351,10 @@ input[type="number"].settings-input::-webkit-inner-spin-button,
   .settings-grid-2,
   .settings-grid-3,
   .settings-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-employee-picker-controls {
     grid-template-columns: 1fr;
   }
 

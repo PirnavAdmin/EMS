@@ -363,13 +363,8 @@ export const validateAttendanceSettings = (values = {}) => {
 export const validateLeaveSettings = (values = {}) => {
   const errors = {};
 
-  const approvalRoles = String(values?.approvalRoles || "").trim();
   const externalEmails = String(values?.externalEmails || "").trim();
   const ccEmails = String(values?.ccEmails || "").trim();
-
-  if (!approvalRoles) {
-    errors.approvalRoles = "Approval Roles is required.";
-  }
 
   if (!externalEmails) {
     errors.externalEmails = "External Emails is required.";
