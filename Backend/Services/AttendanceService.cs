@@ -41,6 +41,7 @@ namespace EmployeeManagementSystem.Services
         private static bool _shiftConfigurationChecked = false;
         private static bool _shiftConfigurationExists = false;
         private static readonly SemaphoreSlim _shiftConfigurationSemaphore = new(1, 1);
+        private readonly ISelfieStorageService _selfieStorageService;
 
         public static void ClearShiftCache(string? employeeId = null)
         {
@@ -79,14 +80,14 @@ namespace EmployeeManagementSystem.Services
      AppDbContext context,
      IAdminNotificationService notificationService,
      IEmailService emailService,
-     IHttpContextAccessor httpContextAccessor)
+     IHttpContextAccessor httpContextAccessor,
+     ISelfieStorageService selfieStorageService)
         {
             _context = context;
-
             _notificationService = notificationService;
-
             _emailService = emailService;
             _httpContextAccessor = httpContextAccessor;
+            _selfieStorageService = selfieStorageService;
         }
 
         //---------------------------------------
@@ -317,6 +318,13 @@ namespace EmployeeManagementSystem.Services
 
             if (emp == null)
                 return new UnauthorizedObjectResult(new { message = "Invalid user" });
+            if (dto == null || dto.Selfie == null || dto.Selfie.Length == 0)
+            {
+                return new BadRequestObjectResult(new
+                {
+                    message = "Selfie is required for check-in."
+                });
+            }
 
             // 1. Holiday Validation - Scoped to employee organization
             var todayIst = requestTimeIst.Date;
@@ -438,6 +446,15 @@ namespace EmployeeManagementSystem.Services
             {
                 employeeName = emp.Email ?? "Employee";
             }
+            // Upload employee check-in selfie to private AWS S3 storage
+            string selfieKey = await _selfieStorageService.UploadAsync(
+     dto.Selfie,
+     emp.OrganizationId,
+     emp.Employee_Id,
+     "checkinimage"
+ );
+
+            DateTime selfieCapturedAt = DateTime.UtcNow;
 
             if (existing != null)
             {
@@ -446,6 +463,8 @@ namespace EmployeeManagementSystem.Services
                 existing.CheckInLatitude = dto.Latitude;
                 existing.CheckInLongitude = dto.Longitude;
                 existing.LastActivityTime = DateTime.UtcNow;
+                existing.CheckInSelfieUrl = selfieKey;
+                existing.CheckInSelfieCapturedAt = selfieCapturedAt;
 
                 _context.ActivityLogs.Add(new ActivityLog
                 {
@@ -454,7 +473,23 @@ namespace EmployeeManagementSystem.Services
                     CreatedAt = DateTime.UtcNow
                 });
 
-                await _context.SaveChangesAsync();
+                try
+                {
+                    await _context.SaveChangesAsync();
+                }
+                catch
+                {
+                    try
+                    {
+                        await _selfieStorageService.DeleteAsync(selfieKey);
+                    }
+                    catch
+                    {
+                        // Preserve the original database exception.
+                    }
+
+                    throw;
+                }
 
                 return new OkObjectResult(new
                 {
@@ -480,7 +515,10 @@ namespace EmployeeManagementSystem.Services
                 WorkingMinutes = 0,
                 CheckInLatitude = dto.Latitude,
                 CheckInLongitude = dto.Longitude,
-                LastActivityTime = DateTime.UtcNow
+                LastActivityTime = DateTime.UtcNow,
+
+                CheckInSelfieUrl = selfieKey,
+                CheckInSelfieCapturedAt = selfieCapturedAt
             });
 
             _context.ActivityLogs.Add(new ActivityLog
@@ -490,7 +528,23 @@ namespace EmployeeManagementSystem.Services
                 CreatedAt = DateTime.UtcNow
             });
 
-            await _context.SaveChangesAsync();
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch
+            {
+                try
+                {
+                    await _selfieStorageService.DeleteAsync(selfieKey);
+                }
+                catch
+                {
+                    // Preserve the original database exception.
+                }
+
+                throw;
+            }
 
             // 4. Success Response
             return new OkObjectResult(new
@@ -498,6 +552,8 @@ namespace EmployeeManagementSystem.Services
                 Message = "Check-in successful",
                 CheckInTime = ConvertToIST(now).ToString("hh:mm:ss tt"),
                 Status = status,
+                SelfieUploaded = true,
+                SelfieCapturedAt = selfieCapturedAt,
                 CheckInLatitude = dto.Latitude,
                 CheckInLongitude = dto.Longitude,
                 CheckInAddress = dto.Address,
@@ -567,6 +623,13 @@ namespace EmployeeManagementSystem.Services
                     return new BadRequestObjectResult(new
                     {
                         message = "Check-in not found"
+                    });
+                }
+                if (dto == null || dto.Selfie == null || dto.Selfie.Length == 0)
+                {
+                    return new BadRequestObjectResult(new
+                    {
+                        message = "Selfie is required for check-out."
                     });
                 }
 
@@ -746,8 +809,39 @@ namespace EmployeeManagementSystem.Services
                         }
                     }
                 }
+                // Upload Check-Out selfie to S3
+                string checkOutSelfieKey = await _selfieStorageService.UploadAsync(
+                    dto.Selfie,
+                    emp.OrganizationId,
+                    emp.Employee_Id,
+                    "checkoutimage"
+                );
 
-                await _context.SaveChangesAsync();
+                // Capture timestamp
+                DateTime checkOutSelfieCapturedAt = DateTime.UtcNow;
+
+                // Save selfie details
+                att.CheckOutSelfieUrl = checkOutSelfieKey;
+                att.CheckOutSelfieCapturedAt = checkOutSelfieCapturedAt;
+
+                try
+                {
+                    await _context.SaveChangesAsync();
+                }
+                catch
+                {
+                    try
+                    {
+                        await _selfieStorageService.DeleteAsync(checkOutSelfieKey);
+                    }
+                    catch
+                    {
+                        // Preserve the original database exception.
+                    }
+
+                    throw;
+                }
+                ;
 
                 return new OkObjectResult(new
                 {
@@ -755,6 +849,8 @@ namespace EmployeeManagementSystem.Services
                     CheckOutTime = ConvertToIST(att.Check_Out.Value).ToString("hh:mm:ss tt"),
                     CheckOutLatitude = att.CheckOutLatitude,
                     CheckOutLongitude = att.CheckOutLongitude,
+                    CheckOutSelfieUploaded = true,
+                    CheckOutSelfieCapturedAt = checkOutSelfieCapturedAt,
                     Distance = Math.Round((double)(att.DistanceMeters ?? 0), 2),
                     DistanceUnit = "KM",
                     WorkingHours = FormatHours(att.WorkingMinutes),
@@ -963,6 +1059,13 @@ namespace EmployeeManagementSystem.Services
                 ? $"https://www.google.com/maps/search/?api=1&query={att.CheckOutLatitude},{att.CheckOutLongitude}"
 
                 : null,
+                    CheckInSelfie = _selfieStorageService.GetPresignedUrl(
+    att?.CheckInSelfieUrl
+),
+
+                    CheckOutSelfie = _selfieStorageService.GetPresignedUrl(
+    att?.CheckOutSelfieUrl
+),
 
                     Hours = FormatHours(
     att == null
@@ -2022,37 +2125,35 @@ namespace EmployeeManagementSystem.Services
             await Task.CompletedTask;
         }
 
+
         public async Task CheckMissingCheckouts()
         {
             var istNow = ConvertToIST(DateTime.UtcNow);
             var today = istNow.Date;
 
-            var query = _context.Attendance
-       
-       .Where(a =>
-           a.Check_In != null &&
-           a.Check_Out == null &&
-           (a.Status == "Present" ||
-            a.Status == "Late") &&
-           a.Attendance_Date < today);
-
-
-            var records = await query.ToListAsync();
-
-            if (!records.Any())
-                return;
+            // Step 1: Find records where checkout is missing.
+            var pendingRecords = await _context.Attendance
+                .Where(a =>
+                    a.Check_In != null &&
+                    a.Check_Out == null &&
+                    (a.Status == "Present" || a.Status == "Late") &&
+                    a.Attendance_Date < today)
+                .OrderBy(a => a.Employee_Id)
+                .ThenBy(a => a.Attendance_Date)
+                .ToListAsync();
 
             bool changed = false;
 
-            foreach (var attendance in records)
+            // Step 2: Convert eligible missing checkouts into MC/LMC.
+            foreach (var attendance in pendingRecords)
             {
-                var attendanceDate =
-                    attendance.Attendance_Date.Date;
+                var attendanceDate = attendance.Attendance_Date.Date;
 
                 var shift = await GetApplicableShiftAsync(
                     attendance.Employee_Id);
 
-                var emp = await _context.Employees.AsNoTracking()
+                var emp = await _context.Employees
+                    .AsNoTracking()
                     .Where(e => e.Employee_Id == attendance.Employee_Id)
                     .Select(e => new { e.OrganizationId })
                     .FirstOrDefaultAsync();
@@ -2069,26 +2170,22 @@ namespace EmployeeManagementSystem.Services
                 }
                 else
                 {
-                    checkoutTime = settings?.CheckoutTime ?? TimeSpan.FromHours(18);
+                    checkoutTime = settings?.CheckoutTime
+                        ?? TimeSpan.FromHours(18);
+
                     graceMinutes = 0;
                 }
 
-                bool isNightShift = shift != null && (shift.IsNightShift || shift.ShiftEndNextDay == 1);
-                DateTime cutoffTimeIst;
+                bool isNightShift = shift != null &&
+                    (shift.IsNightShift || shift.ShiftEndNextDay == 1);
 
-                if (isNightShift)
-                {
-                    cutoffTimeIst = attendanceDate
-                        .AddDays(1)
+                DateTime cutoffTimeIst = isNightShift
+                    ? attendanceDate.AddDays(1)
+                        .Add(checkoutTime)
+                        .AddMinutes(graceMinutes)
+                    : attendanceDate
                         .Add(checkoutTime)
                         .AddMinutes(graceMinutes);
-                }
-                else
-                {
-                    cutoffTimeIst = attendanceDate
-                        .Add(checkoutTime)
-                        .AddMinutes(graceMinutes);
-                }
 
                 if (istNow < cutoffTimeIst)
                     continue;
@@ -2105,13 +2202,78 @@ namespace EmployeeManagementSystem.Services
                 }
             }
 
+            // Save MC/LMC changes before calculating consecutive records.
+            if (changed)
+            {
+                await _context.SaveChangesAsync();
+            }
+
+            // Step 3: Get employees having missed checkout records.
+            var employeeIds = await _context.Attendance
+                .Where(a =>
+                    a.Attendance_Date < today &&
+                    a.Check_In != null &&
+                    a.Check_Out == null &&
+                    (a.Status == "MC" ||
+                     a.Status == "LMC" ||
+                     a.Status == "LOP"))
+                .Select(a => a.Employee_Id)
+                .Distinct()
+                .ToListAsync();
+
+            // Step 4: Calculate consecutive missed checkouts employee-wise.
+            foreach (var employeeId in employeeIds)
+            {
+                var attendanceRecords = await _context.Attendance
+                    .Where(a =>
+                        a.Employee_Id == employeeId &&
+                        a.Attendance_Date < today)
+                    .OrderBy(a => a.Attendance_Date)
+                    .ToListAsync();
+
+                int consecutiveMissedCheckouts = 0;
+
+                foreach (var attendance in attendanceRecords)
+                {
+                    // A valid checkout resets the consecutive count.
+                    if (attendance.Check_Out != null)
+                    {
+                        consecutiveMissedCheckouts = 0;
+                        continue;
+                    }
+
+                    bool isMissedCheckout =
+                        attendance.Check_In != null &&
+                        (attendance.Status == "MC" ||
+                         attendance.Status == "LMC" ||
+                         attendance.Status == "LOP");
+
+                    if (isMissedCheckout)
+                    {
+                        consecutiveMissedCheckouts++;
+
+                        // Third and subsequent missed checkouts become LOP.
+                        if (consecutiveMissedCheckouts >= 3 &&
+                            attendance.Status != "LOP")
+                        {
+                            attendance.Status = "LOP";
+                            changed = true;
+                        }
+                    }
+                    else
+                    {
+                        // Absent, Leave, Holiday, Week Off, etc. reset the count.
+                        consecutiveMissedCheckouts = 0;
+                    }
+                }
+            }
+
+            // Step 5: Save final LOP changes.
             if (changed)
             {
                 await _context.SaveChangesAsync();
             }
         }
-
-
         public async Task<object> GetTodayStats()
         {
             await CheckMissingCheckouts();
@@ -5280,6 +5442,20 @@ namespace EmployeeManagementSystem.Services
                 StringComparison.OrdinalIgnoreCase);
 
         }
+
+
+        //vishnu change
+
+        public Task<ShiftMaster?> GetShiftForMonitoringAsync(string employeeId)
+
+        {
+
+            return GetApplicableShiftAsync(employeeId);
+
+        }
+
+        //
+
 
     }
 }
