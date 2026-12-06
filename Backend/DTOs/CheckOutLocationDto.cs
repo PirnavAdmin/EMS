@@ -1,11 +1,19 @@
-﻿namespace EmployeeManagementSystem.DTOs
+using Microsoft.AspNetCore.Http;
+
+namespace EmployeeManagementSystem.DTOs
 {
     public class CheckOutLocationDto
     {
-        public decimal Latitude { get; set; }
+        public IFormFile? Selfie { get; set; }
 
+        public decimal Latitude { get; set; }
         public decimal Longitude { get; set; }
+
         public string? Address { get; set; }
+
         public string? LocationChangeReason { get; set; }
+
+        // Returned by the backend after successful liveness verification
+        public string? LivenessVerificationToken { get; set; }
     }
 }
