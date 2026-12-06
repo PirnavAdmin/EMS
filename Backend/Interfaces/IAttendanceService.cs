@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 
 using EmployeeManagementSystem.DTOs;
 
@@ -113,6 +113,15 @@ namespace EmployeeManagementSystem.Interfaces
         Task<AttendanceDashboardDto> GetDashboardAttendance(ClaimsPrincipal user);
 
         Task<object> GetAdminDashboardOverview();
+
+        //vishnu change
+
+        Task<EmployeeManagementSystem.Models.ShiftMaster?>
+
+    GetShiftForMonitoringAsync(string employeeId);
+
+        //
+
 
 
     }
