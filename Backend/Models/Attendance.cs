@@ -1,4 +1,4 @@
-﻿using EmployeeManagementSystem.Models;
+using EmployeeManagementSystem.Models;
 using System.ComponentModel.DataAnnotations;
 
 namespace EmployeeManagementSystem.Models
@@ -48,6 +48,11 @@ namespace EmployeeManagementSystem.Models
         //public string? CheckInAddress { get; set; }
         //public string? CheckOutAddress { get; set; }
         public DateTime? LastActivityTime { get; set; }
+        public string? CheckInSelfieUrl { get; set; }
+
+        public DateTime? CheckInSelfieCapturedAt { get; set; }
+        public string? CheckOutSelfieUrl { get; set; }
+        public DateTime? CheckOutSelfieCapturedAt { get; set; }
 
 
     }
