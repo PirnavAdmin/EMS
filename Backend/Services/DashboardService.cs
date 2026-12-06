@@ -182,20 +182,18 @@ namespace EmployeeManagementSystem.Services
 
             }
 
+            
             // ==========================================
-
-            // TOTAL EMPLOYEES - ORGANIZATION OR ADMIN
-
+            // TOTAL ACTIVE EMPLOYEES - ORGANIZATION OR ADMIN
             // ==========================================
 
             var totalEmployees = await _context.Employees
-
-                .Where(e => isOrg
-
-                    ? (e.OrganizationId == orgId || (e.AdminId.HasValue && orgAdminIds.Contains(e.AdminId.Value)))
-
-                    : e.AdminId == adminId)
-
+                .Where(e =>
+                    e.Status == "Active" &&
+                    (isOrg
+                        ? (e.OrganizationId == orgId ||
+                           (e.AdminId.HasValue && orgAdminIds.Contains(e.AdminId.Value)))
+                        : e.AdminId == adminId))
                 .CountAsync();
 
             // ==========================================
