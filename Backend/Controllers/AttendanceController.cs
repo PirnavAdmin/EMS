@@ -1,4 +1,4 @@
-﻿using EmployeeManagementSystem.Authorization;
+using EmployeeManagementSystem.Authorization;
 using EmployeeManagementSystem.Constants;
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.DTOs;
@@ -57,37 +57,49 @@ namespace EmployeeManagementSystem.Controllers
         // ✅ Check-In
         [Authorize]
         [HttpPost("checkin")]
-        public async Task<IActionResult> CheckIn([FromBody] CheckInLocationDto dto)
+        [Consumes("multipart/form-data")]
+        public async Task<IActionResult> CheckIn(
+    [FromForm] CheckInLocationDto dto)
         {
             var result = await _attendanceService.CheckIn(User, dto);
 
-            // varsha - Audit successful attendance check-in
-            if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
+            if (result is OkObjectResult or ObjectResult
+                { StatusCode: null or >= 200 and < 300 })
             {
                 var empId = User.FindFirst("EmployeeId")?.Value;
+
                 await _auditLogService.LogCreateAsync(
                     module: "Attendance",
                     entityName: "Attendance",
                     entityId: empId ?? "Unknown",
                     description: $"Employee {empId} checked in at {DateTime.UtcNow:HH:mm:ss} UTC",
-                    newValues: dto,
+                    newValues: new
+                    {
+                        dto.Latitude,
+                        dto.Longitude,
+                        dto.Address,
+                        SelfieUploaded = dto.Selfie != null
+                    },
                     user: User);
             }
 
             return result;
         }
 
-        // ✅ Check-Out
+
+        // Check-Out
         [Authorize]
         [HttpPost("checkout")]
-        public async Task<IActionResult> CheckOut([FromBody] CheckOutLocationDto dto)
+        [Consumes("multipart/form-data")]
+        public async Task<IActionResult> CheckOut([FromForm] CheckOutLocationDto dto)
         {
             var result = await _attendanceService.CheckOut(User, dto);
 
-            // varsha - Audit successful attendance check-out
+            // Audit successful attendance check-out
             if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
             {
                 var empId = User.FindFirst("EmployeeId")?.Value;
+
                 await _auditLogService.LogUpdateAsync(
                     module: "Attendance",
                     entityName: "Attendance",
@@ -99,6 +111,7 @@ namespace EmployeeManagementSystem.Controllers
 
             return result;
         }
+
         //---------------------------------------
 
         // 👨‍💻 EMPLOYEE ATTENDANCE VIEW
@@ -107,7 +120,7 @@ namespace EmployeeManagementSystem.Controllers
 
         // ✅ Weekly
         //[Permission(ModuleIds.UserAttendance, PermissionAction.View)]
-        
+
         [HttpGet("weekly")]
 
         public async Task<IActionResult> GetWeekly()
