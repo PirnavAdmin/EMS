@@ -1,4 +1,7 @@
-﻿using EmployeeManagementSystem.Authorization;
+﻿using Amazon;
+using Amazon.Rekognition;
+using Amazon.S3;
+using EmployeeManagementSystem.Authorization;
 using EmployeeManagementSystem.BackgroundServices;
 using EmployeeManagementSystem.Controllers;
 using EmployeeManagementSystem.Data;
@@ -12,10 +15,11 @@ using Google.Apis.Auth.OAuth2;
 using Hangfire;
 using Hangfire.MySql;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Builder.Extensions;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Pomelo.EntityFrameworkCore.MySql.Infrastructure;
@@ -70,6 +74,7 @@ if
 // ================= FIREBASE CONFIGURATION =================
 
 // Firebase configuration for Mobile Push Notifications
+
 const string firebaseProjectId = "peoplehrsync";
 
 var firebaseCredentialsPath =
@@ -79,50 +84,45 @@ var firebaseCredentialsPath =
         ? null
         : "/run/secrets/firebase-admin.json");
 
-if (!string.IsNullOrEmpty(firebaseCredentialsPath)
-    && File.Exists(firebaseCredentialsPath))
+if (string.IsNullOrWhiteSpace(firebaseCredentialsPath))
 {
-    try
-    {
-        FirebaseApp.Create(new AppOptions
+    throw new InvalidOperationException(
+        "Firebase credentials path is not configured.");
+}
+
+if (!File.Exists(firebaseCredentialsPath))
+{
+    throw new FileNotFoundException(
+        "Firebase service account file not found.",
+        firebaseCredentialsPath);
+}
+
+try
+{
+    // Reuse an existing Firebase app, or initialize it.
+    var firebaseApp = FirebaseApp.DefaultInstance
+        ?? FirebaseApp.Create(new AppOptions
         {
-            Credential = GoogleCredential.FromFile(firebaseCredentialsPath),
+            Credential = GoogleCredential.FromFile(
+                firebaseCredentialsPath),
             ProjectId = firebaseProjectId
         });
 
-        Console.WriteLine(
-            $"Firebase initialized for project: {firebaseProjectId}");
+    // Get messaging instance for the initialized app.
+    var messaging = FirebaseMessaging.GetMessaging(firebaseApp);
 
-        builder.Services.AddSingleton<FirebaseMessaging>(
-            _ => FirebaseMessaging.DefaultInstance);
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine(
-            $"[Firebase Error] Failed to initialize Firebase: {ex.Message}");
-    }
+    // Register Firebase Messaging with dependency injection.
+    builder.Services.AddSingleton<FirebaseMessaging>(messaging);
+
+    Console.WriteLine(
+        $"[Firebase] Initialized successfully: {firebaseProjectId}");
 }
-
-//    catch (Exception ex)
-//    {
-//        Console.WriteLine($"[Firebase Error] Failed to initialize Firebase: {ex.Message}");
-//    }
-//}
-//else
-//{
-//    if (builder.Environment.IsDevelopment())
-//    {
-//        Console.WriteLine(
-//            $"[Firebase Notice] Firebase credentials file not found at '{firebaseCredentialsPath ?? "not configured"}'. Mobile push notifications will be disabled in local development.");
-//    }
-//    else
-//    {
-//        throw new FileNotFoundException(
-//            "Firebase service-account JSON file not found.",
-//            firebaseCredentialsPath ?? "/run/secrets/firebase-admin.json");
-//    }
-//}
-
+catch (Exception ex)
+{
+    throw new InvalidOperationException(
+        "Firebase initialization failed. Check the service account configuration.",
+        ex);
+}
 
 // ================= SERVICES =================
 
@@ -138,6 +138,28 @@ builder.Services.AddControllers()
     });
 
 builder.Services.AddHttpContextAccessor();
+// ================= AWS S3 CONFIGURATION =================
+
+var awsRegion = builder.Configuration["AWS:S3:Region"];
+
+if (string.IsNullOrWhiteSpace(awsRegion))
+{
+    throw new InvalidOperationException(
+        "AWS S3 region is not configured in appsettings.json.");
+}
+
+builder.Services.AddSingleton<IAmazonS3>(_ =>
+{
+    return new AmazonS3Client(
+        RegionEndpoint.GetBySystemName(awsRegion));
+});
+builder.Services.AddSingleton<IAmazonRekognition>(
+    _ => new AmazonRekognitionClient(
+        RegionEndpoint.APSouth1));
+
+builder.Services.AddScoped<
+    ISelfieStorageService,
+    SelfieStorageService>();
 
 // Protect sender-account SMTP passwords at rest. Configure DataProtection:KeysPath to a persistent, access-restricted volume in production.
 var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
