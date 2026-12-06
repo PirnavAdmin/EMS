@@ -1,5 +1,6 @@
-﻿using EmployeeManagementSystem.Data;
+using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.Interfaces;
+using FirebaseAdmin;
 using FirebaseAdmin.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,6 +9,7 @@ namespace EmployeeManagementSystem.Services
 {
     public class FcmNotificationService : IFcmNotificationService
     {
+
         private readonly AppDbContext _context;
         private readonly FirebaseMessaging? _messaging;
 
@@ -16,8 +18,10 @@ namespace EmployeeManagementSystem.Services
             IServiceProvider serviceProvider)
         {
             _context = context;
+
             _messaging = serviceProvider.GetService<FirebaseMessaging>();
         }
+
 
 
         public async Task<FcmSendResult> SendToEmployeeAsync(
@@ -33,12 +37,16 @@ namespace EmployeeManagementSystem.Services
                 EmployeeId = employeeId
             };
 
-            //if (_messaging == null)
-            //{
-            //    result.Status = "Firebase is not configured or disabled in local development";
-            //    return result;
-            //}
+            // STEP 1: Check Firebase before attempting to send.
+            if (_messaging == null)
+            {
+                result.Status =
+                    "Firebase is not initialized. Check Firebase credentials configuration.";
 
+                return result;
+            }
+
+            // STEP 2: Get active employee devices.
             var devices = await _context.UserNotificationDevices
                 .Where(d => d.EmployeeId == employeeId && d.IsActive)
                 .ToListAsync();
@@ -51,6 +59,7 @@ namespace EmployeeManagementSystem.Services
                 return result;
             }
 
+            // STEP 3: Send notifications in batches.
             foreach (var batch in devices.Chunk(500))
             {
                 var tokens = batch.Select(d => d.DeviceToken).ToList();
@@ -67,20 +76,28 @@ namespace EmployeeManagementSystem.Services
                         messageData[item.Key] = item.Value;
                 }
 
+                var notificationTime = DateTime.UtcNow;
+
                 var message = new MulticastMessage
                 {
                     Tokens = tokens,
+
                     Notification = new Notification
                     {
                         Title = title,
                         Body = body
                     },
+
                     Data = messageData,
+
                     Android = new AndroidConfig
                     {
                         Notification = new AndroidNotification
                         {
-                            ChannelId = "hrms_updates"
+                            ChannelId = "hrms_updates",
+
+                            // Actual notification event timestamp
+                            EventTimestamp = notificationTime
                         }
                     }
                 };
