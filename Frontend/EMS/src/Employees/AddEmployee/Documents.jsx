@@ -26,6 +26,7 @@ import { SERVER_URL } from "../../api/config";
 import CompactSearchableDropdown from "../../components/CompactSearchableDropdown";
 import DocumentPreviewModal from "./DocumentPreviewModal";
 import { getStoredEmployeeId } from "../../utils/authStorage";
+import { acquireBlazeFaceModel } from "../../utils/blazeFaceModel";
 import {
   extractDocumentRecords,
   areDocumentRecordsEquivalent,
@@ -84,49 +85,6 @@ const fileAnalysisCache = new WeakMap();
 // 1. AI FACE DETECTION & OCR ENGINES
 // =========================================================================
 
-/**
- * Loads BlazeFace Model (Google's Lightweight AI Human Face Detector)
- */
-let blazeFaceModelPromise = null;
-const loadBlazeFaceModel = async () => {
-  if (window.blazeface && typeof window.blazeface.load === "function") {
-    if (!blazeFaceModelPromise) {
-      blazeFaceModelPromise = window.blazeface.load();
-    }
-    return blazeFaceModelPromise;
-  }
-
-  if (!blazeFaceModelPromise) {
-    blazeFaceModelPromise = (async () => {
-      if (!window.tf) {
-        await new Promise((resolve, reject) => {
-          const tfScript = document.createElement("script");
-          tfScript.src = "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js";
-          tfScript.async = true;
-          tfScript.onload = resolve;
-          tfScript.onerror = () => reject(new Error("Failed to load TensorFlow.js"));
-          document.head.appendChild(tfScript);
-        });
-      }
-
-      if (!window.blazeface) {
-        await new Promise((resolve, reject) => {
-          const bfScript = document.createElement("script");
-          bfScript.src = "https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.0.7/dist/blazeface.min.js";
-          bfScript.async = true;
-          bfScript.onload = resolve;
-          bfScript.onerror = () => reject(new Error("Failed to load BlazeFace detector"));
-          document.head.appendChild(bfScript);
-        });
-      }
-
-      return await window.blazeface.load();
-    })();
-  }
-
-  return blazeFaceModelPromise;
-};
-
 const renderPdfPageToCanvas = async (pdfDoc, pageNumber = 1) => {
   try {
     const page = await pdfDoc.getPage(pageNumber);
@@ -182,9 +140,11 @@ const detectHumanFace = async (file) => {
     const imgWidth = imageSource.naturalWidth || imageSource.videoWidth || imageSource.width || 1;
     const imgHeight = imageSource.naturalHeight || imageSource.videoHeight || imageSource.height || 1;
     const imgArea = imgWidth * imgHeight;
+    let releaseModel;
 
     try {
-      const model = await loadBlazeFaceModel();
+      const { model, release } = await acquireBlazeFaceModel();
+      releaseModel = release;
       if (model && typeof model.estimateFaces === "function") {
         const predictions = await model.estimateFaces(imageSource, false);
 
@@ -224,6 +184,8 @@ const detectHumanFace = async (file) => {
       }
     } catch (aiErr) {
       console.warn("BlazeFace AI detection skipped, using fallback:", aiErr);
+    } finally {
+      releaseModel?.();
     }
 
     return {

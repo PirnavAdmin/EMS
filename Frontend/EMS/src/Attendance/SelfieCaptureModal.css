@@ -1,0 +1,171 @@
+.selfie-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10010;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--theme-overlay, rgba(0, 0, 0, 0.72));
+  backdrop-filter: blur(4px);
+}
+
+.selfie-modal {
+  width: min(100%, 560px);
+  padding: 24px;
+  border: 1px solid var(--attendance-border);
+  border-radius: 18px;
+  background: var(--attendance-card);
+  color: var(--attendance-text);
+  box-shadow: var(--theme-shadow-lg);
+}
+
+.selfie-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.selfie-modal-header h2 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.selfie-modal-header p {
+  margin: 6px 0 0;
+  color: var(--attendance-muted);
+  font-size: 0.92rem;
+}
+
+.selfie-close-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--attendance-summary);
+  color: var(--attendance-text);
+  cursor: pointer;
+}
+
+.selfie-close-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.selfie-preview {
+  position: relative;
+  display: grid;
+  min-height: 240px;
+  max-height: min(58vh, 480px);
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 12px;
+  background: #111827;
+}
+
+.selfie-preview video,
+.selfie-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.selfie-preview-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  background: rgba(17, 24, 39, 0.78);
+  color: #fff;
+  text-align: center;
+}
+
+.selfie-camera-error {
+  color: #fff;
+}
+
+.selfie-guidance {
+  min-height: 24px;
+  margin-top: 12px;
+  color: var(--attendance-muted);
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.selfie-guidance[role="status"] {
+  color: var(--attendance-text);
+}
+
+.selfie-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.selfie-modal-actions button {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.selfie-modal-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.selfie-secondary-button {
+  background: var(--attendance-summary);
+  color: var(--attendance-text);
+}
+
+.selfie-confirm-button {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: var(--theme-on-primary);
+}
+
+.selfie-spinner {
+  animation: selfie-spin 0.8s linear infinite;
+}
+
+@keyframes selfie-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 520px) {
+  .selfie-modal {
+    padding: 18px;
+  }
+
+  .selfie-preview {
+    min-height: 190px;
+  }
+
+  .selfie-modal-actions button {
+    flex: 1 1 calc(50% - 10px);
+  }
+}

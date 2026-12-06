@@ -22,6 +22,7 @@ import {
   getInputDateValue,
   getTodayInputValue } from
 "../utils/date";
+import { buildServerUrl } from "../api/endpoints";
 import { getStoredToken } from "../utils/authStorage";
 import {
   endPerformanceTimer,
@@ -71,6 +72,37 @@ const getReportDateFilePart = (dateValue) =>
 `${reportMonthNameFormatter.format(dateValue)}-${String(
   dateValue.getDate()
 ).padStart(2, "0")}`;
+
+function AttendanceSelfiePreview({ image, label }) {
+  const imageUrl = typeof image === "string" ? buildServerUrl(image) : "";
+  const [loadedImageUrl, setLoadedImageUrl] = useState("");
+  const [failedImageUrl, setFailedImageUrl] = useState("");
+
+  if (!imageUrl || failedImageUrl === imageUrl) {
+    return (
+      <div className="attendance-selfie-empty">
+        {label} image not available
+      </div>
+    );
+  }
+
+  return (
+    <div className="attendance-selfie-preview">
+      {loadedImageUrl !== imageUrl && (
+        <span className="attendance-selfie-loading" role="status">
+          Loading {label.toLowerCase()} image...
+        </span>
+      )}
+      <img
+        src={imageUrl}
+        alt={`${label} selfie`}
+        loading="lazy"
+        onLoad={() => setLoadedImageUrl(imageUrl)}
+        onError={() => setFailedImageUrl(imageUrl)}
+      />
+    </div>
+  );
+}
 
 // Optimization: ignore aborted duplicate/stale requests without showing error toasts.
 const isCanceledRequest = (error) =>
@@ -1068,6 +1100,8 @@ function AttendanceTable({
     const checkOutCoords = getLocationCoords(emp, "checkOut");
     const checkInAddress = getLocationAddress(emp, "checkIn");
     const checkOutAddress = getLocationAddress(emp, "checkOut");
+    const checkInSelfie = emp?.checkInSelfie ?? emp?.CheckInSelfie ?? "";
+    const checkOutSelfie = emp?.checkOutSelfie ?? emp?.CheckOutSelfie ?? "";
     const attendanceDate =
     getAttendanceRecordDate(emp) ||
     emp?.date ||
@@ -1090,12 +1124,14 @@ function AttendanceTable({
       checkIn: {
         time: formatCheckTime(getCheckIn(emp)),
         coords: checkInCoords,
-        address: checkInAddress
+        address: checkInAddress,
+        selfie: checkInSelfie
       },
       checkOut: {
         time: formatCheckTime(getCheckOut(emp)),
         coords: checkOutCoords,
-        address: checkOutAddress
+        address: checkOutAddress,
+        selfie: checkOutSelfie
       }
     };
 
@@ -4856,14 +4892,13 @@ function AttendanceTable({
 
 
 
-              {!locationModalData.hasLocationData ?
-            <div className="location-modal-empty-state">
-
+              {!locationModalData.hasLocationData && (
+                <div className="location-modal-empty-state">
                   <p>{locationModalData.emptyMessage}</p>
+                </div>
+              )}
 
-                </div> :
-
-            <div className="attendance-location-card-grid">
+              <div className="attendance-location-card-grid">
 
                   {["checkIn", "checkOut"].map((type) => {
                 const entry = locationModalData[type];
@@ -4992,12 +5027,19 @@ function AttendanceTable({
 
                         </div>
 
+                        <div className="attendance-selfie-section">
+                          <h5>{label} Selfie</h5>
+                          <AttendanceSelfiePreview
+                            image={entry.selfie}
+                            label={type === "checkIn" ? "Check-In" : "Check-Out"}
+                          />
+                        </div>
+
                       </section>);
 
               })}
 
-                </div>
-            }
+              </div>
 
             </div>
 

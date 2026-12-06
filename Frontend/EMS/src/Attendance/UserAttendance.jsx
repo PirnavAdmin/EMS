@@ -10,6 +10,7 @@ import {
   acquireReliableLocation,
   getGeolocationErrorMessage } from
 "./gpsLocation";
+import SelfieCaptureModal from "./SelfieCaptureModal";
 import {
   checkInAttendance,
   checkOutAttendance,
@@ -31,6 +32,28 @@ import {
 
 /* eslint-disable react-hooks/exhaustive-deps */
 
+const createAttendanceFormData = (
+  payload,
+  selfie,
+  locationChangeReason
+) => {
+  const formData = new FormData();
+
+  formData.append("Selfie", selfie, "attendance-selfie.jpg");
+  formData.append("Latitude", String(payload.latitude));
+  formData.append("Longitude", String(payload.longitude));
+
+  if (payload.address) {
+    formData.append("Address", payload.address);
+  }
+
+  if (locationChangeReason) {
+    formData.append("LocationChangeReason", locationChangeReason);
+  }
+
+  return formData;
+};
+
 const isWeeklyOffStatus = (status) =>
   ["weeklyoff", "weeklyoffday"].includes(
     String(status ?? "").trim().toLowerCase().replace(/[\s_-]/g, "")
@@ -44,6 +67,7 @@ function UserAttendance() {
   const [pendingCheckoutData, setPendingCheckoutData] = useState(null);
   const [reasonSubmitting, setReasonSubmitting] = useState(false);
   // --------------------------------------------
+  const [selfieAction, setSelfieAction] = useState(null);
 
   const [checkedIn, setCheckedIn] = useState(false);
   const [checkedOut, setCheckedOut] = useState(false);
@@ -55,6 +79,7 @@ function UserAttendance() {
   const [viewType, setViewType] = useState("week");
   const [attendanceData, setAttendanceData] = useState([]);
   const attendanceRequestRef = useRef(0);
+  const attendanceSubmitRef = useRef(false);
 
   const [stats, setStats] = useState({
     checkIn: "--",
@@ -361,7 +386,10 @@ function UserAttendance() {
   };
   // -------------------------------------------------------------------------
 
-  const handleCheckIn = async () => {
+  const handleCheckIn = () => {
+    if (selfieAction || checkInLoading || checkOutLoading) {
+      return;
+    }
 
     if (weeklyOffToday) {
       toastWarning("Today is your Weekly Off Day. Attendance actions are unavailable.");
@@ -373,59 +401,88 @@ function UserAttendance() {
       return;
     }
 
-    setCheckInLoading(true);
+    setSelfieAction("checkIn");
+  };
 
-    const payload = await resolveAccurateLocation();
-
-    if (!payload) {
-      setCheckInLoading(false);
-      return;
+  const submitCheckIn = async (selfie) => {
+    if (attendanceSubmitRef.current) {
+      return false;
     }
 
+    attendanceSubmitRef.current = true;
+    setCheckInLoading(true);
+
     try {
-      await checkInAttendance(payload);
+      const payload = await resolveAccurateLocation();
+
+      if (!payload) {
+        return false;
+      }
+
+      await checkInAttendance(createAttendanceFormData(payload, selfie));
 
       toastSuccess("Checked in successfully");
 
       setCheckedIn(true);
       setCheckedOut(false);
+      setSelfieAction(null);
 
       await fetchAttendanceHistory(viewType, true);
-
+      return true;
     } catch (err) {
-
       toastError(
         err?.response?.data?.message ||
         err?.response?.data ||
         "Check-in failed"
       );
+      return false;
+    } finally {
+      setCheckInLoading(false);
+      attendanceSubmitRef.current = false;
     }
-
-    setCheckInLoading(false);
   };
 
   // --- HANDLE CHECKOUT WITH RELIABLE GEOLOCATION ---
-  const handleCheckOut = async () => {
+  const handleCheckOut = () => {
+    if (selfieAction || checkInLoading || checkOutLoading) {
+      return;
+    }
+
     if (weeklyOffToday) {
       toastWarning("Today is your Weekly Off Day. Attendance actions are unavailable.");
       return;
     }
 
-    setCheckOutLoading(true);
-
-    const payload = await resolveAccurateLocation();
-
-    if (!payload) {
-      setCheckOutLoading(false);
+    if (!checkedIn || checkedOut) {
       return;
     }
 
+    setSelfieAction("checkOut");
+  };
+
+  const submitCheckOut = async (selfie) => {
+    if (attendanceSubmitRef.current) {
+      return false;
+    }
+
+    attendanceSubmitRef.current = true;
+    setCheckOutLoading(true);
+    let payload;
+
     try {
-      await checkOutAttendance(payload);
+      payload = await resolveAccurateLocation();
+
+      if (!payload) {
+        return false;
+      }
+
+      await checkOutAttendance(createAttendanceFormData(payload, selfie));
 
       toastSuccess("Checked out successfully");
       setCheckedOut(true);
+      setSelfieAction(null);
       await fetchAttendanceHistory(viewType, true);
+      return true;
     }
     catch (err) {
       const responseData =
@@ -437,9 +494,10 @@ function UserAttendance() {
       responseData?.requiresReason === true;
 
       if (needsReason) {
-        setPendingCheckoutData(payload);
+        setPendingCheckoutData({ payload, selfie });
+        setSelfieAction(null);
         setShowReasonPopup(true);
-        return;
+        return true;
       }
 
       const errorMsg = responseData?.errors ?
@@ -447,8 +505,10 @@ function UserAttendance() {
       responseData?.message || "Server error during check-out";
 
       toastError(errorMsg);
+      return false;
     } finally {
       setCheckOutLoading(false);
+      attendanceSubmitRef.current = false;
     }
   };
   // ------------------------------------------------
@@ -460,7 +520,7 @@ function UserAttendance() {
       return;
     }
 
-    if (reasonSubmitting) {
+    if (reasonSubmitting || attendanceSubmitRef.current) {
       return;
     }
 
@@ -477,12 +537,15 @@ function UserAttendance() {
     }
 
     setReasonSubmitting(true);
+    attendanceSubmitRef.current = true;
 
     try {
-      await checkOutAttendance({
-        ...pendingCheckoutData,
-        locationChangeReason: trimmedReason
-      });
+      const formData = createAttendanceFormData(
+        pendingCheckoutData.payload,
+        pendingCheckoutData.selfie,
+        trimmedReason
+      );
+      await checkOutAttendance(formData);
 
       toastSuccess("Checked out successfully");
       setCheckedOut(true);
@@ -504,6 +567,7 @@ function UserAttendance() {
       toastError(errorMsg);
     } finally {
       setReasonSubmitting(false);
+      attendanceSubmitRef.current = false;
     }
   };
   // ---------------------------------------------------------
@@ -531,6 +595,14 @@ function UserAttendance() {
     <>
 
       <div className="attendance-page">
+
+        {selfieAction && (
+          <SelfieCaptureModal
+            action={selfieAction}
+            onCancel={() => setSelfieAction(null)}
+            onConfirm={selfieAction === "checkIn" ? submitCheckIn : submitCheckOut}
+          />
+        )}
 
         {/* --- REASON POPUP OVERLAY --- */}
 
@@ -670,8 +742,10 @@ function UserAttendance() {
               disabled={
               checkedIn ||
               weeklyOffToday ||
+              selfieAction ||
               checkInLoading ||
-              checkOutLoading
+              checkOutLoading ||
+              reasonSubmitting
               }>
               
 
@@ -700,8 +774,10 @@ function UserAttendance() {
               !checkedIn ||
               weeklyOffToday ||
               checkedOut ||
+              selfieAction ||
               checkInLoading ||
-              checkOutLoading
+              checkOutLoading ||
+              reasonSubmitting
               }
               title="">
               
