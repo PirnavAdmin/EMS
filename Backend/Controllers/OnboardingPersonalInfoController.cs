@@ -33,6 +33,19 @@ namespace EmployeeManagementSystem.Controllers
             if (candidate == null)
                 return BadRequest("Invalid Onboarding Id.");
 
+            var tokenOnboardingId = User.FindFirst("OnboardingId")?.Value; // varsha - Enforce onboarding JWT scope if present
+            if (!string.IsNullOrWhiteSpace(tokenOnboardingId) && // varsha
+                !string.Equals(tokenOnboardingId.Trim(), dto.OnboardingId.Trim(), StringComparison.OrdinalIgnoreCase)) // varsha
+            { // varsha
+                return Forbid(); // varsha
+            } // varsha
+
+            if (!string.IsNullOrWhiteSpace(candidate.Email) && // varsha - Ensure personal info email matches company onboarding email
+                !string.Equals(dto.Email.Trim(), candidate.Email.Trim(), StringComparison.OrdinalIgnoreCase)) // varsha
+            { // varsha
+                return BadRequest("Email must match the company-created onboarding email."); // varsha
+            } // varsha
+
             var exists = await _context.OnboardingPersonalInfos
                 .AnyAsync(x => x.OnboardingId == dto.OnboardingId);
 
@@ -81,6 +94,25 @@ namespace EmployeeManagementSystem.Controllers
         [HttpPut("{onboardingId}")]
         public async Task<IActionResult> Update(string onboardingId, OnboardingPersonalInfoDto dto)
         {
+            var tokenOnboardingId = User.FindFirst("OnboardingId")?.Value; // varsha - Enforce onboarding JWT scope if present
+            if (!string.IsNullOrWhiteSpace(tokenOnboardingId) && // varsha
+                !string.Equals(tokenOnboardingId.Trim(), onboardingId.Trim(), StringComparison.OrdinalIgnoreCase)) // varsha
+            { // varsha
+                return Forbid(); // varsha
+            } // varsha
+
+            var candidate = await _context.OnboardingCandidates // varsha - Verify email consistency against onboarding record
+                .AsNoTracking() // varsha
+                .FirstOrDefaultAsync(x => x.OnboardingId == onboardingId); // varsha
+
+            if (candidate != null && // varsha
+                !string.IsNullOrWhiteSpace(candidate.Email) && // varsha
+                !string.IsNullOrWhiteSpace(dto.Email) && // varsha
+                !string.Equals(dto.Email.Trim(), candidate.Email.Trim(), StringComparison.OrdinalIgnoreCase)) // varsha
+            { // varsha
+                return BadRequest("Email must match the company-created onboarding email."); // varsha
+            } // varsha
+
             var existing = await _context.OnboardingPersonalInfos
                 .FirstOrDefaultAsync(x => x.OnboardingId == onboardingId);
 

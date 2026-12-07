@@ -7,12 +7,16 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useNavigate } from "react-router-dom";
 import { toastError, toastSuccess } from "@/components/common/Toast/toastService";
 import AppDatePicker from "../components/AppDatePicker";
 import EmployeeDocuments from "../Employees/AddEmployee/Documents";
 import Stepper from "../Employees/AddEmployee/Stepper";
 import "../Employees/AddEmployee/AddEmployee.css";
-import { getStoredOnboardingId } from "../utils/authStorage";
+import {
+  getStoredEmployeeEmail,
+  getStoredOnboardingId,
+} from "../utils/authStorage";
 import { extractCollection } from "../utils/collections";
 import { formatDate, formatDateTime, parseDate, toIsoDateString } from "../utils/date";
 import {
@@ -42,6 +46,7 @@ import {
 import {
   getOnboardingDocuments,
 } from "../services/onboardingDocumentService";
+import { completeOnboarding } from "../services/onboardingService";
 import {
   getPendingAgreementCount,
   getSignedAgreementCount,
@@ -245,6 +250,8 @@ export const OnboardingPersonalStep = forwardRef(function OnboardingPersonalStep
   exists,
   onSaved,
   viewMode = false,
+  companyEmail = "",
+  lockCompanyEmail = false,
 }, ref) {
   const [formData, setFormData] = useState(initialPersonalForm);
   const [errors, setErrors] = useState({});
@@ -263,7 +270,7 @@ export const OnboardingPersonalStep = forwardRef(function OnboardingPersonalStep
       lastName: String(data.lastName ?? ""),
       dateOfBirth: data.dateOfBirth ? String(data.dateOfBirth).split("T")[0] : "",
       phoneNumber: String(data.phoneNumber ?? ""),
-      email: String(data.email ?? ""),
+      email: companyEmail || String(data.email ?? ""),
       aadhaarNumber: String(data.aadhaarNumber ?? ""),
       panNumber: String(data.panNumber ?? ""),
       bloodGroup: String(data.bloodGroup ?? ""),
@@ -283,12 +290,13 @@ export const OnboardingPersonalStep = forwardRef(function OnboardingPersonalStep
       pincode: String(data.pincode ?? ""),
     });
     setDirty(false);
-  }, [data]);
+  }, [companyEmail, data]);
 
   const getFieldClassName = (field) => (errors[field] ? "is-invalid" : "");
 
   const handleChange = (event) => {
     const { name, value } = event.target;
+    if (name === "email" && lockCompanyEmail) return;
     let nextValue = value;
 
     if (["firstName", "middleName", "lastName"].includes(name)) {
@@ -348,11 +356,16 @@ export const OnboardingPersonalStep = forwardRef(function OnboardingPersonalStep
     const phoneError = validatePhoneNumber(formData.phoneNumber);
     if (phoneError) nextErrors.phoneNumber = phoneError;
 
-    const emailError = validateEmailAddress(formData.email, {
+    const emailToValidate = lockCompanyEmail ? companyEmail : formData.email;
+    const emailError = validateEmailAddress(emailToValidate, {
       label: "Email",
-      max: 60,
+      max: lockCompanyEmail ? 254 : 60,
     });
-    if (emailError) nextErrors.email = emailError;
+    if (lockCompanyEmail && !companyEmail) {
+      nextErrors.email = "Company email is unavailable for this onboarding account.";
+    } else if (emailError) {
+      nextErrors.email = emailError;
+    }
 
     if (!/^[0-9]{12}$/.test(formData.aadhaarNumber)) {
       nextErrors.aadhaarNumber = "Aadhaar must be 12 digits";
@@ -391,6 +404,7 @@ export const OnboardingPersonalStep = forwardRef(function OnboardingPersonalStep
       lastName: normalizeWhitespace(formData.lastName),
       dateOfBirth: toIsoDateString(formData.dateOfBirth),
       joiningDate: toIsoDateString(formData.joiningDate),
+      email: companyEmail || formData.email,
       workExperience: formData.workExperience === "" ? "0" : String(formData.workExperience),
     };
 
@@ -447,6 +461,7 @@ export const OnboardingPersonalStep = forwardRef(function OnboardingPersonalStep
                 name={name}
                 value={formData[name]}
                 onChange={handleChange}
+                readOnly={name === "email" && lockCompanyEmail}
                 className={getFieldClassName(name)}
                 disabled={saving || viewMode}
               />
@@ -906,6 +921,8 @@ export function OnboardingReviewStep({
   onEditSection,
   onFinalSubmit,
   submitting,
+  completed = false,
+  actionLabel = "Final Submit",
   viewMode = false,
 }) {
   const personal = data.personalInfo || {};
@@ -1059,8 +1076,8 @@ export function OnboardingReviewStep({
 
       <div className="step-actions">
         <button type="button" className="btn secondary" onClick={onBack} disabled={submitting}>Back</button>
-        {!viewMode && <button type="button" className="btn primary" onClick={onFinalSubmit} disabled={submitting}>
-          {submitting ? "Submitting..." : "Final Submit"}
+        {!viewMode && <button type="button" className="btn primary" onClick={onFinalSubmit} disabled={submitting || completed}>
+          {submitting ? "Submitting..." : completed ? "Onboarding Completed" : actionLabel}
         </button>}
       </div>
     </div>
@@ -1074,6 +1091,7 @@ function OnboardingDetails({
   title,
   subtitle,
 }) {
+  const navigate = useNavigate();
   const onboardingId = onboardingIdOverride || getStoredOnboardingId();
   const activeStepRef = useRef(null);
   const adminStepRefs = useRef({});
@@ -1083,6 +1101,8 @@ function OnboardingDetails({
   const [headerSaving, setHeaderSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const [onboardingCompleted, setOnboardingCompleted] = useState(false);
   const [data, setData] = useState({
     personalInfo: null,
     education: [],
@@ -1171,12 +1191,38 @@ function OnboardingDetails({
   }), [data]);
 
   const handleFinalSubmit = async () => {
+    if (submittingRef.current || onboardingCompleted) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
+      if (!adminMode) {
+        const response = await completeOnboarding();
+        const body = response?.data ?? response ?? {};
+        if (body.status === false || body.Status === false) {
+          throw new Error(
+            body.message || body.Message || "Unable to complete onboarding."
+          );
+        }
+        setOnboardingCompleted(true);
+        toastSuccess("Onboarding completed. Continue with account registration.");
+        await loadDetails({ showLoader: false });
+        setMaxStep(5);
+        navigate("/register");
+        return;
+      }
+
       await loadDetails({ showLoader: false });
       toastSuccess("Onboarding details submitted successfully.");
       setMaxStep(5);
+    } catch (error) {
+      toastError(
+        error?.response?.data?.message ||
+          error?.response?.data?.Message ||
+          error?.message ||
+          "Unable to complete onboarding."
+      );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -1246,6 +1292,9 @@ function OnboardingDetails({
   }
 
   const personal = details.personalInfo || {};
+  const companyEmail = adminMode
+    ? ""
+    : getStoredEmployeeEmail() || String(personal.email ?? "").trim();
   const candidateName = [personal.firstName, personal.middleName, personal.lastName]
     .filter(Boolean)
     .join(" ");
@@ -1316,6 +1365,8 @@ function OnboardingDetails({
                 onboardingId={onboardingId}
                 data={details.personalInfo}
                 exists={exists.personalInfo}
+                companyEmail={companyEmail}
+                lockCompanyEmail
                 viewMode={!isEditing}
                 onSaved={(savedData) => {
                   setData((prev) => ({ ...prev, personalInfo: savedData || prev.personalInfo }));
@@ -1375,6 +1426,7 @@ function OnboardingDetails({
                 onEditSection={setStep}
                 onFinalSubmit={handleFinalSubmit}
                 submitting={submitting}
+                completed={onboardingCompleted}
               />
             </div>
           </>
@@ -1386,6 +1438,7 @@ function OnboardingDetails({
                 onboardingId={onboardingId}
                 data={details.personalInfo}
                 exists={exists.personalInfo}
+                companyEmail={companyEmail}
                 viewMode={!isEditing}
                 onSaved={(savedData, options = {}) => {
                   setData((prev) => ({ ...prev, personalInfo: savedData || prev.personalInfo }));
@@ -1452,6 +1505,8 @@ function OnboardingDetails({
                 }}
                 onFinalSubmit={handleFinalSubmit}
                 submitting={submitting}
+                completed={onboardingCompleted}
+                actionLabel="Complete Onboarding"
               />
             )}
           </>

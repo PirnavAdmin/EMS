@@ -7,10 +7,12 @@ import { TableSkeleton } from "../components/Skeletons";
 import { toastError, toastSuccess } from "../components/common/Toast/toastService";
 import { extractCollection } from "../utils/collections";
 import { formatDate } from "../utils/date";
+import { createOnboardingCandidate } from "../services/onboardingService";
 import {
   deleteOnboardingPersonalInfo,
   getOnboardingPersonalInfoList,
 } from "../services/onboardingPersonalService";
+import "./AdminOnboardingList.css";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -65,6 +67,15 @@ function AdminOnboardingList() {
   const [pageSize, setPageSize] = useState(10);
   const [loading, setLoading] = useState(true);
   const [candidateToDelete, setCandidateToDelete] = useState(null);
+  const [candidateFormOpen, setCandidateFormOpen] = useState(false);
+  const [creatingCandidate, setCreatingCandidate] = useState(false);
+  const [candidateFormError, setCandidateFormError] = useState("");
+  const [candidateForm, setCandidateForm] = useState({
+    email: "",
+    fullName: "",
+    password: "",
+    sendEmail: true,
+  });
 
   
 const fetchCandidates = async () => {
@@ -177,6 +188,64 @@ const fetchCandidates = async () => {
     }
   };
 
+  const handleCreateCandidate = async (event) => {
+    event.preventDefault();
+    if (creatingCandidate) return;
+
+    const email = candidateForm.email.trim().toLowerCase();
+    const fullName = candidateForm.fullName.trim().replace(/\s+/g, " ");
+    const password = candidateForm.password;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setCandidateFormError("Enter a valid company email address.");
+      return;
+    }
+    if (!fullName) {
+      setCandidateFormError("Full name is required.");
+      return;
+    }
+    if (!password) {
+      setCandidateFormError("A temporary password is required.");
+      return;
+    }
+
+    setCreatingCandidate(true);
+    setCandidateFormError("");
+    try {
+      const response = await createOnboardingCandidate({
+        email,
+        fullName,
+        password,
+        sendEmail: candidateForm.sendEmail,
+      });
+      const body = response?.data ?? response ?? {};
+      if (body.status === false || body.Status === false) {
+        throw new Error(
+          body.message || body.Message || "Unable to create the onboarding candidate."
+        );
+      }
+
+      toastSuccess("Onboarding candidate created successfully.");
+      setCandidateForm({
+        email: "",
+        fullName: "",
+        password: "",
+        sendEmail: true,
+      });
+      setCandidateFormOpen(false);
+      await fetchCandidates();
+    } catch (error) {
+      const message =
+        error?.response?.data?.message ||
+        error?.response?.data?.Message ||
+        error?.message ||
+        "Unable to create the onboarding candidate.";
+      setCandidateFormError(message);
+      toastError(message);
+    } finally {
+      setCreatingCandidate(false);
+    }
+  };
+
   const emptyStateMessage = search.trim() ?
   "No onboarding candidates match your search." :
   "No onboarding candidates found.";
@@ -190,7 +259,116 @@ const fetchCandidates = async () => {
             Showing {visibleStart}-{visibleEnd} of {filteredCandidates.length} candidates
           </p>
         </div>
+        <button
+          type="button"
+          className="onboarding-candidate-toggle"
+          onClick={() => {
+            setCandidateFormOpen(true);
+            setCandidateFormError("");
+          }}
+        >
+          Create Candidate
+        </button>
       </div>
+
+      {candidateFormOpen && (
+        <div
+          className="onboarding-candidate-modal-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !creatingCandidate) {
+              setCandidateFormOpen(false);
+              setCandidateFormError("");
+            }
+          }}
+        >
+          <form
+            className="onboarding-candidate-form"
+            onSubmit={handleCreateCandidate}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="onboarding-candidate-title"
+          >
+            <h3 id="onboarding-candidate-title">Create Onboarding Candidate</h3>
+            <div className="onboarding-candidate-fields">
+              <label>
+                Full Name
+                <input
+                  type="text"
+                  autoComplete="name"
+                  value={candidateForm.fullName}
+                  onChange={(event) => {
+                    setCandidateForm((current) => ({ ...current, fullName: event.target.value }));
+                    setCandidateFormError("");
+                  }}
+                  maxLength={120}
+                  required
+                />
+              </label>
+              <label>
+                Company Email
+                <input
+                  type="email"
+                  autoComplete="email"
+                  value={candidateForm.email}
+                  onChange={(event) => {
+                    setCandidateForm((current) => ({ ...current, email: event.target.value }));
+                    setCandidateFormError("");
+                  }}
+                  maxLength={254}
+                  required
+                />
+              </label>
+              <label>
+                Temporary Password
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={candidateForm.password}
+                  onChange={(event) => {
+                    setCandidateForm((current) => ({ ...current, password: event.target.value }));
+                    setCandidateFormError("");
+                  }}
+                  required
+                />
+              </label>
+            </div>
+            <label className="onboarding-candidate-send-email">
+              <input
+                type="checkbox"
+                checked={candidateForm.sendEmail}
+                onChange={(event) =>
+                  setCandidateForm((current) => ({
+                    ...current,
+                    sendEmail: event.target.checked,
+                  }))
+                }
+              />
+              Send onboarding email
+            </label>
+            {candidateFormError && (
+              <p className="onboarding-candidate-error" role="alert">
+                {candidateFormError}
+              </p>
+            )}
+            <div className="onboarding-candidate-actions">
+              <button
+                type="button"
+                className="onboarding-candidate-cancel"
+                onClick={() => {
+                  setCandidateFormOpen(false);
+                  setCandidateFormError("");
+                }}
+                disabled={creatingCandidate}
+              >
+                Cancel
+              </button>
+              <button type="submit" disabled={creatingCandidate}>
+                {creatingCandidate ? "Creating..." : "Create Candidate"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <div className="emp-toolbar">
         <input

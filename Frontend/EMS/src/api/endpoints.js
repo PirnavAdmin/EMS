@@ -48,7 +48,7 @@ export const API = {
         SUPER_ADMIN_LOGIN: "/SuperAdmin/login",
         ADMIN_LOGIN: "/Admin/login",
         USER_LOGIN: "/user/login",
-        REGISTER: "/user/register",
+        REGISTER: "/User/register",
         ADMIN: {
             FORGOT_PASSWORD: "/Admin/forgot-password",
             VERIFY_OTP: "/Admin/verify-otp",
@@ -359,6 +359,10 @@ export const API = {
         GET_BY_ID: (id) => `/OnboardingDocuments/${id}`,
         DOWNLOAD: (id) => `/OnboardingDocuments/download/${id}`,
         DELETE: (id) => `/OnboardingDocuments/${id}`,
+    },
+    ONBOARDING: {
+        CREATE_CANDIDATE: "/Onboarding/create-candidate",
+        COMPLETE: "/Onboarding/complete",
     },
     //================== EMPLOYEE AGREEMENTS =================
     AGREEMENTS: {
@@ -1017,6 +1021,10 @@ export const API_ENDPOINTS = {
         byOnboardingId: API.ONBOARDING_PERSONAL_INFO.GET_BY_ID,
         update: API.ONBOARDING_PERSONAL_INFO.UPDATE,
         delete: API.ONBOARDING_PERSONAL_INFO.DELETE,
+    },
+    onboarding: {
+        createCandidate: API.ONBOARDING.CREATE_CANDIDATE,
+        complete: API.ONBOARDING.COMPLETE,
     },
     onboardingEducation: {
         list: API.ONBOARDING_EDUCATION.LIST,
