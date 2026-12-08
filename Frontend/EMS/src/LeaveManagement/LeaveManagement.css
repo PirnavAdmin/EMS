@@ -127,32 +127,32 @@ body {
 
 /* ===== FILTER TABS ===== */
 
-.leave-toolbar {
+.leave-page .leave-toolbar {
   width: 100%;
   min-width: 0;
   display: flex !important;
   align-items: center;
-  gap: 16px !important;
+  gap: 12px !important;
   flex-wrap: nowrap !important;
 }
 
-.leave-filter-tabs {
+.leave-page .leave-toolbar > .leave-filter-tabs {
   width: auto;
   min-width: 0;
   display: flex !important;
   align-items: center;
-  gap: 12px !important;
+  gap: 6px !important;
   margin: 0 !important;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   flex-wrap: nowrap !important;
 }
 
-.leave-filter-tab {
-  width: 140px;
-  min-width: 140px;
-  flex: 0 0 140px;
-  height: 52px;
-  padding: 0 18px !important;
+.leave-page .leave-toolbar .leave-filter-tab {
+  width: auto;
+  min-width: 72px;
+  flex: 0 1 auto;
+  height: 48px;
+  padding: 0 10px !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -216,38 +216,38 @@ body {
 }
 
 @media (max-width: 1024px) {
-  .leave-toolbar {
+  .leave-page .leave-toolbar {
     flex-wrap: wrap !important;
   }
 
-  .search-bar-container {
+  .leave-page .leave-toolbar > .search-bar-container {
     flex: 1 1 100%;
     min-width: 0;
   }
 
-  .leave-filter-tabs {
+  .leave-page .leave-toolbar > .leave-filter-tabs {
     flex: 1 1 100%;
     flex-wrap: wrap !important;
   }
 }
 
 @media (max-width: 576px) {
-  .leave-toolbar {
+  .leave-page .leave-toolbar {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .search-bar-container {
+  .leave-page .leave-toolbar > .search-bar-container {
     width: 100%;
   }
 
-  .leave-filter-tabs {
+  .leave-page .leave-toolbar > .leave-filter-tabs {
     width: 100%;
     flex-direction: column;
     flex-wrap: nowrap !important;
   }
 
-  .leave-filter-tab {
+  .leave-page .leave-toolbar .leave-filter-tab {
     width: 100%;
     min-width: 0;
     flex: 1 1 auto;
@@ -2246,10 +2246,10 @@ body {
 
 
 /* Search Bar Styles */
-.search-bar-container {
+.leave-page .leave-toolbar > .search-bar-container {
   position: relative;
-  width: 100%;
-  min-width: 0;
+  width: auto;
+  min-width: 280px;
   flex: 1 1 320px;
   max-width: none;
   margin: 0;
@@ -2550,4 +2550,53 @@ body {
 .leave-attachment-btn:hover {
   background: #e8f7f6;
   color: #0f7773;
+}
+
+.page-shell .leave-table.leave-table-mismatch .table-scroll > table {
+  width: 100%;
+  min-width: 100%;
+  table-layout: fixed;
+}
+
+.leave-table-mismatch th,
+.leave-table-mismatch td {
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+}
+
+.leave-table-mismatch th:nth-child(1),
+.leave-table-mismatch td:nth-child(1) {
+  width: 30% !important;
+}
+
+.leave-table-mismatch th:nth-child(2),
+.leave-table-mismatch td:nth-child(2) {
+  width: 32% !important;
+}
+
+.leave-table-mismatch th:nth-child(3),
+.leave-table-mismatch td:nth-child(3) {
+  width: 19% !important;
+  white-space: nowrap;
+}
+
+.leave-table-mismatch th:nth-child(4),
+.leave-table-mismatch td:nth-child(4) {
+  width: 19% !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 1024px) {
+  .leave-page .leave-toolbar > .search-bar-container {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 576px) {
+  .leave-page .leave-toolbar > .search-bar-container {
+    width: 100%;
+    flex: 1 1 auto;
+  }
 }

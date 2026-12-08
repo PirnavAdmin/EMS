@@ -387,6 +387,7 @@ export const API = {
         CREATE: "/EmployeeLeave",
         LIST: "/EmployeeLeave",
         ALL: "/EmployeeLeave/all",
+        ALL_MISMATCH: "/EmployeeLeave/all-mismatches",
         APPROVE: (id) => `/EmployeeLeave/approve-reject/${id}`,
         REVOKE: (id) => `/EmployeeLeave/revoke/${id}`,
         BALANCE: "/EmployeeLeave/balance",
@@ -1126,6 +1127,7 @@ export const API_ENDPOINTS = {
     leave: {
         list: API.LEAVE.LIST,
         all: API.LEAVE.ALL,
+        allMismatch: API.LEAVE.ALL_MISMATCH,
         balance: API.LEAVE.BALANCE,
         byId: API.LEAVE.DELETE,
         updateStatus: API.LEAVE.APPROVE,
