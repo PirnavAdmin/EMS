@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import "./UserAttendance.css";
 import { toastSuccess, toastError, toastWarning } from "@/components/common/Toast/toastService";
 import {
@@ -8,9 +8,18 @@ import {
 "../utils/date";
 import {
   acquireReliableLocation,
-  getGeolocationErrorMessage } from
+  getGeolocationErrorMessage,
+  prefetchReliableLocation } from
 "./gpsLocation";
+import { preloadFaceLandmarker } from "./BlinkDetectionService";
+import { createAttendancePerfSession } from "./attendancePerformance";
 import SelfieCaptureModal from "./SelfieCaptureModal";
+import FaceRegistration from "./FaceRegistration";
+import FaceVerification from "./FaceVerification";
+import {
+  getFaceRecognitionErrorMessage,
+  getFaceStatus,
+} from "../services/faceRecognitionService";
 import {
   checkInAttendance,
   checkOutAttendance,
@@ -27,7 +36,8 @@ import {
   FaArrowRight,
   FaArrowLeft,
   FaTimes,
-  FaSpinner } from
+  FaSpinner,
+  FaUserShield } from
 "react-icons/fa";
 
 /* eslint-disable react-hooks/exhaustive-deps */
@@ -35,11 +45,14 @@ import {
 const createAttendanceFormData = (
   payload,
   selfie,
-  locationChangeReason
+  locationChangeReason,
+  verificationId
 ) => {
   const formData = new FormData();
 
-  formData.append("Selfie", selfie, "attendance-selfie.jpg");
+  if (selfie) {
+    formData.append("Selfie", selfie, "attendance-selfie.jpg");
+  }
   formData.append("Latitude", String(payload.latitude));
   formData.append("Longitude", String(payload.longitude));
 
@@ -49,6 +62,11 @@ const createAttendanceFormData = (
 
   if (locationChangeReason) {
     formData.append("LocationChangeReason", locationChangeReason);
+  }
+
+  if (verificationId) {
+    formData.append("VerificationId", verificationId);
+    formData.append("LivenessVerificationToken", verificationId);
   }
 
   return formData;
@@ -68,6 +86,10 @@ function UserAttendance() {
   const [reasonSubmitting, setReasonSubmitting] = useState(false);
   // --------------------------------------------
   const [selfieAction, setSelfieAction] = useState(null);
+  const [faceVerifyAction, setFaceVerifyAction] = useState(null);
+  const [showFaceRegistration, setShowFaceRegistration] = useState(false);
+  const [faceStatus, setFaceStatus] = useState(null);
+  const [faceStatusLoading, setFaceStatusLoading] = useState(true);
 
   const [checkedIn, setCheckedIn] = useState(false);
   const [checkedOut, setCheckedOut] = useState(false);
@@ -80,6 +102,8 @@ function UserAttendance() {
   const [attendanceData, setAttendanceData] = useState([]);
   const attendanceRequestRef = useRef(0);
   const attendanceSubmitRef = useRef(false);
+  const perfSessionRef = useRef(null);
+  const submitAbortRef = useRef(null);
 
   const [stats, setStats] = useState({
     checkIn: "--",
@@ -334,6 +358,37 @@ function UserAttendance() {
     }
   };
 
+  const loadFaceStatus = async (force = false) => {
+    try {
+      setFaceStatusLoading(true);
+      const res = await getFaceStatus({ force });
+      const data = res?.data || null;
+      setFaceStatus(data);
+      if (data && !data.allowAlternativeAttendance && !data.isRevoked) {
+        preloadFaceLandmarker();
+      }
+    } catch (error) {
+      setFaceStatus(null);
+      if (error?.response?.status && error.response.status !== 403) {
+        toastWarning(
+          getFaceRecognitionErrorMessage(
+            error,
+            "Unable to load face registration status."
+          )
+        );
+      }
+    } finally {
+      setFaceStatusLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadFaceStatus(true);
+    return () => {
+      submitAbortRef.current?.abort();
+    };
+  }, []);
+
   useEffect(() => {
     fetchAttendanceHistory(viewType);
   }, [viewType]);
@@ -386,8 +441,8 @@ function UserAttendance() {
   };
   // -------------------------------------------------------------------------
 
-  const handleCheckIn = () => {
-    if (selfieAction || checkInLoading || checkOutLoading) {
+  const handleCheckIn = useCallback(() => {
+    if (selfieAction || faceVerifyAction || showFaceRegistration || checkInLoading || checkOutLoading) {
       return;
     }
 
@@ -401,35 +456,89 @@ function UserAttendance() {
       return;
     }
 
-    setSelfieAction("checkIn");
-  };
+    if (faceStatus?.isRevoked) {
+      toastError("Your face profile has been revoked. Please contact HR/Admin.");
+      return;
+    }
 
-  const submitCheckIn = async (selfie) => {
+    if (faceStatus?.allowAlternativeAttendance) {
+      perfSessionRef.current = createAttendancePerfSession("checkIn");
+      prefetchReliableLocation();
+      setSelfieAction("checkIn");
+      return;
+    }
+
+    if (!faceStatus?.isRegistered) {
+      toastWarning("Please complete face registration before checking in.");
+      setShowFaceRegistration(true);
+      return;
+    }
+
+    perfSessionRef.current = createAttendancePerfSession("checkIn");
+    // Start GPS acquisition concurrently with camera, face detection, and double blink.
+    prefetchReliableLocation();
+    setFaceVerifyAction("checkIn");
+  }, [
+    selfieAction,
+    faceVerifyAction,
+    showFaceRegistration,
+    checkInLoading,
+    checkOutLoading,
+    weeklyOffToday,
+    checkedIn,
+    faceStatus,
+  ]);
+
+  const submitCheckIn = useCallback(async (selfie, verificationId = null) => {
     if (attendanceSubmitRef.current) {
       return false;
     }
 
     attendanceSubmitRef.current = true;
     setCheckInLoading(true);
+    const activePerf = perfSessionRef.current || createAttendancePerfSession("checkIn");
+    submitAbortRef.current?.abort();
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
 
     try {
-      const payload = await resolveAccurateLocation();
+      const payload = await activePerf.timeAsync("GpsAcquisitionMs", () =>
+        resolveAccurateLocation()
+      );
 
       if (!payload) {
+        activePerf.finalize("gps_error");
         return false;
       }
 
-      await checkInAttendance(createAttendanceFormData(payload, selfie));
+      await activePerf.timeAsync("AttendanceApiMs", () =>
+        checkInAttendance(
+          createAttendanceFormData(payload, selfie, null, verificationId),
+          {
+            signal: controller.signal,
+            headers: { "X-Correlation-Id": activePerf.correlationId },
+          }
+        )
+      );
 
       toastSuccess("Checked in successfully");
 
       setCheckedIn(true);
       setCheckedOut(false);
       setSelfieAction(null);
+      setFaceVerifyAction(null);
+      activePerf.finalize("success");
 
-      await fetchAttendanceHistory(viewType, true);
+      await Promise.all([
+        fetchAttendanceHistory(viewType, true),
+        loadFaceStatus(true),
+      ]);
       return true;
     } catch (err) {
+      if (controller.signal.aborted) {
+        return false;
+      }
+      activePerf.finalize("error");
       toastError(
         err?.response?.data?.message ||
         err?.response?.data ||
@@ -440,11 +549,11 @@ function UserAttendance() {
       setCheckInLoading(false);
       attendanceSubmitRef.current = false;
     }
-  };
+  }, [viewType]);
 
   // --- HANDLE CHECKOUT WITH RELIABLE GEOLOCATION ---
-  const handleCheckOut = () => {
-    if (selfieAction || checkInLoading || checkOutLoading) {
+  const handleCheckOut = useCallback(() => {
+    if (selfieAction || faceVerifyAction || showFaceRegistration || checkInLoading || checkOutLoading) {
       return;
     }
 
@@ -457,34 +566,89 @@ function UserAttendance() {
       return;
     }
 
-    setSelfieAction("checkOut");
-  };
+    if (faceStatus?.isRevoked) {
+      toastError("Your face profile has been revoked. Please contact HR/Admin.");
+      return;
+    }
 
-  const submitCheckOut = async (selfie) => {
+    if (faceStatus?.allowAlternativeAttendance) {
+      perfSessionRef.current = createAttendancePerfSession("checkOut");
+      prefetchReliableLocation();
+      setSelfieAction("checkOut");
+      return;
+    }
+
+    if (!faceStatus?.isRegistered) {
+      toastWarning("Please complete face registration before checking out.");
+      setShowFaceRegistration(true);
+      return;
+    }
+
+    perfSessionRef.current = createAttendancePerfSession("checkOut");
+    // Start GPS acquisition concurrently with camera, face detection, and double blink.
+    prefetchReliableLocation();
+    setFaceVerifyAction("checkOut");
+  }, [
+    selfieAction,
+    faceVerifyAction,
+    showFaceRegistration,
+    checkInLoading,
+    checkOutLoading,
+    weeklyOffToday,
+    checkedIn,
+    checkedOut,
+    faceStatus,
+  ]);
+
+  const submitCheckOut = useCallback(async (selfie, verificationId = null) => {
     if (attendanceSubmitRef.current) {
       return false;
     }
 
     attendanceSubmitRef.current = true;
     setCheckOutLoading(true);
+    const activePerf = perfSessionRef.current || createAttendancePerfSession("checkOut");
+    submitAbortRef.current?.abort();
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
     let payload;
 
     try {
-      payload = await resolveAccurateLocation();
+      payload = await activePerf.timeAsync("GpsAcquisitionMs", () =>
+        resolveAccurateLocation()
+      );
 
       if (!payload) {
+        activePerf.finalize("gps_error");
         return false;
       }
 
-      await checkOutAttendance(createAttendanceFormData(payload, selfie));
+      await activePerf.timeAsync("AttendanceApiMs", () =>
+        checkOutAttendance(
+          createAttendanceFormData(payload, selfie, null, verificationId),
+          {
+            signal: controller.signal,
+            headers: { "X-Correlation-Id": activePerf.correlationId },
+          }
+        )
+      );
 
       toastSuccess("Checked out successfully");
       setCheckedOut(true);
       setSelfieAction(null);
-      await fetchAttendanceHistory(viewType, true);
+      setFaceVerifyAction(null);
+      activePerf.finalize("success");
+
+      await Promise.all([
+        fetchAttendanceHistory(viewType, true),
+        loadFaceStatus(true),
+      ]);
       return true;
     }
     catch (err) {
+      if (controller.signal.aborted) {
+        return false;
+      }
       const responseData =
       err?.response?.data?.data ||
       err?.response?.data ||
@@ -494,12 +658,19 @@ function UserAttendance() {
       responseData?.requiresReason === true;
 
       if (needsReason) {
-        setPendingCheckoutData({ payload, selfie });
+        setPendingCheckoutData({
+          payload,
+          selfie,
+          verificationId: responseData?.verificationId || verificationId,
+        });
         setSelfieAction(null);
+        setFaceVerifyAction(null);
         setShowReasonPopup(true);
+        activePerf.finalize("location_reason_required");
         return true;
       }
 
+      activePerf.finalize("error");
       const errorMsg = responseData?.errors ?
       Object.values(responseData.errors).flat().join(", ") :
       responseData?.message || "Server error during check-out";
@@ -510,7 +681,7 @@ function UserAttendance() {
       setCheckOutLoading(false);
       attendanceSubmitRef.current = false;
     }
-  };
+  }, [viewType]);
   // ------------------------------------------------
 
   // --- NEW FUNCTION TO SUBMIT REASON AND COMPLETE CHECKOUT ---
@@ -543,7 +714,8 @@ function UserAttendance() {
       const formData = createAttendanceFormData(
         pendingCheckoutData.payload,
         pendingCheckoutData.selfie,
-        trimmedReason
+        trimmedReason,
+        pendingCheckoutData.verificationId
       );
       await checkOutAttendance(formData);
 
@@ -553,7 +725,10 @@ function UserAttendance() {
       setReason("");
       setPendingCheckoutData(null);
 
-      await fetchAttendanceHistory(viewType, true);
+      await Promise.all([
+        fetchAttendanceHistory(viewType, true),
+        loadFaceStatus(true),
+      ]);
     }
     catch (err) {
       const responseData =
@@ -601,6 +776,38 @@ function UserAttendance() {
             action={selfieAction}
             onCancel={() => setSelfieAction(null)}
             onConfirm={selfieAction === "checkIn" ? submitCheckIn : submitCheckOut}
+          />
+        )}
+
+        {showFaceRegistration && (
+          <FaceRegistration
+            isReRegistration={Boolean(faceStatus?.requiresReRegistration)}
+            onCancel={() => setShowFaceRegistration(false)}
+            onSuccess={async () => {
+              setShowFaceRegistration(false);
+              toastSuccess("Face registration completed successfully.");
+              await loadFaceStatus(true);
+            }}
+          />
+        )}
+
+        {faceVerifyAction && (
+          <FaceVerification
+            action={faceVerifyAction}
+            perfSession={perfSessionRef.current}
+            onCancel={() => {
+              perfSessionRef.current?.finalize("cancelled");
+              setFaceVerifyAction(null);
+            }}
+            onVerified={async ({ verificationId, selfieBlob }) => {
+              const ok =
+                faceVerifyAction === "checkIn"
+                  ? await submitCheckIn(selfieBlob, verificationId)
+                  : await submitCheckOut(selfieBlob, verificationId);
+              if (!ok) {
+                setFaceVerifyAction(null);
+              }
+            }}
           />
         )}
 
@@ -726,6 +933,54 @@ function UserAttendance() {
 
           <h1>{formattedDate}</h1>
 
+          {!faceStatusLoading && faceStatus && (
+            <div
+              className={`face-attendance-banner ${
+                faceStatus.isRevoked
+                  ? "revoked"
+                  : faceStatus.isRegistered || faceStatus.allowAlternativeAttendance
+                    ? "registered"
+                    : "warning"
+              }`}
+            >
+              <div className="face-banner-copy">
+                <strong>
+                  <FaUserShield style={{ marginRight: 6 }} aria-hidden="true" />
+                  {faceStatus.isRevoked
+                    ? "Face Profile Revoked"
+                    : faceStatus.allowAlternativeAttendance
+                      ? "Alternative Attendance Enabled"
+                      : faceStatus.isRegistered
+                        ? "Face Verification Active"
+                        : faceStatus.requiresReRegistration
+                          ? "Face Re-Registration Required"
+                          : "Face Registration Required"}
+                </strong>
+                <span>
+                  {faceStatus.isRevoked
+                    ? "Contact HR or Admin to restore or re-register your biometric profile."
+                    : faceStatus.allowAlternativeAttendance
+                      ? "HR/Admin approved standard selfie + GPS attendance for your account."
+                      : faceStatus.isRegistered
+                        ? "Double-blink and 1:1 face matching are enabled for attendance."
+                        : "Register your face once before checking in or checking out."}
+                </span>
+              </div>
+
+              {!faceStatus.isRevoked &&
+                !faceStatus.allowAlternativeAttendance &&
+                !faceStatus.isRegistered && (
+                  <button
+                    type="button"
+                    className="face-btn-primary"
+                    onClick={() => setShowFaceRegistration(true)}
+                  >
+                    {faceStatus.requiresReRegistration ? "Re-Register Face" : "Register Face"}
+                  </button>
+                )}
+            </div>
+          )}
+
 
 
           <div className="attendance-actions-custom">
@@ -743,6 +998,9 @@ function UserAttendance() {
               checkedIn ||
               weeklyOffToday ||
               selfieAction ||
+              faceVerifyAction ||
+              showFaceRegistration ||
+              faceStatus?.isRevoked ||
               checkInLoading ||
               checkOutLoading ||
               reasonSubmitting
@@ -775,6 +1033,9 @@ function UserAttendance() {
               weeklyOffToday ||
               checkedOut ||
               selfieAction ||
+              faceVerifyAction ||
+              showFaceRegistration ||
+              faceStatus?.isRevoked ||
               checkInLoading ||
               checkOutLoading ||
               reasonSubmitting

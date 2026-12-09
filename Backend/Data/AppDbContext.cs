@@ -1,4 +1,4 @@
-﻿using EmployeeManagementSystem.Models;
+using EmployeeManagementSystem.Models;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -277,6 +277,10 @@ namespace EmployeeManagementSystem.Data
         public DbSet<StatusChangeLog> StatusChangeLogs { get; set; }
         public DbSet<TicketAttachment> TicketAttachments { get; set; }
         public DbSet<UserNotificationDevice> UserNotificationDevices { get; set; }
+
+        public DbSet<EmployeeFaceProfile> EmployeeFaceProfiles { get; set; }
+        public DbSet<FaceVerificationSession> FaceVerificationSessions { get; set; }
+        public DbSet<FaceVerificationLog> FaceVerificationLogs { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
 
@@ -734,6 +738,93 @@ namespace EmployeeManagementSystem.Data
 
                     entity.HasIndex(e => new { e.EntityType, e.EntityId });
 
+                });
+
+                modelBuilder.Entity<EmployeeFaceProfile>(entity =>
+                {
+                    entity.ToTable("employeefaceprofiles");
+                    entity.HasKey(e => e.Id);
+                    entity.Property(e => e.EmployeeId).HasMaxLength(255).IsRequired();
+                    entity.Property(e => e.FaceReferenceKey).HasMaxLength(500);
+                    entity.Property(e => e.Status).HasMaxLength(50).IsRequired();
+                    entity.Property(e => e.ConsentVersion).HasMaxLength(50);
+                    entity.Property(e => e.ReRegistrationRequestedBy).HasMaxLength(150);
+                    entity.Property(e => e.RevokedBy).HasMaxLength(150);
+                    entity.Property(e => e.RevocationReason).HasMaxLength(500);
+                    entity.Property(e => e.AlternativeAttendanceReason).HasMaxLength(500);
+
+                    entity.HasIndex(e => new { e.EmployeeId, e.OrganizationId }).IsUnique();
+                    entity.HasIndex(e => e.EmployeeId);
+                    entity.HasIndex(e => e.OrganizationId);
+                    entity.HasIndex(e => e.Status);
+
+                    entity.HasOne(e => e.Employee)
+                        .WithMany()
+                        .HasForeignKey(e => e.EmployeeId)
+                        .HasPrincipalKey(emp => emp.Employee_Id)
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+                modelBuilder.Entity<FaceVerificationSession>(entity =>
+                {
+                    entity.ToTable("faceverificationsessions");
+                    entity.HasKey(e => e.Id);
+                    entity.Property(e => e.EmployeeId).HasMaxLength(255).IsRequired();
+                    entity.Property(e => e.AwsSessionId).HasMaxLength(128).IsRequired();
+                    entity.Property(e => e.AttendanceType).HasMaxLength(32).IsRequired();
+                    entity.Property(e => e.LivenessStatus).HasMaxLength(50).IsRequired();
+                    entity.Property(e => e.LivenessConfidence).HasPrecision(5, 2);
+                    entity.Property(e => e.ReferenceImageKey).HasMaxLength(500);
+                    entity.Property(e => e.FaceMatchScore).HasPrecision(5, 2);
+                    entity.Property(e => e.VerificationStatus).HasMaxLength(50).IsRequired();
+                    entity.Property(e => e.FailureReason).HasMaxLength(500);
+
+                    entity.HasIndex(e => e.AwsSessionId).IsUnique();
+                    entity.HasIndex(e => new { e.EmployeeId, e.OrganizationId, e.VerificationStatus });
+                    entity.HasIndex(e => e.ExpiresAt);
+
+                    entity.HasOne(e => e.Employee)
+                        .WithMany()
+                        .HasForeignKey(e => e.EmployeeId)
+                        .HasPrincipalKey(emp => emp.Employee_Id)
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+                modelBuilder.Entity<FaceVerificationLog>(entity =>
+                {
+                    entity.ToTable("faceverificationlogs");
+                    entity.HasKey(e => e.Id);
+                    entity.Property(e => e.EmployeeId).HasMaxLength(255).IsRequired();
+                    entity.Property(e => e.AttendanceType).HasMaxLength(32).IsRequired();
+                    entity.Property(e => e.MatchStatus).HasMaxLength(50).IsRequired();
+                    entity.Property(e => e.MatchScore).HasPrecision(5, 2);
+                    entity.Property(e => e.LivenessStatus).HasMaxLength(50).IsRequired();
+                    entity.Property(e => e.BlinkStatus).HasMaxLength(50).IsRequired();
+                    entity.Property(e => e.FailureReason).HasMaxLength(500);
+                    entity.Property(e => e.IpAddress).HasMaxLength(100);
+                    entity.Property(e => e.UserAgent).HasMaxLength(500);
+
+                    entity.HasIndex(e => new { e.EmployeeId, e.OrganizationId, e.CreatedAt });
+                    entity.HasIndex(e => new { e.EmployeeId, e.OrganizationId, e.VerifiedAt });
+                    entity.HasIndex(e => e.VerificationSessionId);
+                    entity.HasIndex(e => e.CreatedAt);
+                });
+
+                modelBuilder.Entity<Attendance>(entity =>
+                {
+                    entity.HasIndex(a => new { a.Employee_Id, a.Check_Out, a.Attendance_Date });
+                    entity.HasIndex(a => a.CheckInVerificationId);
+                    entity.HasIndex(a => a.CheckOutVerificationId);
+
+                    entity.HasOne<FaceVerificationSession>()
+                        .WithMany()
+                        .HasForeignKey(a => a.CheckInVerificationId)
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    entity.HasOne<FaceVerificationSession>()
+                        .WithMany()
+                        .HasForeignKey(a => a.CheckOutVerificationId)
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
 

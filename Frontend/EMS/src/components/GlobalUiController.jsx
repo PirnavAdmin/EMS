@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
 const MODAL_SELECTORS = [
+  ".face-modal-overlay",
   ".attendance-modal-overlay",
   ".location-modal-overlay",
   ".apply-modal-overlay",

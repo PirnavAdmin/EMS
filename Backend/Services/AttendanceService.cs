@@ -9,9 +9,12 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using OpenXmlPowerTools;
+using System.Diagnostics;
 using System.IO;
 using System.Security.Claims;
 using System.Threading;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace EmployeeManagementSystem.Services
@@ -42,6 +45,7 @@ namespace EmployeeManagementSystem.Services
         private static bool _shiftConfigurationExists = false;
         private static readonly SemaphoreSlim _shiftConfigurationSemaphore = new(1, 1);
         private readonly ISelfieStorageService _selfieStorageService;
+        private readonly IFaceVerificationService _faceVerificationService;
 
         public static void ClearShiftCache(string? employeeId = null)
         {
@@ -74,6 +78,7 @@ namespace EmployeeManagementSystem.Services
         private readonly IAdminNotificationService _notificationService;
         private readonly IEmailService _emailService;
         private readonly IHttpContextAccessor _httpContextAccessor;
+        private readonly ILogger<AttendanceService> _logger;
 
 
         public AttendanceService(
@@ -81,13 +86,118 @@ namespace EmployeeManagementSystem.Services
      IAdminNotificationService notificationService,
      IEmailService emailService,
      IHttpContextAccessor httpContextAccessor,
-     ISelfieStorageService selfieStorageService)
+     ISelfieStorageService selfieStorageService,
+     IFaceVerificationService faceVerificationService,
+     ILogger<AttendanceService>? logger = null)
         {
             _context = context;
             _notificationService = notificationService;
             _emailService = emailService;
             _httpContextAccessor = httpContextAccessor;
             _selfieStorageService = selfieStorageService;
+            _faceVerificationService = faceVerificationService;
+            _logger = logger ?? NullLogger<AttendanceService>.Instance;
+        }
+
+        private string GetCorrelationId()
+        {
+            var httpContext = _httpContextAccessor.HttpContext;
+            var header = httpContext?.Request.Headers["X-Correlation-Id"].FirstOrDefault();
+            return !string.IsNullOrWhiteSpace(header)
+                ? header.Trim()
+                : (httpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N"));
+        }
+
+        private void AttachTelemetryHeaders(string correlationId, long totalMs)
+        {
+            var response = _httpContextAccessor.HttpContext?.Response;
+            if (response != null && !response.HasStarted)
+            {
+                response.Headers["X-Correlation-Id"] = correlationId;
+                response.Headers["X-Server-Timing-Ms"] = totalMs.ToString();
+            }
+        }
+
+        private sealed class ByteArrayFormFile : IFormFile
+        {
+            private readonly byte[] _bytes;
+
+            public ByteArrayFormFile(byte[] bytes, string fileName, string contentType = "image/jpeg")
+            {
+                _bytes = bytes;
+                FileName = fileName;
+                Name = "Selfie";
+                ContentType = contentType;
+                Headers = new HeaderDictionary();
+            }
+
+            public string ContentType { get; }
+            public string ContentDisposition => $"form-data; name=\"{Name}\"; filename=\"{FileName}\"";
+            public IHeaderDictionary Headers { get; }
+            public long Length => _bytes.LongLength;
+            public string Name { get; }
+            public string FileName { get; }
+            public void CopyTo(Stream target) => target.Write(_bytes, 0, _bytes.Length);
+            public async Task CopyToAsync(Stream target, CancellationToken cancellationToken = default)
+                => await target.WriteAsync(_bytes, 0, _bytes.Length, cancellationToken);
+            public Stream OpenReadStream() => new MemoryStream(_bytes, writable: false);
+        }
+
+        private async Task<IFormFile?> ResolveVerifiedSelfieAsync(
+            IFormFile? clientSelfie,
+            AttendanceTicketValidationResult ticketResult,
+            string defaultFileName)
+        {
+            if (!ticketResult.UsedAlternativeProcedure && !string.IsNullOrWhiteSpace(ticketResult.ReferenceImageKey))
+            {
+                var trustedBytes = await _faceVerificationService.GetTrustedReferenceImageBytesAsync(ticketResult.ReferenceImageKey);
+                if (trustedBytes != null && trustedBytes.Length > 0)
+                {
+                    return new ByteArrayFormFile(trustedBytes, defaultFileName);
+                }
+            }
+
+            return clientSelfie;
+        }
+
+        private async Task<string?> StoreAttendanceSelfieAsync(
+            IFormFile? clientSelfie,
+            AttendanceTicketValidationResult ticketResult,
+            int? organizationId,
+            string employeeId,
+            string imageType,
+            string fallbackFileName)
+        {
+            if (!ticketResult.UsedAlternativeProcedure && !string.IsNullOrWhiteSpace(ticketResult.ReferenceImageKey))
+            {
+                try
+                {
+                    return await _selfieStorageService.CopyVerifiedSelfieAsync(
+                        ticketResult.ReferenceImageKey,
+                        organizationId,
+                        employeeId,
+                        imageType);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "Direct S3 copy failed for verified selfie ({ImageType}); falling back to stream upload.",
+                        imageType);
+                }
+            }
+
+            var selfieToUpload = await ResolveVerifiedSelfieAsync(clientSelfie, ticketResult, fallbackFileName);
+            if (selfieToUpload == null || selfieToUpload.Length == 0)
+            {
+                return null;
+            }
+
+            return await _selfieStorageService.UploadAsync(
+                selfieToUpload,
+                organizationId,
+                employeeId,
+                imageType);
         }
 
         //---------------------------------------
@@ -181,6 +291,18 @@ namespace EmployeeManagementSystem.Services
                 return null;
 
             return await _context.Employees
+                .FirstOrDefaultAsync(e => e.Employee_Id == employeeId);
+        }
+
+        private async Task<Employee?> GetEmployeeReadOnlyAsync(ClaimsPrincipal user)
+        {
+            var employeeId = user.FindFirst("EmployeeId")?.Value;
+
+            if (string.IsNullOrWhiteSpace(employeeId))
+                return null;
+
+            return await _context.Employees
+                .AsNoTracking()
                 .FirstOrDefaultAsync(e => e.Employee_Id == employeeId);
         }
 
@@ -312,13 +434,49 @@ namespace EmployeeManagementSystem.Services
      ClaimsPrincipal user,
      CheckInLocationDto dto)
         {
+            var totalSw = Stopwatch.StartNew();
+            var correlationId = GetCorrelationId();
+            long employeeLookupMs = 0;
+            long faceSessionValidationMs = 0;
+            long dbQueryMs = 0;
+            long s3UploadMs = 0;
+            long txDurationMs = 0;
+
             var requestTimeUtc = DateTime.UtcNow;
             var requestTimeIst = ConvertToIST(requestTimeUtc);
-            var emp = await GetEmployee(user);
+
+            var stepSw = Stopwatch.StartNew();
+            var emp = await GetEmployeeReadOnlyAsync(user);
+            stepSw.Stop();
+            employeeLookupMs = stepSw.ElapsedMilliseconds;
 
             if (emp == null)
                 return new UnauthorizedObjectResult(new { message = "Invalid user" });
-            if (dto == null || dto.Selfie == null || dto.Selfie.Length == 0)
+
+            var orgId = emp.OrganizationId ?? CurrentUserHelper.GetOrganizationId(user) ?? 0;
+
+            stepSw.Restart();
+            var ticketResult = await _faceVerificationService.ValidateTicketForAttendanceAsync(
+                emp,
+                orgId,
+                dto?.VerificationId,
+                dto?.LivenessVerificationToken,
+                "CheckIn");
+            stepSw.Stop();
+            faceSessionValidationMs = stepSw.ElapsedMilliseconds;
+
+            if (!ticketResult.IsAllowed)
+            {
+                return new ObjectResult(new
+                {
+                    message = ticketResult.ErrorMessage ?? "Face verification failed."
+                })
+                {
+                    StatusCode = ticketResult.StatusCode
+                };
+            }
+
+            if (dto == null || ((dto.Selfie == null || dto.Selfie.Length == 0) && string.IsNullOrWhiteSpace(ticketResult.ReferenceImageKey)))
             {
                 return new BadRequestObjectResult(new
                 {
@@ -326,19 +484,22 @@ namespace EmployeeManagementSystem.Services
                 });
             }
 
-            // 1. Holiday Validation - Scoped to employee organization
-            var todayIst = requestTimeIst.Date;
+            var querySw = Stopwatch.StartNew();
+
+            // 1. Holiday Validation (SARGable date range for index use)
+            var holidayStart = requestTimeIst.Date;
+            var holidayEnd = holidayStart.AddDays(1);
 
             var holidayQuery = _context.Holidays
                 .AsNoTracking()
-                .Where(h => h.Holiday_Date.Date == todayIst);
+                .Where(h => h.Holiday_Date >= holidayStart && h.Holiday_Date < holidayEnd);
 
             if (emp.OrganizationId.HasValue && emp.OrganizationId.Value > 0)
             {
                 holidayQuery = holidayQuery.Where(h => h.OrganizationId == emp.OrganizationId.Value);
             }
 
-            var holiday = await holidayQuery.FirstOrDefaultAsync();
+            var holiday = await holidayQuery.Select(h => new { h.Id }).FirstOrDefaultAsync();
 
             if (holiday != null)
             {
@@ -355,30 +516,49 @@ namespace EmployeeManagementSystem.Services
                     ? 6
                     : today.DayOfWeek - DayOfWeek.Monday));
 
-            var sunday = monday.AddDays(7);
-
-            var missedCheckoutCount = await _context.Attendance
-                .CountAsync(a =>
+            // Combine missed-checkout and late-count queries into one narrow indexed weekly query.
+            var weekHistory = await _context.Attendance
+                .AsNoTracking()
+                .Where(a =>
                     a.Employee_Id == emp.Employee_Id &&
                     a.Attendance_Date >= monday &&
-                    a.Attendance_Date < today &&
-                    a.Check_In != null &&
-                    a.Check_Out == null);
+                    a.Attendance_Date < today)
+                .Select(a => new { a.Check_In, a.Check_Out, a.Status })
+                .ToListAsync();
+
+            var missedCheckoutCount = weekHistory.Count(a => a.Check_In != null && a.Check_Out == null);
+            var lateCount = weekHistory.Count(a => a.Status == "Late");
 
             var shift = await GetApplicableShiftAsync(emp.Employee_Id);
 
             Attendance? existing = await _context.Attendance
+                .AsNoTracking()
                 .FirstOrDefaultAsync(x =>
                     x.Employee_Id == emp.Employee_Id &&
-                    x.Attendance_Date.Date == today);
+                    x.Attendance_Date >= today &&
+                    x.Attendance_Date < tomorrow);
 
             if (shift != null && shift.IsNightShift && existing == null)
             {
+                var yesterday = today.AddDays(-1);
                 existing = await _context.Attendance
+                    .AsNoTracking()
                     .FirstOrDefaultAsync(x =>
                         x.Employee_Id == emp.Employee_Id &&
-                        x.Attendance_Date.Date == today.AddDays(-1) &&
+                        x.Attendance_Date >= yesterday &&
+                        x.Attendance_Date < today &&
                         x.Check_Out == null);
+            }
+
+            querySw.Stop();
+            dbQueryMs = querySw.ElapsedMilliseconds;
+
+            if (existing != null && existing.Check_In != null)
+            {
+                return new ConflictObjectResult(new
+                {
+                    message = "You have already checked in today."
+                });
             }
 
             var now = requestTimeUtc;
@@ -419,21 +599,7 @@ namespace EmployeeManagementSystem.Services
             }
             else if (ist.TimeOfDay > lateAfter)
             {
-                var lateCount = await _context.Attendance
-                    .CountAsync(a =>
-                        a.Employee_Id == emp.Employee_Id &&
-                        a.Attendance_Date >= monday &&
-                        a.Attendance_Date < today &&
-                        a.Status == "Late");
-
-                if (lateCount >= 2)
-                {
-                    status = "LOP";
-                }
-                else
-                {
-                    status = "Late";
-                }
+                status = lateCount >= 2 ? "LOP" : "Late";
             }
             else
             {
@@ -446,91 +612,216 @@ namespace EmployeeManagementSystem.Services
             {
                 employeeName = emp.Email ?? "Employee";
             }
-            // Upload employee check-in selfie to private AWS S3 storage
-            string selfieKey = await _selfieStorageService.UploadAsync(
-     dto.Selfie,
-     emp.OrganizationId,
-     emp.Employee_Id,
-     "checkinimage"
- );
 
-            DateTime selfieCapturedAt = DateTime.UtcNow;
+            var s3Sw = Stopwatch.StartNew();
+            string? selfieKey = await StoreAttendanceSelfieAsync(
+                dto.Selfie,
+                ticketResult,
+                emp.OrganizationId,
+                emp.Employee_Id,
+                "checkinimage",
+                "checkin-verified.jpg");
+            s3Sw.Stop();
+            s3UploadMs = s3Sw.ElapsedMilliseconds;
 
-            if (existing != null)
+            if (string.IsNullOrWhiteSpace(selfieKey))
             {
-                existing.Check_In = now;
-                existing.Status = status;
-                existing.CheckInLatitude = dto.Latitude;
-                existing.CheckInLongitude = dto.Longitude;
-                existing.LastActivityTime = DateTime.UtcNow;
-                existing.CheckInSelfieUrl = selfieKey;
-                existing.CheckInSelfieCapturedAt = selfieCapturedAt;
-
-                _context.ActivityLogs.Add(new ActivityLog
+                return new BadRequestObjectResult(new
                 {
-                    OrganizationId = emp.OrganizationId,
-                    Activity = $"{employeeName} checked in",
-                    CreatedAt = DateTime.UtcNow
-                });
-
-                try
-                {
-                    await _context.SaveChangesAsync();
-                }
-                catch
-                {
-                    try
-                    {
-                        await _selfieStorageService.DeleteAsync(selfieKey);
-                    }
-                    catch
-                    {
-                        // Preserve the original database exception.
-                    }
-
-                    throw;
-                }
-
-                return new OkObjectResult(new
-                {
-                    Message = "Check-in successful",
-                    CheckInTime = ConvertToIST(now).ToString("hh:mm:ss tt"),
-                    Status = status,
-                    CheckInLatitude = existing.CheckInLatitude,
-                    CheckInLongitude = existing.CheckInLongitude,
-                    CheckInAddress = dto.Address,
-                    MissedCheckouts = missedCheckoutCount,
-                    Reminder = missedCheckoutCount > 0
-                        ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
-                        : null
+                    message = "Selfie is required for check-in."
                 });
             }
 
-            _context.Attendance.Add(new Attendance
-            {
-                Employee_Id = emp.Employee_Id,
-                Attendance_Date = today,
-                Check_In = now,
-                Status = status,
-                WorkingMinutes = 0,
-                CheckInLatitude = dto.Latitude,
-                CheckInLongitude = dto.Longitude,
-                LastActivityTime = DateTime.UtcNow,
+            DateTime selfieCapturedAt = DateTime.UtcNow;
+            int? existingAttendanceId = existing?.Id;
 
-                CheckInSelfieUrl = selfieKey,
-                CheckInSelfieCapturedAt = selfieCapturedAt
-            });
-
-            _context.ActivityLogs.Add(new ActivityLog
-            {
-                OrganizationId = emp.OrganizationId,
-                Activity = $"{employeeName} checked in",
-                CreatedAt = DateTime.UtcNow
-            });
+            var txSw = Stopwatch.StartNew();
+            var strategy = _context.Database.CreateExecutionStrategy();
+            IActionResult transactionResult;
 
             try
             {
-                await _context.SaveChangesAsync();
+                transactionResult = await strategy.ExecuteAsync<IActionResult>(async () =>
+                {
+                    _context.ChangeTracker.Clear();
+                    await using var transaction = await _context.Database.BeginTransactionAsync();
+
+                    Attendance? targetAttendance = null;
+                    if (existingAttendanceId.HasValue)
+                    {
+                        targetAttendance = await _context.Attendance
+                            .FirstOrDefaultAsync(x => x.Id == existingAttendanceId.Value);
+
+                        if (targetAttendance != null && targetAttendance.Check_In != null)
+                        {
+                            if (ticketResult.VerificationSessionId.HasValue &&
+                                targetAttendance.CheckInVerificationId == ticketResult.VerificationSessionId)
+                            {
+                                await transaction.RollbackAsync();
+                                return new OkObjectResult(new
+                                {
+                                    Message = "Check-in successful",
+                                    CheckInTime = ConvertToIST(targetAttendance.Check_In.Value).ToString("hh:mm:ss tt"),
+                                    Status = targetAttendance.Status,
+                                    CheckInLatitude = targetAttendance.CheckInLatitude,
+                                    CheckInLongitude = targetAttendance.CheckInLongitude,
+                                    CheckInAddress = dto.Address,
+                                    CheckInVerificationId = targetAttendance.CheckInVerificationId,
+                                    MissedCheckouts = missedCheckoutCount,
+                                    Reminder = missedCheckoutCount > 0
+                                        ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
+                                        : null
+                                });
+                            }
+
+                            await transaction.RollbackAsync();
+                            return new ConflictObjectResult(new
+                            {
+                                message = "You have already checked in today."
+                            });
+                        }
+                    }
+                    else
+                    {
+                        var duplicateAttendance = await _context.Attendance
+                            .FirstOrDefaultAsync(x =>
+                                x.Employee_Id == emp.Employee_Id &&
+                                x.Attendance_Date >= today &&
+                                x.Attendance_Date < tomorrow);
+
+                        if (duplicateAttendance != null && duplicateAttendance.Check_In != null)
+                        {
+                            if (ticketResult.VerificationSessionId.HasValue &&
+                                duplicateAttendance.CheckInVerificationId == ticketResult.VerificationSessionId)
+                            {
+                                await transaction.RollbackAsync();
+                                return new OkObjectResult(new
+                                {
+                                    Message = "Check-in successful",
+                                    CheckInTime = ConvertToIST(duplicateAttendance.Check_In.Value).ToString("hh:mm:ss tt"),
+                                    Status = duplicateAttendance.Status,
+                                    SelfieUploaded = true,
+                                    SelfieCapturedAt = duplicateAttendance.CheckInSelfieCapturedAt ?? selfieCapturedAt,
+                                    CheckInLatitude = duplicateAttendance.CheckInLatitude,
+                                    CheckInLongitude = duplicateAttendance.CheckInLongitude,
+                                    CheckInAddress = dto.Address,
+                                    CheckInVerificationId = duplicateAttendance.CheckInVerificationId,
+                                    MissedCheckouts = missedCheckoutCount,
+                                    Reminder = missedCheckoutCount > 0
+                                        ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
+                                        : null
+                                });
+                            }
+
+                            await transaction.RollbackAsync();
+                            return new ConflictObjectResult(new
+                            {
+                                message = "You have already checked in today."
+                            });
+                        }
+
+                        targetAttendance = duplicateAttendance;
+                    }
+
+                    if (ticketResult.VerificationSessionId.HasValue)
+                    {
+                        var consumed = await _faceVerificationService.ConsumeTicketAtomicallyAsync(
+                            ticketResult.VerificationSessionId.Value,
+                            emp.Employee_Id,
+                            orgId,
+                            "CheckIn");
+                        if (!consumed)
+                        {
+                            await transaction.RollbackAsync();
+                            return new ConflictObjectResult(new
+                            {
+                                message = "This verification ticket has already been used or expired. Please verify again."
+                            });
+                        }
+                    }
+
+                    if (targetAttendance != null)
+                    {
+                        targetAttendance.Check_In = now;
+                        targetAttendance.Status = status;
+                        targetAttendance.CheckInLatitude = dto.Latitude;
+                        targetAttendance.CheckInLongitude = dto.Longitude;
+                        targetAttendance.LastActivityTime = DateTime.UtcNow;
+                        targetAttendance.CheckInSelfieUrl = selfieKey;
+                        targetAttendance.CheckInSelfieCapturedAt = selfieCapturedAt;
+                        targetAttendance.CheckInVerificationId = ticketResult.VerificationSessionId;
+
+                        _context.ActivityLogs.Add(new ActivityLog
+                        {
+                            OrganizationId = emp.OrganizationId,
+                            Activity = $"{employeeName} checked in",
+                            CreatedAt = DateTime.UtcNow
+                        });
+
+                        await _context.SaveChangesAsync();
+                        await transaction.CommitAsync();
+
+                        return new OkObjectResult(new
+                        {
+                            Message = "Check-in successful",
+                            CheckInTime = ConvertToIST(now).ToString("hh:mm:ss tt"),
+                            Status = status,
+                            CheckInLatitude = targetAttendance.CheckInLatitude,
+                            CheckInLongitude = targetAttendance.CheckInLongitude,
+                            CheckInAddress = dto.Address,
+                            CheckInVerificationId = targetAttendance.CheckInVerificationId,
+                            MissedCheckouts = missedCheckoutCount,
+                            Reminder = missedCheckoutCount > 0
+                                ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
+                                : null
+                        });
+                    }
+
+                    var newAttendance = new Attendance
+                    {
+                        Employee_Id = emp.Employee_Id,
+                        Attendance_Date = today,
+                        Check_In = now,
+                        Status = status,
+                        WorkingMinutes = 0,
+                        CheckInLatitude = dto.Latitude,
+                        CheckInLongitude = dto.Longitude,
+                        LastActivityTime = DateTime.UtcNow,
+
+                        CheckInSelfieUrl = selfieKey,
+                        CheckInSelfieCapturedAt = selfieCapturedAt,
+                        CheckInVerificationId = ticketResult.VerificationSessionId
+                    };
+                    _context.Attendance.Add(newAttendance);
+
+                    _context.ActivityLogs.Add(new ActivityLog
+                    {
+                        OrganizationId = emp.OrganizationId,
+                        Activity = $"{employeeName} checked in",
+                        CreatedAt = DateTime.UtcNow
+                    });
+
+                    await _context.SaveChangesAsync();
+                    await transaction.CommitAsync();
+
+                    // 4. Success Response
+                    return new OkObjectResult(new
+                    {
+                        Message = "Check-in successful",
+                        CheckInTime = ConvertToIST(now).ToString("hh:mm:ss tt"),
+                        Status = status,
+                        SelfieUploaded = true,
+                        SelfieCapturedAt = selfieCapturedAt,
+                        CheckInLatitude = dto.Latitude,
+                        CheckInLongitude = dto.Longitude,
+                        CheckInAddress = dto.Address,
+                        CheckInVerificationId = newAttendance.CheckInVerificationId,
+                        MissedCheckouts = missedCheckoutCount,
+                        Reminder = missedCheckoutCount > 0
+                            ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
+                            : null
+                    });
+                });
             }
             catch
             {
@@ -546,22 +837,37 @@ namespace EmployeeManagementSystem.Services
                 throw;
             }
 
-            // 4. Success Response
-            return new OkObjectResult(new
+            if (transactionResult is not OkObjectResult)
             {
-                Message = "Check-in successful",
-                CheckInTime = ConvertToIST(now).ToString("hh:mm:ss tt"),
-                Status = status,
-                SelfieUploaded = true,
-                SelfieCapturedAt = selfieCapturedAt,
-                CheckInLatitude = dto.Latitude,
-                CheckInLongitude = dto.Longitude,
-                CheckInAddress = dto.Address,
-                MissedCheckouts = missedCheckoutCount,
-                Reminder = missedCheckoutCount > 0
-                    ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
-                    : null
-            });
+                try
+                {
+                    await _selfieStorageService.DeleteAsync(selfieKey);
+                }
+                catch
+                {
+                    // Best-effort cleanup for unused selfie upload.
+                }
+            }
+
+            txSw.Stop();
+            txDurationMs = txSw.ElapsedMilliseconds;
+            totalSw.Stop();
+
+            AttachTelemetryHeaders(correlationId, totalSw.ElapsedMilliseconds);
+            _logger.LogInformation(
+                "Attendance CheckIn completed: CorrelationId={CorrelationId}, EmployeeId={EmployeeId}, OrganizationId={OrganizationId}, Success={Success}, EmployeeLookupMs={EmployeeLookupMs}, FaceSessionValidationMs={FaceSessionValidationMs}, DatabaseQueryMs={DatabaseQueryMs}, S3UploadMs={S3UploadMs}, TransactionDurationMs={TransactionDurationMs}, TotalApiDurationMs={TotalApiDurationMs}",
+                correlationId,
+                emp.Employee_Id,
+                orgId,
+                transactionResult is OkObjectResult,
+                employeeLookupMs,
+                faceSessionValidationMs,
+                dbQueryMs,
+                s3UploadMs,
+                txDurationMs,
+                totalSw.ElapsedMilliseconds);
+
+            return transactionResult;
         }
 
         //---------------------------------------
@@ -574,6 +880,15 @@ namespace EmployeeManagementSystem.Services
       ClaimsPrincipal user,
       CheckOutLocationDto dto)
         {
+            var totalSw = Stopwatch.StartNew();
+            var correlationId = GetCorrelationId();
+            long employeeLookupMs = 0;
+            long faceSessionValidationMs = 0;
+            long gpsValidationMs = 0;
+            long dbQueryMs = 0;
+            long s3UploadMs = 0;
+            long txDurationMs = 0;
+
             var requestTimeUtc = DateTime.UtcNow;
             var requestTimeIst = ConvertToIST(requestTimeUtc);
             await CheckoutSemaphore.WaitAsync();
@@ -588,6 +903,7 @@ namespace EmployeeManagementSystem.Services
                 var today = DateTime.UtcNow.Date;
                 var tomorrow = today.AddDays(1);
 
+                var querySw = Stopwatch.StartNew();
                 var shift = await GetApplicableShiftAsync(employeeId);
 
                 Attendance? att = null;
@@ -595,7 +911,7 @@ namespace EmployeeManagementSystem.Services
                 if (shift != null && shift.IsNightShift)
                 {
                     // Try today's attendance first
-                    att = await _context.Attendance.FirstOrDefaultAsync(x =>
+                    att = await _context.Attendance.AsNoTracking().FirstOrDefaultAsync(x =>
                         x.Employee_Id == employeeId &&
                         x.Attendance_Date >= today &&
                         x.Attendance_Date < tomorrow);
@@ -603,7 +919,7 @@ namespace EmployeeManagementSystem.Services
                     // If not found, check yesterday's attendance
                     if (att == null)
                     {
-                        att = await _context.Attendance.FirstOrDefaultAsync(x =>
+                        att = await _context.Attendance.AsNoTracking().FirstOrDefaultAsync(x =>
                             x.Employee_Id == employeeId &&
                             x.Attendance_Date >= today.AddDays(-1) &&
                             x.Attendance_Date < today);
@@ -611,11 +927,13 @@ namespace EmployeeManagementSystem.Services
                 }
                 else
                 {
-                    att = await _context.Attendance.FirstOrDefaultAsync(x =>
+                    att = await _context.Attendance.AsNoTracking().FirstOrDefaultAsync(x =>
                         x.Employee_Id == employeeId &&
                         x.Attendance_Date >= today &&
                         x.Attendance_Date < tomorrow);
                 }
+                querySw.Stop();
+                dbQueryMs = querySw.ElapsedMilliseconds;
 
                 // 1. Missing Check-In Check
                 if (att == null || att.Check_In == null)
@@ -625,7 +943,48 @@ namespace EmployeeManagementSystem.Services
                         message = "Check-in not found"
                     });
                 }
-                if (dto == null || dto.Selfie == null || dto.Selfie.Length == 0)
+
+                if (att.Check_Out != null)
+                {
+                    return new ConflictObjectResult(new
+                    {
+                        message = "You have already checked out today."
+                    });
+                }
+
+                var empSw = Stopwatch.StartNew();
+                var emp = await _context.Employees.AsNoTracking()
+                    .FirstOrDefaultAsync(e => e.Employee_Id == employeeId);
+                empSw.Stop();
+                employeeLookupMs = empSw.ElapsedMilliseconds;
+
+                if (emp == null)
+                    return new UnauthorizedObjectResult(new { message = "Invalid user" });
+
+                var orgId = emp.OrganizationId ?? CurrentUserHelper.GetOrganizationId(user) ?? 0;
+
+                var faceSw = Stopwatch.StartNew();
+                var ticketResult = await _faceVerificationService.ValidateTicketForAttendanceAsync(
+                    emp,
+                    orgId,
+                    dto?.VerificationId,
+                    dto?.LivenessVerificationToken,
+                    "CheckOut");
+                faceSw.Stop();
+                faceSessionValidationMs = faceSw.ElapsedMilliseconds;
+
+                if (!ticketResult.IsAllowed)
+                {
+                    return new ObjectResult(new
+                    {
+                        message = ticketResult.ErrorMessage ?? "Face verification failed."
+                    })
+                    {
+                        StatusCode = ticketResult.StatusCode
+                    };
+                }
+
+                if (dto == null || ((dto.Selfie == null || dto.Selfie.Length == 0) && string.IsNullOrWhiteSpace(ticketResult.ReferenceImageKey)))
                 {
                     return new BadRequestObjectResult(new
                     {
@@ -635,9 +994,6 @@ namespace EmployeeManagementSystem.Services
 
                 var now = requestTimeUtc;
                 var istNow = requestTimeIst;
-
-                var emp = await _context.Employees.AsNoTracking()
-                    .FirstOrDefaultAsync(e => e.Employee_Id == employeeId);
 
                 var settings = GetAttendanceSettings(emp?.OrganizationId);
                 if (shift == null && settings == null)
@@ -677,29 +1033,29 @@ namespace EmployeeManagementSystem.Services
                     });
                 }
 
-                att.Check_Out = now;
+                var checkOutTimeUtc = now;
 
                 // 3. Working Hours & Final Status Calculation
-                var minutes = (int)(now - att.Check_In.Value).TotalMinutes;
-                att.WorkingMinutes = minutes;
-                var hours = minutes / 60.0;
+                var workingMinutes = (int)(now - att.Check_In.Value).TotalMinutes;
+                var hours = workingMinutes / 60.0;
 
                 double halfDayHours = shift != null ? (double)shift.HalfDayHours : (double)settings.HalfDayHours;
+                string? finalStatus = att.Status;
 
                 if (hours >= (halfDayHours - 1) && hours < halfDayHours)
                 {
-                    att.Status = "Half Day";
+                    finalStatus = "Half Day";
                 }
                 else if (hours >= halfDayHours)
                 {
-                    if (att.Status != "Late")
+                    if (finalStatus != "Late")
                     {
-                        att.Status = "Present";
+                        finalStatus = "Present";
                     }
                 }
                 else
                 {
-                    att.Status = "Absent";
+                    finalStatus = "Absent";
                 }
 
                 // 4. GPS / Geofencing Validation
@@ -713,41 +1069,64 @@ namespace EmployeeManagementSystem.Services
                     return new BadRequestObjectResult(new { message = "Latitude/Longitude missing" });
                 }
 
-                att.CheckOutLatitude = dto.Latitude;
-                att.CheckOutLongitude = dto.Longitude;
+                decimal? checkOutLatitude = dto.Latitude;
+                decimal? checkOutLongitude = dto.Longitude;
+                decimal? distanceMeters = att.DistanceMeters;
+                string? locationStatus = att.LocationStatus;
+                bool isLocationMismatch = att.IsLocationMismatch;
+                string? locationChangeReason = att.LocationChangeReason;
+                List<string>? mismatchRecipients = null;
+                string mismatchEmployeeName = string.Empty;
+                string mismatchEmployeeEmail = string.Empty;
+                decimal? checkInLatForEmail = att.CheckInLatitude;
+                decimal? checkInLonForEmail = att.CheckInLongitude;
+                decimal mismatchDistance = 0m;
 
                 if (att.CheckInLatitude.HasValue && att.CheckInLongitude.HasValue)
                 {
+                    var gpsSw = Stopwatch.StartNew();
                     var distance = GeoHelper.CalculateDistance(
                         (double)att.CheckInLatitude.Value,
                         (double)att.CheckInLongitude.Value,
                         (double)dto.Latitude,
                         (double)dto.Longitude);
 
-                    att.CheckOutLatitude = dto.Latitude;
-                    att.CheckOutLongitude = dto.Longitude;
-                    att.DistanceMeters = (decimal)distance;
+                    distanceMeters = (decimal)distance;
 
                     if (distance <= 1)
                     {
-                        att.LocationStatus = "VALID";
-                        att.IsLocationMismatch = false;
-                        att.LocationChangeReason = null;
+                        locationStatus = "VALID";
+                        isLocationMismatch = false;
+                        locationChangeReason = null;
                     }
                     else
                     {
                         if (string.IsNullOrWhiteSpace(dto.LocationChangeReason))
                         {
+                            // Preserve and briefly extend the verified checkout ticket for the second request carrying LocationChangeReason.
+                            if (ticketResult.VerificationSessionId.HasValue)
+                            {
+                                await _faceVerificationService.ValidateTicketForAttendanceAsync(
+                                    emp,
+                                    orgId,
+                                    ticketResult.VerificationSessionId,
+                                    null,
+                                    "CheckOut",
+                                    extendForCheckoutContinuation: true);
+                            }
+
                             return new BadRequestObjectResult(new
                             {
                                 requiresReason = true,
+                                verificationId = ticketResult.VerificationSessionId,
                                 message = "Reason is required when checkout location is more than 1 KM away."
                             });
                         }
 
-                        att.LocationStatus = "MISMATCH";
-                        att.IsLocationMismatch = true;
-                        att.LocationChangeReason = dto.LocationChangeReason.Trim();
+                        locationStatus = "MISMATCH";
+                        isLocationMismatch = true;
+                        locationChangeReason = dto.LocationChangeReason.Trim();
+                        mismatchDistance = (decimal)distance;
 
                         var allowedRoles = new[]
                         {
@@ -778,55 +1157,139 @@ namespace EmployeeManagementSystem.Services
                             notification.EnableEmailNotifications &&
                             notification.EnableLocationMismatchEmails)
                         {
-                            var employeeInfo = await _context.Employees
-                                .AsNoTracking()
-                                .Where(e => e.Employee_Id == employeeId)
-                                .Select(e => new
-                                {
-                                    e.Name,
-                                    e.Email
-                                })
-                                .FirstOrDefaultAsync();
-
-                            if (employeeInfo != null)
-                            {
-                                foreach (var email in recipients)
-                                {
-                                    BackgroundJob.Enqueue<LocationMismatchEmailJobService>(
-                                        service => service.SendAsync(
-                                            email,
-                                            employeeId,
-                                            employeeInfo.Name ?? "",
-                                            employeeInfo.Email ?? "",
-                                            att.CheckInLatitude.Value,
-                                            att.CheckInLongitude.Value,
-                                            (decimal)dto.Latitude,
-                                            (decimal)dto.Longitude,
-                                            (decimal)distance,
-                                            dto.LocationChangeReason));
-                                }
-                            }
+                            mismatchRecipients = recipients;
+                            mismatchEmployeeName = emp.Name ?? "";
+                            mismatchEmployeeEmail = emp.Email ?? "";
                         }
                     }
+
+                    gpsSw.Stop();
+                    gpsValidationMs = gpsSw.ElapsedMilliseconds;
                 }
-                // Upload Check-Out selfie to S3
-                string checkOutSelfieKey = await _selfieStorageService.UploadAsync(
+
+                var s3Sw = Stopwatch.StartNew();
+                string? checkOutSelfieKey = await StoreAttendanceSelfieAsync(
                     dto.Selfie,
+                    ticketResult,
                     emp.OrganizationId,
                     emp.Employee_Id,
-                    "checkoutimage"
-                );
+                    "checkoutimage",
+                    "checkout-verified.jpg");
+                s3Sw.Stop();
+                s3UploadMs = s3Sw.ElapsedMilliseconds;
+
+                if (string.IsNullOrWhiteSpace(checkOutSelfieKey))
+                {
+                    return new BadRequestObjectResult(new
+                    {
+                        message = "Selfie is required for check-out."
+                    });
+                }
 
                 // Capture timestamp
                 DateTime checkOutSelfieCapturedAt = DateTime.UtcNow;
+                int attendanceId = att.Id;
 
-                // Save selfie details
-                att.CheckOutSelfieUrl = checkOutSelfieKey;
-                att.CheckOutSelfieCapturedAt = checkOutSelfieCapturedAt;
+                var txSw = Stopwatch.StartNew();
+                var strategy = _context.Database.CreateExecutionStrategy();
+                IActionResult transactionResult;
 
                 try
                 {
-                    await _context.SaveChangesAsync();
+                    transactionResult = await strategy.ExecuteAsync<IActionResult>(async () =>
+                    {
+                        _context.ChangeTracker.Clear();
+                        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+                        var dbAtt = await _context.Attendance.FirstOrDefaultAsync(x => x.Id == attendanceId);
+                        if (dbAtt == null || dbAtt.Check_In == null)
+                        {
+                            await transaction.RollbackAsync();
+                            return new BadRequestObjectResult(new
+                            {
+                                message = "Check-in not found"
+                            });
+                        }
+
+                        if (dbAtt.Check_Out != null)
+                        {
+                            if (ticketResult.VerificationSessionId.HasValue &&
+                                dbAtt.CheckOutVerificationId == ticketResult.VerificationSessionId)
+                            {
+                                await transaction.RollbackAsync();
+                                return new OkObjectResult(new
+                                {
+                                    Message = "Check-out successful",
+                                    CheckOutTime = ConvertToIST(dbAtt.Check_Out.Value).ToString("hh:mm:ss tt"),
+                                    CheckOutLatitude = dbAtt.CheckOutLatitude,
+                                    CheckOutLongitude = dbAtt.CheckOutLongitude,
+                                    CheckOutSelfieUploaded = true,
+                                    CheckOutSelfieCapturedAt = dbAtt.CheckOutSelfieCapturedAt ?? checkOutSelfieCapturedAt,
+                                    CheckOutVerificationId = dbAtt.CheckOutVerificationId,
+                                    Distance = Math.Round((double)(dbAtt.DistanceMeters ?? 0), 2),
+                                    DistanceUnit = "KM",
+                                    WorkingHours = FormatHours(dbAtt.WorkingMinutes),
+                                    BreakMinutes = dbAtt.TotalBreakMinutes,
+                                    Status = dbAtt.Status
+                                });
+                            }
+
+                            await transaction.RollbackAsync();
+                            return new ConflictObjectResult(new
+                            {
+                                message = "You have already checked out today."
+                            });
+                        }
+
+                        if (ticketResult.VerificationSessionId.HasValue)
+                        {
+                            var consumed = await _faceVerificationService.ConsumeTicketAtomicallyAsync(
+                                ticketResult.VerificationSessionId.Value,
+                                emp.Employee_Id,
+                                orgId,
+                                "CheckOut");
+                            if (!consumed)
+                            {
+                                await transaction.RollbackAsync();
+                                return new ConflictObjectResult(new
+                                {
+                                    message = "This verification ticket has already been used or expired. Please verify again."
+                                });
+                            }
+                        }
+
+                        dbAtt.Check_Out = checkOutTimeUtc;
+                        dbAtt.WorkingMinutes = workingMinutes;
+                        dbAtt.Status = finalStatus;
+                        dbAtt.CheckOutLatitude = checkOutLatitude;
+                        dbAtt.CheckOutLongitude = checkOutLongitude;
+                        dbAtt.DistanceMeters = distanceMeters;
+                        dbAtt.LocationStatus = locationStatus;
+                        dbAtt.IsLocationMismatch = isLocationMismatch;
+                        dbAtt.LocationChangeReason = locationChangeReason;
+                        dbAtt.CheckOutSelfieUrl = checkOutSelfieKey;
+                        dbAtt.CheckOutSelfieCapturedAt = checkOutSelfieCapturedAt;
+                        dbAtt.CheckOutVerificationId = ticketResult.VerificationSessionId;
+
+                        await _context.SaveChangesAsync();
+                        await transaction.CommitAsync();
+
+                        return new OkObjectResult(new
+                        {
+                            Message = "Check-out successful",
+                            CheckOutTime = ConvertToIST(dbAtt.Check_Out.Value).ToString("hh:mm:ss tt"),
+                            CheckOutLatitude = dbAtt.CheckOutLatitude,
+                            CheckOutLongitude = dbAtt.CheckOutLongitude,
+                            CheckOutSelfieUploaded = true,
+                            CheckOutSelfieCapturedAt = checkOutSelfieCapturedAt,
+                            CheckOutVerificationId = dbAtt.CheckOutVerificationId,
+                            Distance = Math.Round((double)(dbAtt.DistanceMeters ?? 0), 2),
+                            DistanceUnit = "KM",
+                            WorkingHours = FormatHours(dbAtt.WorkingMinutes),
+                            BreakMinutes = dbAtt.TotalBreakMinutes,
+                            Status = dbAtt.Status
+                        });
+                    });
                 }
                 catch
                 {
@@ -841,22 +1304,61 @@ namespace EmployeeManagementSystem.Services
 
                     throw;
                 }
-                ;
 
-                return new OkObjectResult(new
+                if (transactionResult is not OkObjectResult)
                 {
-                    Message = "Check-out successful",
-                    CheckOutTime = ConvertToIST(att.Check_Out.Value).ToString("hh:mm:ss tt"),
-                    CheckOutLatitude = att.CheckOutLatitude,
-                    CheckOutLongitude = att.CheckOutLongitude,
-                    CheckOutSelfieUploaded = true,
-                    CheckOutSelfieCapturedAt = checkOutSelfieCapturedAt,
-                    Distance = Math.Round((double)(att.DistanceMeters ?? 0), 2),
-                    DistanceUnit = "KM",
-                    WorkingHours = FormatHours(att.WorkingMinutes),
-                    BreakMinutes = att.TotalBreakMinutes,
-                    Status = att.Status
-                });
+                    try
+                    {
+                        await _selfieStorageService.DeleteAsync(checkOutSelfieKey);
+                    }
+                    catch
+                    {
+                        // Best-effort cleanup for unused selfie upload.
+                    }
+                }
+                else if (isLocationMismatch &&
+                    mismatchRecipients != null &&
+                    mismatchRecipients.Count > 0 &&
+                    checkInLatForEmail.HasValue &&
+                    checkInLonForEmail.HasValue &&
+                    !string.IsNullOrWhiteSpace(locationChangeReason))
+                {
+                    foreach (var email in mismatchRecipients)
+                    {
+                        BackgroundJob.Enqueue<LocationMismatchEmailJobService>(
+                            service => service.SendAsync(
+                                email,
+                                employeeId,
+                                mismatchEmployeeName,
+                                mismatchEmployeeEmail,
+                                checkInLatForEmail.Value,
+                                checkInLonForEmail.Value,
+                                (decimal)dto.Latitude,
+                                (decimal)dto.Longitude,
+                                mismatchDistance,
+                                locationChangeReason));
+                    }
+                }
+
+                txSw.Stop();
+                txDurationMs = txSw.ElapsedMilliseconds;
+                totalSw.Stop();
+                AttachTelemetryHeaders(correlationId, totalSw.ElapsedMilliseconds);
+                _logger.LogInformation(
+                    "Attendance CheckOut completed: CorrelationId={CorrelationId}, EmployeeId={EmployeeId}, OrganizationId={OrganizationId}, Success={Success}, EmployeeLookupMs={EmployeeLookupMs}, FaceSessionValidationMs={FaceSessionValidationMs}, GpsValidationMs={GpsValidationMs}, DatabaseQueryMs={DatabaseQueryMs}, S3UploadMs={S3UploadMs}, TransactionDurationMs={TransactionDurationMs}, TotalApiDurationMs={TotalApiDurationMs}",
+                    correlationId,
+                    emp.Employee_Id,
+                    orgId,
+                    transactionResult is OkObjectResult,
+                    employeeLookupMs,
+                    faceSessionValidationMs,
+                    gpsValidationMs,
+                    dbQueryMs,
+                    s3UploadMs,
+                    txDurationMs,
+                    totalSw.ElapsedMilliseconds);
+
+                return transactionResult;
             }
             finally
             {
@@ -1472,7 +1974,7 @@ namespace EmployeeManagementSystem.Services
 
         public async Task<IActionResult> GetWeeklyAttendance(ClaimsPrincipal user)
         {
-            var emp = await GetEmployee(user);
+            var emp = await GetEmployeeReadOnlyAsync(user);
 
             if (emp == null)
                 return new UnauthorizedObjectResult(new { message = "Invalid user" });
@@ -1507,10 +2009,12 @@ namespace EmployeeManagementSystem.Services
                 .AsNoTracking()
                 .ToListAsync();
 
-            // Approved Leaves
+            // Approved Leaves bounded to the requested week for index usage
             var leaves = await _context.EmployeeLeaves
                 .Where(l => l.EmployeeId == emp.Employee_Id &&
-                            l.Status.StartsWith("Approved"))
+                            l.Status.StartsWith("Approved") &&
+                            l.FromDate < weekEnd &&
+                            l.ToDate >= monday)
                 .AsNoTracking()
                 .ToListAsync();
 
@@ -5283,6 +5787,29 @@ namespace EmployeeManagementSystem.Services
 
             var empId = employeeId.Trim();
             var today = DateTime.UtcNow.Date;
+
+            lock (_shiftCacheLock)
+            {
+                if (_shiftCache.TryGetValue(empId, out var cached) &&
+                    cached.CachedAt.Date == today &&
+                    DateTime.UtcNow - cached.CachedAt < ShiftCacheDuration)
+                {
+                    return cached.Shift;
+                }
+            }
+
+            var resolvedShift = await ResolveApplicableShiftUncachedAsync(empId, employeeId, today);
+
+            lock (_shiftCacheLock)
+            {
+                _shiftCache[empId] = (resolvedShift, DateTime.UtcNow);
+            }
+
+            return resolvedShift;
+        }
+
+        private async Task<ShiftMaster?> ResolveApplicableShiftUncachedAsync(string empId, string employeeId, DateTime today)
+        {
             var tomorrow = today.AddDays(1);
 
             // 1. Check Team Membership (Team Override / Team Shift has highest authority for team members)

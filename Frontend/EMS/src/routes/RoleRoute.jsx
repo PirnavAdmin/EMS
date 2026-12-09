@@ -1,21 +1,25 @@
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate } from "react-router-dom";
 import { usePermissionScope } from "../context/usePermissionScope";
-import { getStoredJwtRole, getStoredRole, getStoredRoleName, getStoredToken } from "../utils/authStorage";
-import { normalizeRole } from "../utils/authorization";
+import {
+  getStoredJwtRole,
+  getStoredLoginType,
+  getStoredRole,
+  getStoredRoleName,
+  getStoredToken
+} from "../utils/authStorage";
+import { normalizeLoginRole, normalizeRole } from "../utils/authorization";
 
 const RoleRoute = ({ allowedRoles, children }) => {
-  const location = useLocation();
-  const { authenticatedRole, loadingPermissions, isReady } = usePermissionScope();
+  const { authenticatedRole, loadingPermissions, isReady, loginType: scopeLoginType } = usePermissionScope();
   const role =
     authenticatedRole ||
     getStoredRole() ||
     getStoredRoleName() ||
     getStoredJwtRole() ||
     "";
+  const loginType = scopeLoginType || getStoredLoginType() || "";
 
-  console.log("role:", role, "allowed:", allowedRoles, "path:", location.pathname);
-
-  if (loadingPermissions || (!role && getStoredToken() && !isReady)) {
+  if (loadingPermissions || (!role && !loginType && getStoredToken() && !isReady)) {
     return (
       <div
         className="app-route-skeleton"
@@ -26,9 +30,17 @@ const RoleRoute = ({ allowedRoles, children }) => {
   }
 
   const normalizedRole = normalizeRole(role);
-  const isAllowed = allowedRoles.some(
-    (allowedRole) => normalizeRole(allowedRole) === normalizedRole
-  );
+  const normalizedLoginRole = normalizeLoginRole(role || loginType, "");
+  const isAllowed = allowedRoles.some((allowedRole) => {
+    const targetRole = normalizeRole(allowedRole);
+    const targetLoginRole = normalizeLoginRole(allowedRole, "");
+    return (
+      (normalizedRole && targetRole === normalizedRole) ||
+      (normalizedLoginRole && targetLoginRole === normalizedLoginRole) ||
+      (loginType === "admin" && targetLoginRole === "admin") ||
+      (loginType === "super-admin" && targetLoginRole === "superadmin")
+    );
+  });
 
   return isAllowed ? children : <Navigate to="/403" replace />;
 };

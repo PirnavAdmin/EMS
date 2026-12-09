@@ -13,6 +13,7 @@ import { normalizePermissionList as normalizeEditablePermissionList } from "./pe
 import {
   getStoredAdminEmail,
   getStoredAdminId,
+  getStoredLoginType,
   persistAdminPermissions } from
 "../utils/authStorage";
 import {
@@ -51,8 +52,15 @@ const normalizeId = (value) => String(value ?? "").trim();
 const firstDefined = (...values) =>
 values.find((value) => value !== undefined && value !== null && String(value).trim() !== "");
 
-const resolvePermissionRole = (role) =>
-isSuperAdmin(role) ? "superadmin" : isAdmin(role) ? "admin" : "";
+const resolvePermissionRole = (role) => {
+  if (isSuperAdmin(role)) return "superadmin";
+  if (isAdmin(role)) return "admin";
+
+  const loginType = getStoredLoginType();
+  if (loginType === "super-admin") return "superadmin";
+  if (loginType === "admin") return "admin";
+  return "";
+};
 
 const getPermissionEndpointForRole = (role) => {
   const normalizedRole = resolvePermissionRole(role);

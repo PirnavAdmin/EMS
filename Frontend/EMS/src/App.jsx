@@ -1217,11 +1217,7 @@ function App() {
               {/* DASHBOARD */}
               <Route
                 path="/dashboard"
-                element={
-                  <PermissionRoute module="Dashboard">
-                    <Dashboard />
-                  </PermissionRoute>
-                }
+                element={<Dashboard />}
               />
 
               {/* USER DASHBOARD */}
@@ -1233,9 +1229,9 @@ function App() {
               <Route
                 path="/super-admin/dashboard"
                 element={
-                  <PermissionRoute module="Dashboard">
+                  <RoleRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
                     <Dashboard />
-                  </PermissionRoute>
+                  </RoleRoute>
                 }
               />
 
@@ -1260,19 +1256,15 @@ function App() {
               <Route
                 path="/admin/dashboard"
                 element={
-                  <PermissionRoute module="Dashboard">
+                  <RoleRoute allowedRoles={[ROLES.ADMIN, ROLES.SUPER_ADMIN]}>
                     <Dashboard />
-                  </PermissionRoute>
+                  </RoleRoute>
                 }
               />
 
               <Route
                 path="/employee/dashboard"
-                element={
-                  <PermissionRoute module="Dashboard">
-                    <Dashboard />
-                  </PermissionRoute>
-                }
+                element={<Dashboard />}
               />
 
               {/* --- old: Admin Management default, replaced by Organizations ---
