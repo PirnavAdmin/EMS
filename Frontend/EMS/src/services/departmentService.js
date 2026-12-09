@@ -10,6 +10,9 @@ export const getDepartmentRoots = (config = {}) =>
 export const getDepartmentChildren = (parentId, config = {}) =>
   api.get(API_ENDPOINTS.departments.children(parentId), config);
 
+export const getGroupedDepartments = (config = {}) =>
+  api.get(API_ENDPOINTS.departments.grouped, config);
+
 export const getDepartmentTree = (config = {}) =>
   api.get(API_ENDPOINTS.departments.tree, config);
 

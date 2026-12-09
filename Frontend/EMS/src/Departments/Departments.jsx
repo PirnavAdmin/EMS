@@ -77,50 +77,6 @@ value) =>
   };
 };
 
-const createDepartmentIdentifier = () => {
-  if (
-  globalThis?.crypto &&
-  typeof globalThis.crypto.randomUUID === "function")
-  {
-    return globalThis.crypto.randomUUID();
-  }
-
-  const bytes = new Uint8Array(16);
-
-  if (
-  globalThis?.crypto &&
-  typeof globalThis.crypto.getRandomValues === "function")
-  {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let index = 0; index < bytes.length; index += 1) {
-      bytes[index] =
-      Math.floor(Math.random() * 256);
-    }
-  }
-
-  bytes[6] =
-  bytes[6] & 0x0f | 0x40;
-  bytes[8] =
-  bytes[8] & 0x3f | 0x80;
-
-  const hex = Array.from(
-    bytes,
-    (byte) =>
-    byte.
-    toString(16).
-    padStart(2, "0")
-  ).join("");
-
-  return [
-  hex.slice(0, 8),
-  hex.slice(8, 12),
-  hex.slice(12, 16),
-  hex.slice(16, 20),
-  hex.slice(20)].
-  join("-");
-};
-
 function Departments() {
 
   const [departments, setDepartments] =
@@ -158,6 +114,9 @@ function Departments() {
 
   const [newDept, setNewDept] =
   useState(EMPTY_DEPARTMENT_FORM);
+
+  const [modalMode, setModalMode] =
+  useState("main");
 
   const [expandedParents, setExpandedParents] =
   useState({});
@@ -202,7 +161,7 @@ function Departments() {
 
     }
 
-    catch (err) {
+    catch {
 
       toastError(
         "Failed to load departments."
@@ -232,7 +191,7 @@ function Departments() {
 
     }
 
-    catch (err) {
+    catch {
 
       toastError(
         "Failed to load employees."
@@ -309,7 +268,13 @@ function Departments() {
       department:
       emp.department ||
       emp.dept ||
-      ""
+      "",
+
+      departmentId:
+      emp.departmentId ??
+      emp.DepartmentId ??
+      emp.deptId ??
+      null
     })),
     [employees]
   );
@@ -414,23 +379,39 @@ function Departments() {
     return blocked;
   }, [departmentHierarchy.childrenByParentId, editId]);
 
-  const parentDepartmentOptions = useMemo(
+  const mainDepartmentsList = useMemo(
     () =>
       departments.filter((dept) => {
+        const parentIdRaw = dept?.parentDepartmentId ?? dept?.ParentDepartmentId ?? null;
+        return parentIdRaw === null || parentIdRaw === undefined || parentIdRaw === "";
+      }),
+    [departments]
+  );
+
+  const editHasChildren = useMemo(() => {
+    if (!editId) {
+      return false;
+    }
+    const editNumericId = Number(editId);
+    return Number.isFinite(editNumericId) &&
+      (departmentHierarchy.childrenByParentId.get(editNumericId)?.length || 0) > 0;
+  }, [departmentHierarchy.childrenByParentId, editId]);
+
+  // Strictly two levels: only Main Departments (excluding self) can be chosen as parent.
+  const parentDepartmentOptions = useMemo(
+    () =>
+      mainDepartmentsList.filter((dept) => {
         const id = Number(dept?.id ?? getDepartmentRecordId(dept));
         return Number.isFinite(id) && !blockedParentIds.has(id);
       }),
-    [blockedParentIds, departments]
+    [blockedParentIds, mainDepartmentsList]
   );
 
   const toggleParentExpand = (parentId) => {
-    setExpandedParents((prev) => {
-      const currentlyExpanded = prev[parentId] !== false;
-      return {
-        ...prev,
-        [parentId]: !currentlyExpanded
-      };
-    });
+    setExpandedParents((prev) => ({
+      ...prev,
+      [parentId]: !prev[parentId]
+    }));
   };
 
   //--------------------------------------------------
@@ -648,9 +629,12 @@ function Departments() {
 
     setHeadSearch("");
 
+    const hasPresetParent = Boolean(defaultParentId);
+    setModalMode(hasPresetParent ? "sub" : "main");
+
     setNewDept({
       ...EMPTY_DEPARTMENT_FORM,
-      parentDepartmentId: defaultParentId ? String(defaultParentId) : ""
+      parentDepartmentId: hasPresetParent ? String(defaultParentId) : ""
     });
 
     setShowModal(true);
@@ -668,6 +652,8 @@ function Departments() {
     setShowModal(false);
 
     setEditId(null);
+
+    setModalMode("main");
 
     setErrors({});
 
@@ -781,8 +767,17 @@ function Departments() {
       toastSuccess(
         editId ?
         "Department updated successfully." :
+        resolvedParentId ?
+        "Sub-department added successfully." :
         "Department added successfully."
       );
+
+      if (resolvedParentId) {
+        setExpandedParents((prev) => ({
+          ...prev,
+          [resolvedParentId]: true
+        }));
+      }
 
       closeModal();
 
@@ -829,6 +824,13 @@ function Departments() {
 
     setErrors({});
 
+    const resolvedParentIdValue =
+      dept.parentDepartmentId ?? dept.ParentDepartmentId ?
+      String(dept.parentDepartmentId ?? dept.ParentDepartmentId) :
+      "";
+
+    setModalMode(resolvedParentIdValue ? "sub" : "main");
+
     setNewDept({
 
       name:
@@ -843,10 +845,7 @@ function Departments() {
       status:
       dept.status || "",
 
-      parentDepartmentId:
-      dept.parentDepartmentId ?? dept.ParentDepartmentId ?
-      String(dept.parentDepartmentId ?? dept.ParentDepartmentId) :
-      ""
+      parentDepartmentId: resolvedParentIdValue
 
     });
 
@@ -1037,7 +1036,7 @@ function Departments() {
           const subDepartments = Number.isFinite(numericDeptId)
             ? departmentHierarchy.childrenByParentId.get(numericDeptId) || []
             : [];
-          const isExpanded = expandedParents[departmentCardId] !== false;
+          const isExpanded = Boolean(expandedParents[departmentCardId]);
 
           const renderDepartmentCard = (cardDept, { isSubDepartment = false, parentName = "" } = {}) => {
             const cardId =
@@ -1052,9 +1051,15 @@ function Departments() {
 
             return (
               <div
-                className={`dept-card ${isSubDepartment ? "dept-subcard" : ""}`}
+                className={`dept-card ${isSubDepartment ? "dept-subcard" : isExpanded ? "expanded" : ""}`}
                 key={cardId}
-                onClick={() => setSelectedDept(cardDept)}>
+                onClick={() => {
+                  if (isSubDepartment) {
+                    setSelectedDept(cardDept);
+                  } else {
+                    toggleParentExpand(departmentCardId);
+                  }
+                }}>
 
                 <div className="dept-menu-wrapper">
                   <button
@@ -1076,8 +1081,15 @@ function Departments() {
                           setActiveMenu(null);
                           openCreateModal(getDepartmentRecordId(cardDept));
                         }}>
-                        + Sub-Dept
+                        + Add Sub Dept
                       </button>}
+                      <button
+                        onClick={() => {
+                          setActiveMenu(null);
+                          setSelectedDept(cardDept);
+                        }}>
+                        View Members
+                      </button>
                       <button onClick={() => handleEdit(cardDept)}>
                         Edit
                       </button>
@@ -1116,13 +1128,14 @@ function Departments() {
                 </h3>
 
                 <p className="dept-head" title={cardDept.departmentHead}>
-                  Head: {cardDept.departmentHead}
+                  Head: {cardDept.departmentHead || "Unassigned"}
                 </p>
 
-                {!isSubDepartment && subDepartments.length > 0 &&
+                {!isSubDepartment &&
                 <button
                   type="button"
                   className="dept-expand-btn"
+                  aria-expanded={isExpanded}
                   onClick={(event) => {
                     event.stopPropagation();
                     toggleParentExpand(departmentCardId);
@@ -1135,7 +1148,15 @@ function Departments() {
                 </button>}
 
                 <div className="dept-footer">
-                  <span>👥 {cardEmployees.length} members</span>
+                  <button
+                    type="button"
+                    className="dept-footer-btn"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setSelectedDept(cardDept);
+                    }}>
+                    👥 {cardEmployees.length} members
+                  </button>
                   <span>📍 {cardDept.building}</span>
                 </div>
               </div>
@@ -1143,19 +1164,67 @@ function Departments() {
           };
 
           return (
-            <div className="dept-parent-column" key={departmentCardId}>
+            <React.Fragment key={departmentCardId}>
               {renderDepartmentCard(dept, { isSubDepartment: false })}
 
-              {subDepartments.length > 0 && isExpanded &&
-              <div className="dept-subdepartments">
-                {subDepartments.map((subDept) =>
-                  renderDepartmentCard(subDept, {
-                    isSubDepartment: true,
-                    parentName: dept.departmentName || ""
-                  })
+              {isExpanded &&
+              <div className="dept-parent-container">
+                <div className="dept-parent-container-header">
+                  <div className="dept-parent-container-title">
+                    <h4>{dept.departmentName} — Sub Departments</h4>
+                    <span
+                      className={
+                      dept.status === "Active" ?
+                      "dept-status active" :
+                      "dept-status inactive"
+                      }>
+                      {dept.status}
+                    </span>
+                    {dept.departmentHead ? (
+                      <span className="dept-parent-container-head">
+                        Head: {dept.departmentHead}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="dept-parent-container-actions">
+                    <button
+                      type="button"
+                      className="dept-collapse-btn"
+                      onClick={() => toggleParentExpand(departmentCardId)}>
+                      <FaChevronDown /> Collapse
+                    </button>
+                    <button
+                      type="button"
+                      className="add-btn"
+                      onClick={() => openCreateModal(getDepartmentRecordId(dept))}>
+                      + Add Sub Department
+                    </button>
+                  </div>
+                </div>
+
+                {subDepartments.length > 0 ? (
+                  <div className="dept-subgrid">
+                    {subDepartments.map((subDept) =>
+                      renderDepartmentCard(subDept, {
+                        isSubDepartment: true,
+                        parentName: dept.departmentName || ""
+                      })
+                    )}
+                  </div>
+                ) : (
+                  <div className="dept-sub-empty">
+                    <p>No sub-departments under {dept.departmentName} yet.</p>
+                    <button
+                      type="button"
+                      className="add-btn"
+                      onClick={() => openCreateModal(getDepartmentRecordId(dept))}>
+                      + Add Sub Department
+                    </button>
+                  </div>
                 )}
               </div>}
-            </div>
+            </React.Fragment>
           );
 
         })}
@@ -1190,9 +1259,9 @@ function Departments() {
 
               <h3>
 
-                {editId ?
-              "Edit Department" :
-              "Add Department"}
+                {editId
+                  ? (newDept.parentDepartmentId ? "Edit Sub Department" : "Edit Department")
+                  : (modalMode === "sub" ? "Add Sub Department" : "Add Department")}
 
               </h3>
 
@@ -1211,7 +1280,34 @@ function Departments() {
 
             </div>
 
+            {/* PARENT DEPARTMENT (Shown preselected for Sub-Dept or Main-only optional selector on Edit) */}
 
+            {(modalMode === "sub" || editId) && (
+              <div className="dept-field-group">
+                <label htmlFor="dept-parent-select">
+                  Parent Department
+                </label>
+
+                <select
+                  id="dept-parent-select"
+                  name="parentDepartmentId"
+                  value={newDept.parentDepartmentId}
+                  onChange={handleChange}
+                  disabled={(!editId && modalMode === "sub") || editHasChildren}>
+                  {(!modalMode || modalMode === "main" || editId) && (
+                    <option value="">None (Main Department)</option>
+                  )}
+                  {parentDepartmentOptions.map((parentOption) => {
+                    const optId = String(getDepartmentRecordId(parentOption) ?? parentOption.id ?? "");
+                    return (
+                      <option key={optId} value={optId}>
+                        {parentOption.departmentName}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
 
             {/* NAME */}
 
@@ -1223,7 +1319,9 @@ function Departments() {
 
               <label htmlFor="dept-name-input">
 
-                Department Name
+                {modalMode === "sub" || newDept.parentDepartmentId
+                  ? "Sub Department Name"
+                  : "Department Name"}
 
               </label>
 
@@ -1257,40 +1355,6 @@ function Departments() {
 
 
             </div>
-
-            {/* PARENT DEPARTMENT */}
-
-            <div className="dept-field-group">
-              <label htmlFor="dept-parent-select">
-                Parent Department (Optional)
-              </label>
-
-              <select
-                id="dept-parent-select"
-                name="parentDepartmentId"
-                value={newDept.parentDepartmentId}
-                onChange={handleChange}>
-                <option value="">None (Main Department)</option>
-                {parentDepartmentOptions.map((parentOption) => {
-                  const optId = String(getDepartmentRecordId(parentOption) ?? parentOption.id ?? "");
-                  const parentOfOptId = parentOption.parentDepartmentId ?? parentOption.ParentDepartmentId;
-                  const parentOfOpt = parentOfOptId
-                    ? departmentHierarchy.byId.get(Number(parentOfOptId))
-                    : null;
-                  const optLabel = parentOfOpt?.departmentName
-                    ? `${parentOfOpt.departmentName} → ${parentOption.departmentName}`
-                    : parentOption.departmentName;
-
-                  return (
-                    <option key={optId} value={optId}>
-                      {optLabel}
-                    </option>
-                  );
-                })}
-              </select>
-            </div>
-
-
 
             {/* HEAD */}
 
