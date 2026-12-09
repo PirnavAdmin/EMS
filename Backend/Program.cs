@@ -134,12 +134,6 @@ catch (Exception ex)
 
 // ================= SERVICES =================
 
-builder.Services.AddControllers();
-
-
-
-
-
 builder.Services.AddControllers()
     .ConfigureApiBehaviorOptions(options => {
         options.SuppressModelStateInvalidFilter = true;
@@ -369,7 +363,7 @@ builder.Services.AddScoped<ITemplateService, TemplateService>();
 builder.Services.AddScoped<
     IAppraisalSalaryService,
     AppraisalSalaryService>();//Vishnu change
-                              //builder.Services.AddScoped<PermissionFilter>();
+builder.Services.AddScoped<PermissionFilter>();
                               // ================= CORS =================
 
 var configuredCorsOrigins = builder.Configuration

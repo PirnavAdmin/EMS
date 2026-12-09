@@ -4,6 +4,12 @@ import { API_ENDPOINTS } from "../api/endpoints";
 export const getRoles = (config = {}) =>
   api.get(API_ENDPOINTS.masters.roles.list, config);
 
+export const getRolesByDepartment = (params = {}, config = {}) =>
+  api.get(API_ENDPOINTS.employees.rolesByDepartment, {
+    ...config,
+    params,
+  });
+
 export const getRoleById = (roleId, config = {}) =>
   api.get(API_ENDPOINTS.masters.roles.byId(roleId), config);
 

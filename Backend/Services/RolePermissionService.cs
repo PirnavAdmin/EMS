@@ -11,12 +11,55 @@ namespace EmployeeManagementSystem.Services
     public class RolePermissionService : IRolePermissionService
     {
         private readonly AppDbContext _context;
+        private readonly MasterDbContext _masterDb;
+        private readonly ITenantProvider _tenantProvider;
         private readonly IHttpContextAccessor _httpContextAccessor;
 
-        public RolePermissionService(AppDbContext context, IHttpContextAccessor httpContextAccessor)
+        public RolePermissionService(
+            AppDbContext context,
+            MasterDbContext masterDb,
+            ITenantProvider tenantProvider,
+            IHttpContextAccessor httpContextAccessor)
         {
             _context = context;
+            _masterDb = masterDb;
+            _tenantProvider = tenantProvider;
             _httpContextAccessor = httpContextAccessor;
+        }
+
+        private async Task<bool> IsLogisticsEnabledForTenantAsync(int? organizationId)
+        {
+            string? orgCode = null;
+            if (organizationId.HasValue && organizationId.Value > 0)
+            {
+                orgCode = await _masterDb.Organizations
+                    .AsNoTracking()
+                    .Where(o => o.Id == organizationId.Value && !o.IsDeleted)
+                    .Select(o => o.OrganizationCode)
+                    .FirstOrDefaultAsync();
+            }
+
+            if (string.IsNullOrWhiteSpace(orgCode))
+            {
+                var currentOrgCode = _tenantProvider.GetCurrentOrganizationCode();
+                if (!string.IsNullOrWhiteSpace(currentOrgCode) &&
+                    !string.Equals(currentOrgCode, "master", StringComparison.OrdinalIgnoreCase))
+                {
+                    orgCode = currentOrgCode;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(orgCode))
+            {
+                return false;
+            }
+
+            return await _masterDb.OrganizationModulePermissions
+                .AsNoTracking()
+                .AnyAsync(p =>
+                    p.OrganizationCode == orgCode &&
+                    p.ModuleKey.ToUpper() == "LOGISTICS" &&
+                    p.IsEnabled);
         }
 
         // Save Permissions (RoleName based)
@@ -42,7 +85,10 @@ namespace EmployeeManagementSystem.Services
             // =====================================================
 
             var role = await _context.Roles
-                .FirstOrDefaultAsync(r => r.Name == dto.RoleName);
+                .Where(r => r.Name == dto.RoleName &&
+                            (!orgId.HasValue || r.OrganizationId == orgId.Value || r.OrganizationId == null))
+                .OrderByDescending(r => orgId.HasValue && r.OrganizationId == orgId.Value)
+                .FirstOrDefaultAsync();
 
             if (role == null)
                 throw new Exception("Invalid Role Name");
@@ -115,6 +161,27 @@ namespace EmployeeManagementSystem.Services
                     throw new Exception(
                         $"Delete permission is not allowed for module {module.ModuleId}.");
                 }
+
+                if (module.CanApprove && !adminPermission.CanApprove)
+                    throw new Exception($"Approve permission is not allowed for module {module.ModuleId}.");
+
+                if (module.CanReject && !adminPermission.CanReject)
+                    throw new Exception($"Reject permission is not allowed for module {module.ModuleId}.");
+
+                if (module.CanAssign && !adminPermission.CanAssign)
+                    throw new Exception($"Assign permission is not allowed for module {module.ModuleId}.");
+
+                if (module.CanDispatch && !adminPermission.CanDispatch)
+                    throw new Exception($"Dispatch permission is not allowed for module {module.ModuleId}.");
+
+                if (module.CanClose && !adminPermission.CanClose)
+                    throw new Exception($"Close permission is not allowed for module {module.ModuleId}.");
+
+                if (module.CanExport && !adminPermission.CanExport)
+                    throw new Exception($"Export permission is not allowed for module {module.ModuleId}.");
+
+                if (module.CanDownload && !adminPermission.CanDownload)
+                    throw new Exception($"Download permission is not allowed for module {module.ModuleId}.");
             }
 
 
@@ -158,12 +225,26 @@ namespace EmployeeManagementSystem.Services
                         m.CanView ||
                         m.CanAdd ||
                         m.CanEdit ||
-                        m.CanDelete,
+                        m.CanDelete ||
+                        m.CanApprove ||
+                        m.CanReject ||
+                        m.CanAssign ||
+                        m.CanDispatch ||
+                        m.CanClose ||
+                        m.CanExport ||
+                        m.CanDownload,
 
                     CanView = m.CanView,
                     CanAdd = m.CanAdd,
                     CanEdit = m.CanEdit,
-                    CanDelete = m.CanDelete
+                    CanDelete = m.CanDelete,
+                    CanApprove = m.CanApprove,
+                    CanReject = m.CanReject,
+                    CanAssign = m.CanAssign,
+                    CanDispatch = m.CanDispatch,
+                    CanClose = m.CanClose,
+                    CanExport = m.CanExport,
+                    CanDownload = m.CanDownload
                 })
                 .ToList();
 
@@ -199,8 +280,10 @@ namespace EmployeeManagementSystem.Services
 
             var role = await _context.Roles
                 .AsNoTracking()
-                .FirstOrDefaultAsync(r =>
-                    r.Name == roleName);
+                .Where(r => r.Name == roleName &&
+                            (!orgId.HasValue || r.OrganizationId == orgId.Value || r.OrganizationId == null))
+                .OrderByDescending(r => orgId.HasValue && r.OrganizationId == orgId.Value)
+                .FirstOrDefaultAsync();
 
             if (role == null)
                 throw new Exception("Role not found");
@@ -227,11 +310,20 @@ namespace EmployeeManagementSystem.Services
             // 4. GET ONLY ALLOWED MODULE DETAILS
             // =====================================================
 
-            var modules = await _context.Modules
+            bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(orgId);
+
+            var modulesQuery = _context.Modules
                 .AsNoTracking()
-                .Where(m =>
-                    allowedModuleIds.Contains(m.ModuleId))
-                .OrderBy(m => m.ModuleId)
+                .Where(m => allowedModuleIds.Contains(m.ModuleId));
+
+            if (!isLogisticsEnabled)
+            {
+                modulesQuery = modulesQuery.Where(m => m.Suite != "Logistics");
+            }
+
+            var modules = await modulesQuery
+                .OrderBy(m => m.DisplayOrder)
+                .ThenBy(m => m.ModuleId)
                 .ToListAsync();
 
 
@@ -278,11 +370,6 @@ namespace EmployeeManagementSystem.Services
                     .FirstOrDefault(p =>
                         p.ModuleId == module.ModuleId);
 
-                var adminPermission = adminPermissions
-                    .First(p =>
-                        p.ModuleId == module.ModuleId);
-
-
                 return new RolePermissionResponseDto
                 {
                     ModuleId = module.ModuleId,
@@ -291,6 +378,11 @@ namespace EmployeeManagementSystem.Services
 
                     Type = module.Type,
 
+                    Suite = string.IsNullOrWhiteSpace(module.Suite) ? "HRMS" : module.Suite,
+
+                    Category = module.Category,
+
+                    DisplayOrder = module.DisplayOrder,
 
                     // ROLE'S CURRENT PERMISSIONS
 
@@ -307,7 +399,28 @@ namespace EmployeeManagementSystem.Services
                         rolePermission?.CanEdit ?? false,
 
                     CanDelete =
-                        rolePermission?.CanDelete ?? false
+                        rolePermission?.CanDelete ?? false,
+
+                    CanApprove =
+                        rolePermission?.CanApprove ?? false,
+
+                    CanReject =
+                        rolePermission?.CanReject ?? false,
+
+                    CanAssign =
+                        rolePermission?.CanAssign ?? false,
+
+                    CanDispatch =
+                        rolePermission?.CanDispatch ?? false,
+
+                    CanClose =
+                        rolePermission?.CanClose ?? false,
+
+                    CanExport =
+                        rolePermission?.CanExport ?? false,
+
+                    CanDownload =
+                        rolePermission?.CanDownload ?? false
                 };
             })
             .ToList();
@@ -406,18 +519,33 @@ namespace EmployeeManagementSystem.Services
                     .ToListAsync();
             }
 
+            bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(orgId);
+
             var data = dataList
+                .Where(rp => rp.Module != null && (isLogisticsEnabled || rp.Module.Suite != "Logistics"))
                 .Select(rp => new
                 {
                     ModuleId = rp.Module.ModuleId,
                     ModuleName = rp.Module.ModuleName,
+                    Type = rp.Module.Type,
+                    Suite = string.IsNullOrWhiteSpace(rp.Module.Suite) ? "HRMS" : rp.Module.Suite,
+                    Category = rp.Module.Category,
+                    DisplayOrder = rp.Module.DisplayOrder,
                     CanAccess = rp.CanAccess,
                     CanView = rp.CanView,
                     CanAdd = rp.CanAdd,
                     CanEdit = rp.CanEdit,
-                    CanDelete = rp.CanDelete
+                    CanDelete = rp.CanDelete,
+                    CanApprove = rp.CanApprove,
+                    CanReject = rp.CanReject,
+                    CanAssign = rp.CanAssign,
+                    CanDispatch = rp.CanDispatch,
+                    CanClose = rp.CanClose,
+                    CanExport = rp.CanExport,
+                    CanDownload = rp.CanDownload
                 })
-                .OrderBy(x => x.ModuleId)
+                .OrderBy(x => x.DisplayOrder)
+                .ThenBy(x => x.ModuleId)
                 .ToList();
 
             return data.Cast<object>().ToList();

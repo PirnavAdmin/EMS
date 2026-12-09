@@ -9,75 +9,196 @@ namespace EmployeeManagementSystem.Services
     {
         private readonly AppDbContext _context;
         private readonly MasterDbContext _masterDb;
+        private readonly ITenantProvider _tenantProvider;
 
-        public PermissionService(AppDbContext context, MasterDbContext masterDb)
+        public PermissionService(
+            AppDbContext context,
+            MasterDbContext masterDb,
+            ITenantProvider tenantProvider)
         {
             _context = context;
             _masterDb = masterDb;
+            _tenantProvider = tenantProvider;
+        }
+
+        private async Task<bool> IsLogisticsEnabledForTenantAsync(int? organizationId)
+        {
+            string? orgCode = null;
+            if (organizationId.HasValue && organizationId.Value > 0)
+            {
+                orgCode = await _masterDb.Organizations
+                    .AsNoTracking()
+                    .Where(o => o.Id == organizationId.Value && !o.IsDeleted)
+                    .Select(o => o.OrganizationCode)
+                    .FirstOrDefaultAsync();
+            }
+
+            if (string.IsNullOrWhiteSpace(orgCode))
+            {
+                var currentOrgCode = _tenantProvider.GetCurrentOrganizationCode();
+                if (!string.IsNullOrWhiteSpace(currentOrgCode) &&
+                    !string.Equals(currentOrgCode, "master", StringComparison.OrdinalIgnoreCase))
+                {
+                    orgCode = currentOrgCode;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(orgCode))
+            {
+                return false;
+            }
+
+            return await _masterDb.OrganizationModulePermissions
+                .AsNoTracking()
+                .AnyAsync(p =>
+                    p.OrganizationCode == orgCode &&
+                    p.ModuleKey.ToUpper() == "LOGISTICS" &&
+                    p.IsEnabled);
+        }
+
+        private static bool EvaluatePermissionAction(
+            string permission,
+            bool canAccess,
+            bool canView,
+            bool canAdd,
+            bool canEdit,
+            bool canDelete,
+            bool canApprove,
+            bool canReject,
+            bool canAssign,
+            bool canDispatch,
+            bool canClose,
+            bool canExport,
+            bool canDownload)
+        {
+            return (permission ?? string.Empty).Trim().ToLower() switch
+            {
+                "view" => canView,
+                "add" => canAdd,
+                "edit" => canEdit,
+                "delete" => canDelete,
+                "approve" => canApprove,
+                "reject" => canReject,
+                "assign" => canAssign,
+                "dispatch" => canDispatch,
+                "close" => canClose,
+                "export" => canExport,
+                "download" => canDownload,
+                "access" => canAccess,
+                _ => false
+            };
         }
 
         public async Task<List<object>> GetFinalPermissions(string employeeId)
         {
             var employee = await _context.Employees
+                .AsNoTracking()
                 .FirstOrDefaultAsync(e => e.Employee_Id == employeeId);
 
             if (employee == null)
                 return new List<object>();
 
-            // Default Role Permissions
-            var rolePermissions = await _context.RolePermissions
+            bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(employee.OrganizationId);
+
+            // Default Role Permissions (tenant-specific with null fallback)
+            var allRolePermissions = await _context.RolePermissions
+                .AsNoTracking()
                 .Include(r => r.Module)
                 .Where(r => r.RoleId == employee.RoleId)
                 .ToListAsync();
 
+            var rolePermissions = employee.OrganizationId.HasValue
+                ? (allRolePermissions.Where(rp => rp.OrganizationId == employee.OrganizationId.Value).ToList() is var tenantPerms && tenantPerms.Any()
+                    ? tenantPerms
+                    : allRolePermissions.Where(rp => rp.OrganizationId == null).ToList())
+                : allRolePermissions.Where(rp => rp.OrganizationId == null).ToList();
+
             // User Overrides
             var userPermissions = await _context.UserPermissions
+                .AsNoTracking()
                 .Include(u => u.Module)
                 .Where(u => u.EmployeeId == employeeId)
                 .ToListAsync();
 
-            var result = new List<object>();
+            var merged = new List<(int DisplayOrder, int ModuleId, object Payload)>();
 
             // Merge Role + User Permissions
             foreach (var rp in rolePermissions)
             {
+                if (!isLogisticsEnabled && string.Equals(rp.Module?.Suite, "Logistics", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 var up = userPermissions.FirstOrDefault(x => x.ModuleId == rp.ModuleId);
+                var mod = up?.Module ?? rp.Module;
 
-                result.Add(new
-                {
-                    ModuleId = rp.ModuleId,
-                    ModuleName = rp.Module?.ModuleName,
-                    Type = rp.Module?.Type,
+                merged.Add((
+                    mod?.DisplayOrder ?? 0,
+                    rp.ModuleId,
+                    new
+                    {
+                        ModuleId = rp.ModuleId,
+                        ModuleName = mod?.ModuleName,
+                        Type = mod?.Type,
+                        Suite = string.IsNullOrWhiteSpace(mod?.Suite) ? "HRMS" : mod!.Suite,
+                        Category = mod?.Category,
+                        DisplayOrder = mod?.DisplayOrder ?? 0,
 
-                    CanAccess = up?.CanAccess ?? rp.CanAccess,
-                    CanView = up?.CanView ?? rp.CanView,
-                    CanAdd = up?.CanAdd ?? rp.CanAdd,
-                    CanEdit = up?.CanEdit ?? rp.CanEdit,
-                    CanDelete = up?.CanDelete ?? rp.CanDelete
-                });
+                        CanAccess = up?.CanAccess ?? rp.CanAccess,
+                        CanView = up?.CanView ?? rp.CanView,
+                        CanAdd = up?.CanAdd ?? rp.CanAdd,
+                        CanEdit = up?.CanEdit ?? rp.CanEdit,
+                        CanDelete = up?.CanDelete ?? rp.CanDelete,
+                        CanApprove = up?.CanApprove ?? rp.CanApprove,
+                        CanReject = up?.CanReject ?? rp.CanReject,
+                        CanAssign = up?.CanAssign ?? rp.CanAssign,
+                        CanDispatch = up?.CanDispatch ?? rp.CanDispatch,
+                        CanClose = up?.CanClose ?? rp.CanClose,
+                        CanExport = up?.CanExport ?? rp.CanExport,
+                        CanDownload = up?.CanDownload ?? rp.CanDownload
+                    }));
             }
 
             // User-only modules
             foreach (var up in userPermissions)
             {
-                if (!rolePermissions.Any(r => r.ModuleId == up.ModuleId))
-                {
-                    result.Add(new
+                if (rolePermissions.Any(r => r.ModuleId == up.ModuleId))
+                    continue;
+
+                if (!isLogisticsEnabled && string.Equals(up.Module?.Suite, "Logistics", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                merged.Add((
+                    up.Module?.DisplayOrder ?? 0,
+                    up.ModuleId,
+                    new
                     {
                         ModuleId = up.ModuleId,
                         ModuleName = up.Module?.ModuleName,
                         Type = up.Module?.Type,
+                        Suite = string.IsNullOrWhiteSpace(up.Module?.Suite) ? "HRMS" : up.Module!.Suite,
+                        Category = up.Module?.Category,
+                        DisplayOrder = up.Module?.DisplayOrder ?? 0,
 
                         CanAccess = up.CanAccess,
                         CanView = up.CanView,
                         CanAdd = up.CanAdd,
                         CanEdit = up.CanEdit,
-                        CanDelete = up.CanDelete
-                    });
-                }
+                        CanDelete = up.CanDelete,
+                        CanApprove = up.CanApprove,
+                        CanReject = up.CanReject,
+                        CanAssign = up.CanAssign,
+                        CanDispatch = up.CanDispatch,
+                        CanClose = up.CanClose,
+                        CanExport = up.CanExport,
+                        CanDownload = up.CanDownload
+                    }));
             }
 
-            return result;
+            return merged
+                .OrderBy(x => x.DisplayOrder)
+                .ThenBy(x => x.ModuleId)
+                .Select(x => x.Payload)
+                .ToList();
         }
 
         public async Task<bool> HasPermission(
@@ -95,11 +216,26 @@ namespace EmployeeManagementSystem.Services
                 return true;
             }
 
+            var targetModule = await _context.Modules
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.ModuleId == moduleId);
+
             // 2. Admin Permission Check
             if (string.Equals(roleClaim, "Admin", StringComparison.OrdinalIgnoreCase))
             {
                 var adminIdClaim = user.FindFirst("AdminId")?.Value;
                 if (!int.TryParse(adminIdClaim, out int adminId) || adminId <= 0)
+                {
+                    return false;
+                }
+
+                var admin = await _context.Admins
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.Id == adminId);
+
+                if (targetModule != null &&
+                    string.Equals(targetModule.Suite, "Logistics", StringComparison.OrdinalIgnoreCase) &&
+                    !await IsLogisticsEnabledForTenantAsync(admin?.OrganizationId))
                 {
                     return false;
                 }
@@ -114,59 +250,86 @@ namespace EmployeeManagementSystem.Services
                 if (adminPerm == null || !adminPerm.CanAccess)
                     return false;
 
-                permission = permission.Trim().ToLower();
-                return permission switch
-                {
-                    "view" => adminPerm.CanView,
-                    "add" => adminPerm.CanAdd,
-                    "edit" => adminPerm.CanEdit,
-                    "delete" => adminPerm.CanDelete,
-                    _ => adminPerm.CanAccess
-                };
+                return EvaluatePermissionAction(
+                    permission,
+                    adminPerm.CanAccess,
+                    adminPerm.CanView,
+                    adminPerm.CanAdd,
+                    adminPerm.CanEdit,
+                    adminPerm.CanDelete,
+                    adminPerm.CanApprove,
+                    adminPerm.CanReject,
+                    adminPerm.CanAssign,
+                    adminPerm.CanDispatch,
+                    adminPerm.CanClose,
+                    adminPerm.CanExport,
+                    adminPerm.CanDownload);
             }
 
             // 3. Employee Permission Check
             var email = user.FindFirst(ClaimTypes.Email)?.Value;
+            var empIdClaim = user.FindFirst("EmployeeId")?.Value;
 
-            if (string.IsNullOrWhiteSpace(email))
-                return false;
+            Models.Employee? employee = null;
+            if (!string.IsNullOrWhiteSpace(email))
+            {
+                employee = await _context.Employees
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(e => e.Email != null && e.Email.ToLower() == email.ToLower());
+            }
 
-            var employee = await _context.Employees
-                .FirstOrDefaultAsync(e => e.Email == email);
+            if (employee == null && !string.IsNullOrWhiteSpace(empIdClaim))
+            {
+                employee = await _context.Employees
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(e => e.Employee_Id == empIdClaim);
+            }
 
             if (employee == null)
                 return false;
 
-            // Get merged permission
-            var rolePermission = await _context.RolePermissions
-                .FirstOrDefaultAsync(x =>
-                    x.RoleId == employee.RoleId &&
-                    x.ModuleId == moduleId);
+            if (targetModule != null &&
+                string.Equals(targetModule.Suite, "Logistics", StringComparison.OrdinalIgnoreCase) &&
+                !await IsLogisticsEnabledForTenantAsync(employee.OrganizationId))
+            {
+                return false;
+            }
+
+            // Get merged permission (tenant-specific RolePermission with null fallback)
+            var rolePermissionsForModule = await _context.RolePermissions
+                .AsNoTracking()
+                .Where(x => x.RoleId == employee.RoleId && x.ModuleId == moduleId)
+                .ToListAsync();
+
+            var rolePermission = employee.OrganizationId.HasValue
+                ? rolePermissionsForModule.FirstOrDefault(x => x.OrganizationId == employee.OrganizationId.Value)
+                  ?? rolePermissionsForModule.FirstOrDefault(x => x.OrganizationId == null)
+                : rolePermissionsForModule.FirstOrDefault(x => x.OrganizationId == null);
 
             var userPermission = await _context.UserPermissions
+                .AsNoTracking()
                 .FirstOrDefaultAsync(x =>
                     x.EmployeeId == employee.Employee_Id &&
                     x.ModuleId == moduleId);
 
             bool canAccess = userPermission?.CanAccess ?? rolePermission?.CanAccess ?? false;
-            bool canView = userPermission?.CanView ?? rolePermission?.CanView ?? false;
-            bool canAdd = userPermission?.CanAdd ?? rolePermission?.CanAdd ?? false;
-            bool canEdit = userPermission?.CanEdit ?? rolePermission?.CanEdit ?? false;
-            bool canDelete = userPermission?.CanDelete ?? rolePermission?.CanDelete ?? false;
-
             if (!canAccess)
                 return false;
 
-            permission = permission.Trim().ToLower();
-
-            return permission switch
-            {
-                "view" => canView,
-                "add" => canAdd,
-                "edit" => canEdit,
-                "delete" => canDelete,
-                _ => false
-            };
+            return EvaluatePermissionAction(
+                permission,
+                canAccess,
+                userPermission?.CanView ?? rolePermission?.CanView ?? false,
+                userPermission?.CanAdd ?? rolePermission?.CanAdd ?? false,
+                userPermission?.CanEdit ?? rolePermission?.CanEdit ?? false,
+                userPermission?.CanDelete ?? rolePermission?.CanDelete ?? false,
+                userPermission?.CanApprove ?? rolePermission?.CanApprove ?? false,
+                userPermission?.CanReject ?? rolePermission?.CanReject ?? false,
+                userPermission?.CanAssign ?? rolePermission?.CanAssign ?? false,
+                userPermission?.CanDispatch ?? rolePermission?.CanDispatch ?? false,
+                userPermission?.CanClose ?? rolePermission?.CanClose ?? false,
+                userPermission?.CanExport ?? rolePermission?.CanExport ?? false,
+                userPermission?.CanDownload ?? rolePermission?.CanDownload ?? false);
         }
 
         public async Task<bool> HasModuleAccessAsync(string employeeId, int moduleId) // varsha

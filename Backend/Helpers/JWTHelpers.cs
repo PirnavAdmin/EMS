@@ -34,7 +34,10 @@ namespace EmployeeManagementSystem.Helpers
             string employeeId,
             int? adminId,
             int? organizationId = null,
-            string? organizationCode = null)
+            string? organizationCode = null,
+            int? departmentId = null,
+            string? departmentName = null,
+            string? suiteType = null)
 
         {
 
@@ -101,6 +104,21 @@ namespace EmployeeManagementSystem.Helpers
             if (!string.IsNullOrEmpty(organizationCode))
             {
                 claims.Add(new Claim("OrganizationCode", organizationCode));
+            }
+
+            if (departmentId.HasValue)
+            {
+                claims.Add(new Claim("DepartmentId", departmentId.Value.ToString()));
+            }
+
+            if (!string.IsNullOrEmpty(departmentName))
+            {
+                claims.Add(new Claim("DepartmentName", departmentName));
+            }
+
+            if (!string.IsNullOrEmpty(suiteType))
+            {
+                claims.Add(new Claim("SuiteType", suiteType));
             }
 
             var key =

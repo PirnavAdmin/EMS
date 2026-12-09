@@ -48,8 +48,8 @@ namespace EmployeeManagementSystem.Controllers
         // GENERATE SINGLE PAYSLIP
 
         //--------------------------------
-        //[Authorize]
-        //[Permission(ModuleIds.Payroll, PermissionAction.Add)]
+        [Authorize]
+        [Permission(ModuleIds.Payroll, PermissionAction.Add)]
         [HttpPost("generate")]
         public async Task<IActionResult> GeneratePaySlip(
       string employeeId,
@@ -85,8 +85,8 @@ namespace EmployeeManagementSystem.Controllers
         // GENERATE ALL PAYSLIPS
 
         //--------------------------------
-        //[Authorize]
-        //[Permission(ModuleIds.Payroll, PermissionAction.Add)]
+        [Authorize]
+        [Permission(ModuleIds.Payroll, PermissionAction.Add)]
         [HttpPost("generate-all")]
         public IActionResult GenerateAllPaySlips(
       [FromBody] GenerateAllPayslipDto dto)
@@ -137,6 +137,8 @@ namespace EmployeeManagementSystem.Controllers
                 employeeCount = dto.EmployeeIds.Count
             });
         }
+        [Authorize]
+        [Permission(ModuleIds.Payroll, PermissionAction.Add)]
         [HttpPost("send-all-emails")]
         public async Task<IActionResult> SendAllPayslipEmails(
     [FromQuery] int year,
@@ -206,8 +208,8 @@ namespace EmployeeManagementSystem.Controllers
         // GET RECENT PAYSLIPS
 
         //--------------------------------
-        //[Authorize]
-        //[Permission(ModuleIds.Payroll, PermissionAction.View)]
+        [Authorize]
+        [Permission(ModuleIds.Payroll, PermissionAction.View)]
         [HttpGet("recent")]
 
         public async Task<IActionResult> GetRecent()
@@ -227,8 +229,8 @@ namespace EmployeeManagementSystem.Controllers
         //--------------------------------
 
         // PREVIEW PAYSLIP (INLINE VIEW)
-        //[Authorize]
-        //[Permission(ModuleIds.Payroll, PermissionAction.View)]
+        [Authorize]
+        [Permission(ModuleIds.Payroll, PermissionAction.View)]
         [HttpGet("preview/{id}")]
 
         public async Task<IActionResult> Preview(int id)
@@ -264,8 +266,8 @@ namespace EmployeeManagementSystem.Controllers
             return File(fileBytes, "application/pdf");
 
         }
-        //[Authorize]
-        //[Permission(ModuleIds.Payroll, PermissionAction.View)]
+        [Authorize]
+        [Permission(ModuleIds.Payroll, PermissionAction.View)]
         [HttpGet("download/{id}")]
 
         public async Task<IActionResult> Download(int id)
@@ -309,8 +311,8 @@ namespace EmployeeManagementSystem.Controllers
             );
 
         }
-        //[Authorize]
-        //[Permission(ModuleIds.UserPayslip, PermissionAction.View)]
+        [Authorize]
+        [Permission(ModuleIds.UserPayslip, PermissionAction.View)]
 
         [HttpGet("my")]
 
@@ -374,8 +376,8 @@ namespace EmployeeManagementSystem.Controllers
 
         }
 
-        //[Authorize]
-        //[Permission(ModuleIds.Payroll, PermissionAction.View)]
+        [Authorize]
+        [Permission(ModuleIds.Payroll, PermissionAction.View)]
         [HttpGet("salary-register")]
 
         public async Task<IActionResult> DownloadSalaryRegister(
@@ -433,8 +435,8 @@ namespace EmployeeManagementSystem.Controllers
                 $"SalaryRegister_{month}_{year}.xlsx");
 
         }
-        //[Authorize]
-        //[Permission(ModuleIds.Payroll, PermissionAction.View)]
+        [Authorize]
+        [Permission(ModuleIds.Payroll, PermissionAction.View)]
         [HttpGet("employee/{employeeId}")]
         public async Task<IActionResult> GetEmployeePayslips(string employeeId)
         {
@@ -458,8 +460,8 @@ namespace EmployeeManagementSystem.Controllers
                 });
             }
         }
-        //[Authorize]
-        //[Permission(ModuleIds.Payroll, PermissionAction.Delete)]
+        [Authorize]
+        [Permission(ModuleIds.Payroll, PermissionAction.Delete)]
       
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeletePaySlip(int id)

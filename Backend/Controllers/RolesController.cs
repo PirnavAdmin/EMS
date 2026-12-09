@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 namespace EmployeeManagementSystem.Controllers
 {
     // varsha - Roles controller with complete Audit Logging
-    //[Authorize]
+    [Authorize]
     [Route("api/[controller]")]
     [ApiController]
     public class RolesController : ControllerBase
@@ -31,7 +31,7 @@ namespace EmployeeManagementSystem.Controllers
             _context = context; // varsha
         }
 
-        //[Permission(ModuleIds.Roles, PermissionAction.Add)]
+        [Permission(ModuleIds.Roles, PermissionAction.Add)]
         [HttpPost]
         public async Task<IActionResult> CreateRole([FromBody] CreateRoleDto dto)
         {
@@ -63,55 +63,67 @@ namespace EmployeeManagementSystem.Controllers
             }
         }
 
-        //[Permission(ModuleIds.Roles, PermissionAction.View)]
+        [Permission(ModuleIds.Roles, PermissionAction.View)]
         [HttpGet]
-        public async Task<IActionResult> GetRoles()
+        public async Task<IActionResult> GetRoles([FromQuery] int? departmentId = null, [FromQuery] string? suiteType = null)
         {
-            var roles = await _roleService.GetRoles();
+            var roles = await _roleService.GetRoles(departmentId, suiteType);
 
             return Ok(roles);
         }
 
-        //[Permission(ModuleIds.Roles, PermissionAction.Edit)]
+        [Permission(ModuleIds.Roles, PermissionAction.Edit)]
         [HttpPut("{roleId}")]
         public async Task<IActionResult> UpdateRole(int roleId, [FromBody] CreateRoleDto dto)
         {
-            // varsha - Fetch existing role before update for delta comparison
-            var existingRole = await _context.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.RoleId == roleId);
-            var oldValues = existingRole != null ? new
+            try
             {
-                existingRole.Name,
-                existingRole.IsActive
-            } : null;
-
-            var role = await _roleService.UpdateRole(roleId, dto);
-
-            if (role == null)
-            {
-                return NotFound(new
+                // varsha - Fetch existing role before update for delta comparison
+                var existingRole = await _context.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.RoleId == roleId);
+                var oldValues = existingRole != null ? new
                 {
-                    message = "Role not found"
+                    existingRole.Name,
+                    existingRole.IsActive,
+                    existingRole.DepartmentId,
+                    existingRole.SuiteType
+                } : null;
+
+                var role = await _roleService.UpdateRole(roleId, dto);
+
+                if (role == null)
+                {
+                    return NotFound(new
+                    {
+                        message = "Role not found"
+                    });
+                }
+
+                // varsha - Audit role update with full old and new values delta
+                await _auditLogService.LogUpdateAsync(
+                    module: "UserManagement",
+                    entityName: "Role",
+                    entityId: roleId.ToString(),
+                    description: $"Updated role '{dto.Name}' (ID: {roleId})",
+                    oldValues: oldValues,
+                    newValues: dto,
+                    user: User);
+
+                return Ok(new
+                {
+                    message = "Role updated successfully",
+                    data = role
                 });
             }
-
-            // varsha - Audit role update with full old and new values delta
-            await _auditLogService.LogUpdateAsync(
-                module: "UserManagement",
-                entityName: "Role",
-                entityId: roleId.ToString(),
-                description: $"Updated role '{dto.Name}' (ID: {roleId})",
-                oldValues: oldValues,
-                newValues: dto,
-                user: User);
-
-            return Ok(new
+            catch (Exception ex)
             {
-                message = "Role updated successfully",
-                data = role
-            });
+                return BadRequest(new
+                {
+                    message = ex.Message
+                });
+            }
         }
 
-        //[Permission(ModuleIds.Roles, PermissionAction.Delete)]
+        [Permission(ModuleIds.Roles, PermissionAction.Delete)]
         [HttpDelete("{roleId}")]
         public async Task<IActionResult> DeleteRole(int roleId)
         {

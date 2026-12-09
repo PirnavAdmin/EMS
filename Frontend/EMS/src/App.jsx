@@ -882,6 +882,8 @@ import { usePermissionScope } from "./context/usePermissionScope";
 import GlobalUiController from "./components/GlobalUiController";
 import { AdminPermissionProvider } from "./context/AdminPermissionContext";
 import { EmployeePermissionProvider } from "./context/EmployeePermissionContext";
+import { TenantFeatureProvider, useTenantFeatures } from "./context/TenantFeatureContext";
+import { isSuperAdmin, modulePermissionMatches } from "./utils/authorization";
 import "react-toastify/dist/ReactToastify.css";
 import "./components/common/Toast/toast.css";
 import GlobalToastContainer from "./components/common/Toast/GlobalToastContainer";
@@ -1008,6 +1010,7 @@ const AdminOnboardingDetails = lazyRoute("admin-onboarding-details", () => impor
 
 const Departments = lazyRoute("departments", () => import("./Departments/Departments"));
 const CompanyDetails = lazyRoute("company", () => import("./Company/CompanyDetails"));
+const LogisticsModulePage = lazyRoute("logistics-module", () => import("./Logistics/LogisticsModulePage"));
 const Projects = lazyRoute("projects", () => import("./Company/Projects"));
 const ProjectDetails = lazyRoute("project-details", () => import("./Company/ProjectDetails"));
 const Holidays = lazyRoute("holidays", () => import("./Company/Holidays"));
@@ -1177,12 +1180,65 @@ const ResignationDetailsRoute = () => {
     <PermissionRoute module="EmployeeExit"><ResignationDetails /></PermissionRoute>;
 };
 
+const LOGISTICS_ROUTE_MODULES = [
+  { path: "/logistics/dashboard", moduleId: 1001, moduleName: "Logistics Dashboard", description: "Logistics operations overview, active dispatches, and KPI summary." },
+  { path: "/logistics/orders", moduleId: 1002, moduleName: "Logistics Orders", description: "Create, review, approve, and manage freight and delivery orders." },
+  { path: "/logistics/dispatch", moduleId: 1003, moduleName: "Logistics Dispatch", description: "Assign loads to vehicles and drivers and confirm dispatch releases." },
+  { path: "/logistics/shipments", moduleId: 1004, moduleName: "Logistics Shipments", description: "Manage active shipment manifests, waypoints, and carrier legs." },
+  { path: "/logistics/tracking", moduleId: 1005, moduleName: "Logistics Tracking", description: "Monitor live shipment status updates and milestone events." },
+  { path: "/logistics/fleet", moduleId: 1006, moduleName: "Logistics Fleet", description: "Manage vehicles, maintenance schedules, and fleet availability." },
+  { path: "/logistics/drivers", moduleId: 1007, moduleName: "Logistics Drivers", description: "View driver assignments, licenses, and trip compliance." },
+  { path: "/logistics/routes", moduleId: 1008, moduleName: "Logistics Routes", description: "Plan, optimize, and approve delivery corridors and stops." },
+  { path: "/logistics/warehouse", moduleId: 1009, moduleName: "Logistics Warehouse", description: "Manage warehouse docks, staging lanes, and inbound/outbound operations." },
+  { path: "/logistics/inventory", moduleId: 1010, moduleName: "Logistics Inventory", description: "Track SKU stock levels, transfers, and warehouse reservations." },
+  { path: "/logistics/delivery-proof", moduleId: 1011, moduleName: "Logistics Delivery Proof", description: "Review signatures, photos, and closed Proof of Delivery (POD) records." },
+  { path: "/logistics/billing", moduleId: 1012, moduleName: "Logistics Billing", description: "Manage freight invoicing, charges, approvals, and exports." },
+  { path: "/logistics/reports", moduleId: 1013, moduleName: "Logistics Reports", description: "Generate, view, export, and download logistics operational reports." },
+  { path: "/logistics/settings", moduleId: 1014, moduleName: "Logistics Settings", description: "Configure Logistics suite workflows and operational defaults." }
+];
+
+const LogisticsGuardedRoute = ({ moduleId, moduleName, children }) => {
+  const { allowedModules = [], isReady, loadingPermissions } = usePermissionScope();
+  const { isLogisticsEnabled, loadingTenantFeatures } = useTenantFeatures();
+
+  if (isSuperAdmin()) {
+    return children;
+  }
+
+  if (loadingTenantFeatures || !isReady || loadingPermissions) {
+    return <RouteFallback />;
+  }
+
+  if (!isLogisticsEnabled) {
+    return <Navigate to="/403" replace />;
+  }
+
+  const hasPermissionForLogistics = allowedModules.some((permission) => {
+    const idMatch = Number(permission?.moduleId ?? permission?.ModuleId ?? 0) === Number(moduleId);
+    const nameMatch = modulePermissionMatches(
+      permission?.moduleName ?? permission?.ModuleName ?? "",
+      moduleName
+    );
+    if (!idMatch && !nameMatch) {
+      return false;
+    }
+    return Boolean(permission?.canAccess || permission?.canView);
+  });
+
+  if (!hasPermissionForLogistics) {
+    return <Navigate to="/403" replace />;
+  }
+
+  return children;
+};
+
 /* ================= APP ================= */
 
 function App() {
   return (
-    <AdminPermissionProvider>
-      <EmployeePermissionProvider>
+    <TenantFeatureProvider>
+      <AdminPermissionProvider>
+        <EmployeePermissionProvider>
         <GlobalToastContainer />
         <GlobalUiController />
         <SessionController />
@@ -1781,12 +1837,31 @@ function App() {
                   </AdminSettingsRoute>
                 }
               />
+              {LOGISTICS_ROUTE_MODULES.map((route) => (
+                <Route
+                  key={route.path}
+                  path={route.path}
+                  element={
+                    <LogisticsGuardedRoute
+                      moduleId={route.moduleId}
+                      moduleName={route.moduleName}
+                    >
+                      <LogisticsModulePage
+                        moduleId={route.moduleId}
+                        moduleName={route.moduleName}
+                        description={route.description}
+                      />
+                    </LogisticsGuardedRoute>
+                  }
+                />
+              ))}
             </Route>
 
           </Routes>
         </Suspense>
       </EmployeePermissionProvider>
     </AdminPermissionProvider>
+    </TenantFeatureProvider>
   );
 }
 

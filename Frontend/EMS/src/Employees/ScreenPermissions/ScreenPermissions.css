@@ -281,6 +281,132 @@
   opacity: 0.9;
 }
 
+.permission-suite-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.permission-suite-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.permission-suite-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft, #dce3ef);
+  background: var(--bg-card, #ffffff);
+  color: var(--text-body, #334155);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.permission-suite-tab:hover {
+  border-color: var(--theme-primary, #2563eb);
+  color: var(--theme-primary, #2563eb);
+}
+
+.permission-suite-tab.active {
+  background: var(--theme-primary, #2563eb);
+  border-color: var(--theme-primary, #2563eb);
+  color: var(--theme-on-primary, #ffffff);
+}
+
+.permission-suite-count {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.permission-suite-tab.active .permission-suite-count {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.permission-extended-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft, #dce3ef);
+  background: var(--bg-card, #ffffff);
+  color: var(--text-strong, #0f172a);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.permission-extended-toggle.active {
+  border-color: var(--theme-primary, #2563eb);
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--theme-primary, #2563eb);
+}
+
+.permission-suite-section + .permission-suite-section {
+  margin-top: 18px;
+}
+
+.permission-group-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.permission-suite-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+}
+
+.permission-suite-badge.suite-logistics {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+.permission-suite-badge.suite-shared {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+.permission-module-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.permission-module-category {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary, #64748b);
+}
+
+.permission-matrix.has-extended col.permission-col-module {
+  width: 24%;
+}
+
+.permission-matrix.has-extended col.permission-col-action,
+.permission-matrix.has-extended col.permission-col-access {
+  width: 6.3%;
+}
+
 @media (max-width: 720px) {
   .permission-page {
     padding: 14px 12px;

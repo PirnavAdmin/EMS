@@ -19,6 +19,31 @@ namespace EmployeeManagementSystem.Services
             _httpContextAccessor = httpContextAccessor;
         }
 
+        private static string NormalizeSuiteType(string? suiteType)
+        {
+            var normalized = (suiteType ?? string.Empty).Trim();
+            if (string.Equals(normalized, "Logistics", StringComparison.OrdinalIgnoreCase))
+                return "Logistics";
+            if (string.Equals(normalized, "Shared", StringComparison.OrdinalIgnoreCase))
+                return "Shared";
+            return "HRMS";
+        }
+
+        private async Task ValidateDepartmentForTenantAsync(int? departmentId, int? orgId)
+        {
+            if (!departmentId.HasValue)
+                return;
+
+            var deptExists = await _context.Departments
+                .AsNoTracking()
+                .AnyAsync(d =>
+                    d.Id == departmentId.Value &&
+                    (!orgId.HasValue || orgId.Value <= 0 || d.OrganizationId == orgId.Value || d.OrganizationId == 0));
+
+            if (!deptExists)
+                throw new Exception("Selected department does not exist in the current organization.");
+        }
+
         public async Task<Role> CreateRole(CreateRoleDto dto)
         {
             var user = _httpContextAccessor.HttpContext?.User;
@@ -31,11 +56,15 @@ namespace EmployeeManagementSystem.Services
             if (exists)
                 throw new Exception("Role already exists");
 
+            await ValidateDepartmentForTenantAsync(dto.DepartmentId, orgId);
+
             var role = new Role
             {
                 OrganizationId = orgId,
-                Name = dto.Name,
-                IsActive = dto.IsActive
+                Name = dto.Name.Trim(),
+                IsActive = dto.IsActive,
+                DepartmentId = dto.DepartmentId,
+                SuiteType = NormalizeSuiteType(dto.SuiteType)
             };
 
             _context.Roles.Add(role);
@@ -44,7 +73,7 @@ namespace EmployeeManagementSystem.Services
             return role;
         }
 
-        public async Task<List<RoleResponseDto>> GetRoles()
+        public async Task<List<RoleResponseDto>> GetRoles(int? departmentId = null, string? suiteType = null)
         {
             var user = _httpContextAccessor.HttpContext?.User;
             var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, user);
@@ -55,16 +84,33 @@ namespace EmployeeManagementSystem.Services
                 query = query.Where(r => r.OrganizationId == null || r.OrganizationId == orgId.Value);
             }
 
-            return await query
-                .Select(r => new RoleResponseDto
+            if (departmentId.HasValue)
+            {
+                query = query.Where(r => r.DepartmentId == departmentId.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(suiteType))
+            {
+                var normalizedSuite = NormalizeSuiteType(suiteType);
+                query = query.Where(r => (r.SuiteType ?? "HRMS").ToLower() == normalizedSuite.ToLower());
+            }
+
+            return await (
+                from r in query
+                join d in _context.Departments.AsNoTracking()
+                    on r.DepartmentId equals d.Id into deptJoin
+                from d in deptJoin.DefaultIfEmpty()
+                select new RoleResponseDto
                 {
                     Id = r.RoleId,
                     Name = r.Name,
                     IsActive = r.IsActive,
-
+                    DepartmentId = r.DepartmentId,
+                    DepartmentName = d != null ? d.DepartmentName : null,
+                    SuiteType = string.IsNullOrWhiteSpace(r.SuiteType) ? "HRMS" : r.SuiteType,
                     UsersCount = _context.Employees.Count(e => e.RoleId == r.RoleId && (!orgId.HasValue || e.OrganizationId == orgId.Value))
-                })
-                .ToListAsync();
+                }
+            ).ToListAsync();
         }
 
         public async Task<Role?> UpdateRole(int roleId, CreateRoleDto dto)
@@ -81,8 +127,12 @@ namespace EmployeeManagementSystem.Services
             if (orgId.HasValue && role.OrganizationId.HasValue && role.OrganizationId.Value != orgId.Value)
                 throw new Exception("You do not have permission to modify this role.");
 
-            role.Name = dto.Name;
+            await ValidateDepartmentForTenantAsync(dto.DepartmentId, orgId);
+
+            role.Name = dto.Name.Trim();
             role.IsActive = dto.IsActive;
+            role.DepartmentId = dto.DepartmentId;
+            role.SuiteType = NormalizeSuiteType(dto.SuiteType);
 
             await _context.SaveChangesAsync();
 

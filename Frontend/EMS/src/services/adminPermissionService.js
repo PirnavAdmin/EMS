@@ -36,7 +36,14 @@ export const SUPER_ADMIN_FULL_ACCESS_MODULES = [
   canView: true,
   canAdd: true,
   canEdit: true,
-  canDelete: true
+  canDelete: true,
+  canApprove: true,
+  canReject: true,
+  canAssign: true,
+  canDispatch: true,
+  canClose: true,
+  canExport: true,
+  canDownload: true
 }];
 
 export const createSuperAdminPermissionSnapshot = ({
@@ -216,12 +223,6 @@ const requestAllowedModules = async ({
   params = {}
 } = {}) => {
   const normalizedRole = resolvePermissionRole(role);
-  const permissionFlow =
-  normalizedRole === "superadmin" ?
-  "superadmin-bypass" :
-  normalizedRole === "admin" ?
-  "admin-permission" :
-  "no-permission-api";
   const requestParams = buildPermissionRequestParams({
     adminId,
     adminEmail,
@@ -351,12 +352,6 @@ role,
 { force = false, adminId = "", adminEmail = "", params = {} } = {}) =>
 {
   const normalizedRole = resolvePermissionRole(role);
-  const permissionFlow =
-  normalizedRole === "superadmin" ?
-  "superadmin-bypass" :
-  normalizedRole === "admin" ?
-  "admin-permission" :
-  "no-permission-api";
 
   if (normalizedRole === "superadmin") {
 
@@ -494,17 +489,39 @@ const normalizePermissionForSave = (permission = {}, fallbackAdminId = "") => {
   );
   const adminId = firstDefined(permission.adminId, permission.AdminId, fallbackAdminId, "");
 
+  const canView = Boolean(permission.canView ?? permission.CanView ?? false);
+  const canAdd = Boolean(permission.canAdd ?? permission.CanAdd ?? false);
+  const canEdit = Boolean(permission.canEdit ?? permission.CanEdit ?? false);
+  const canDelete = Boolean(permission.canDelete ?? permission.CanDelete ?? false);
+  const canApprove = Boolean(permission.canApprove ?? permission.CanApprove ?? false);
+  const canReject = Boolean(permission.canReject ?? permission.CanReject ?? false);
+  const canAssign = Boolean(permission.canAssign ?? permission.CanAssign ?? false);
+  const canDispatch = Boolean(permission.canDispatch ?? permission.CanDispatch ?? false);
+  const canClose = Boolean(permission.canClose ?? permission.CanClose ?? false);
+  const canExport = Boolean(permission.canExport ?? permission.CanExport ?? false);
+  const canDownload = Boolean(permission.canDownload ?? permission.CanDownload ?? false);
+  const hasAnyGranular =
+    canView || canAdd || canEdit || canDelete ||
+    canApprove || canReject || canAssign || canDispatch || canClose || canExport || canDownload;
+
   return {
     ...(String(permissionId).trim() ? { permissionId } : {}),
     ...(String(screenId).trim() ? { screenId } : {}),
     ...(String(moduleId).trim() ? { moduleId } : {}),
     ...(String(adminId).trim() ? { adminId } : {}),
     moduleName: String(permission.moduleName ?? permission.ModuleName ?? "").trim(),
-    canView: Boolean(permission.canView ?? permission.CanView ?? false),
-    canAdd: Boolean(permission.canAdd ?? permission.CanAdd ?? false),
-    canEdit: Boolean(permission.canEdit ?? permission.CanEdit ?? false),
-    canDelete: Boolean(permission.canDelete ?? permission.CanDelete ?? false),
-    canAccess: Boolean(permission.canAccess ?? permission.CanAccess ?? false)
+    canView,
+    canAdd,
+    canEdit,
+    canDelete,
+    canApprove,
+    canReject,
+    canAssign,
+    canDispatch,
+    canClose,
+    canExport,
+    canDownload,
+    canAccess: Boolean(hasAnyGranular || (permission.canAccess ?? permission.CanAccess ?? false))
   };
 };
 

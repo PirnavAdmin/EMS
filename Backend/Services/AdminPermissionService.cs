@@ -15,10 +15,52 @@ namespace EmployeeManagementSystem.Services
     public class AdminPermissionService : IAdminPermissionService
     {
         private readonly AppDbContext _context;
+        private readonly MasterDbContext _masterDb;
+        private readonly ITenantProvider _tenantProvider;
 
-        public AdminPermissionService(AppDbContext context)
+        public AdminPermissionService(
+            AppDbContext context,
+            MasterDbContext masterDb,
+            ITenantProvider tenantProvider)
         {
             _context = context;
+            _masterDb = masterDb;
+            _tenantProvider = tenantProvider;
+        }
+
+        private async Task<bool> IsLogisticsEnabledForTenantAsync(int? organizationId)
+        {
+            string? orgCode = null;
+            if (organizationId.HasValue && organizationId.Value > 0)
+            {
+                orgCode = await _masterDb.Organizations
+                    .AsNoTracking()
+                    .Where(o => o.Id == organizationId.Value && !o.IsDeleted)
+                    .Select(o => o.OrganizationCode)
+                    .FirstOrDefaultAsync();
+            }
+
+            if (string.IsNullOrWhiteSpace(orgCode))
+            {
+                var currentOrgCode = _tenantProvider.GetCurrentOrganizationCode();
+                if (!string.IsNullOrWhiteSpace(currentOrgCode) &&
+                    !string.Equals(currentOrgCode, "master", StringComparison.OrdinalIgnoreCase))
+                {
+                    orgCode = currentOrgCode;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(orgCode))
+            {
+                return false;
+            }
+
+            return await _masterDb.OrganizationModulePermissions
+                .AsNoTracking()
+                .AnyAsync(p =>
+                    p.OrganizationCode == orgCode &&
+                    p.ModuleKey.ToUpper() == "LOGISTICS" &&
+                    p.IsEnabled);
         }
 
         public async Task<string> SavePermissions(SaveAdminPermissionDto dto)
@@ -49,6 +91,20 @@ namespace EmployeeManagementSystem.Services
             // Add new permissions
             foreach (var module in dto.Modules)
             {
+                bool hasAnyAction =
+                    module.CanAccess ||
+                    module.CanView ||
+                    module.CanAdd ||
+                    module.CanEdit ||
+                    module.CanDelete ||
+                    module.CanApprove ||
+                    module.CanReject ||
+                    module.CanAssign ||
+                    module.CanDispatch ||
+                    module.CanClose ||
+                    module.CanExport ||
+                    module.CanDownload;
+
                 _context.AdminPermissions.Add(new AdminPermission
                 {
                     AdminId = dto.AdminId,
@@ -57,7 +113,14 @@ namespace EmployeeManagementSystem.Services
                     CanAdd = module.CanAdd,
                     CanEdit = module.CanEdit,
                     CanDelete = module.CanDelete,
-                    CanAccess = module.CanAccess
+                    CanAccess = hasAnyAction,
+                    CanApprove = module.CanApprove,
+                    CanReject = module.CanReject,
+                    CanAssign = module.CanAssign,
+                    CanDispatch = module.CanDispatch,
+                    CanClose = module.CanClose,
+                    CanExport = module.CanExport,
+                    CanDownload = module.CanDownload
                 });
             }
 
@@ -75,7 +138,9 @@ namespace EmployeeManagementSystem.Services
             if (admin == null)
                 throw new Exception("Admin not found.");
 
-            var allowedModules = await (
+            bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(admin.OrganizationId);
+
+            var allowedModulesQuery =
                 from permission in _context.AdminPermissions.AsNoTracking()
 
                 join module in _context.Modules.AsNoTracking()
@@ -83,21 +148,34 @@ namespace EmployeeManagementSystem.Services
 
                 where permission.AdminId == adminId
                       && permission.CanAccess == true
+                      && (isLogisticsEnabled || module.Suite != "Logistics")
 
-                orderby module.ModuleId
+                orderby module.DisplayOrder, module.ModuleId
 
                 select new
                 {
                     ModuleId = module.ModuleId,
                     ModuleName = module.ModuleName,
+                    Type = module.Type,
+                    Suite = module.Suite,
+                    Category = module.Category,
+                    DisplayOrder = module.DisplayOrder,
 
                     CanAccess = permission.CanAccess,
                     CanView = permission.CanView,
                     CanAdd = permission.CanAdd,
                     CanEdit = permission.CanEdit,
-                    CanDelete = permission.CanDelete
-                }
-            ).ToListAsync();
+                    CanDelete = permission.CanDelete,
+                    CanApprove = permission.CanApprove,
+                    CanReject = permission.CanReject,
+                    CanAssign = permission.CanAssign,
+                    CanDispatch = permission.CanDispatch,
+                    CanClose = permission.CanClose,
+                    CanExport = permission.CanExport,
+                    CanDownload = permission.CanDownload
+                };
+
+            var allowedModules = await allowedModulesQuery.ToListAsync();
 
             return new
             {
@@ -118,10 +196,18 @@ namespace EmployeeManagementSystem.Services
 
             await GetOrCreateAuditLogsModuleIdAsync();
 
-            // 2. Get ALL modules
-            var modules = await _context.Modules
-                .AsNoTracking()
-                .OrderBy(m => m.ModuleId)
+            bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(admin.OrganizationId);
+
+            // 2. Get ALL modules (excluding Logistics if disabled for tenant)
+            var modulesQuery = _context.Modules.AsNoTracking();
+            if (!isLogisticsEnabled)
+            {
+                modulesQuery = modulesQuery.Where(m => m.Suite != "Logistics");
+            }
+
+            var modules = await modulesQuery
+                .OrderBy(m => m.DisplayOrder)
+                .ThenBy(m => m.ModuleId)
                 .ToListAsync();
 
             // 3. Get permissions already saved for this Admin
@@ -141,12 +227,22 @@ namespace EmployeeManagementSystem.Services
                     ModuleId = module.ModuleId,
                     ModuleName = module.ModuleName,
                     Type = module.Type,
+                    Suite = string.IsNullOrWhiteSpace(module.Suite) ? "HRMS" : module.Suite,
+                    Category = module.Category,
+                    DisplayOrder = module.DisplayOrder,
 
                     CanAccess = permission?.CanAccess ?? false,
                     CanView = permission?.CanView ?? false,
                     CanAdd = permission?.CanAdd ?? false,
                     CanEdit = permission?.CanEdit ?? false,
-                    CanDelete = permission?.CanDelete ?? false
+                    CanDelete = permission?.CanDelete ?? false,
+                    CanApprove = permission?.CanApprove ?? false,
+                    CanReject = permission?.CanReject ?? false,
+                    CanAssign = permission?.CanAssign ?? false,
+                    CanDispatch = permission?.CanDispatch ?? false,
+                    CanClose = permission?.CanClose ?? false,
+                    CanExport = permission?.CanExport ?? false,
+                    CanDownload = permission?.CanDownload ?? false
                 };
             }).ToList();
 

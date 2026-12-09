@@ -272,6 +272,7 @@ export const API = {
         DOWNLOAD_EMPLOYEE_TEMPLATE: "/Employees/download-employee-template",
         BULK_UPLOAD: "/Employees/bulk-upload",
         UPCOMING_BIRTHDAYS: "/Employees/upcoming-birthdays",
+        ROLES_BY_DEPARTMENT: "/Employees/roles-by-department",
         EXPORT_PROFILE_PDF: (employeeId) =>
             `/Employees/export-profile-pdf/${employeeId}`,
     },
@@ -821,6 +822,13 @@ export const API = {
         DOWNLOAD: (id) => `/ExperienceOfferLetter/download/${id}`,
     },
 
+    // ================= TENANT FEATURE PERMISSIONS =================
+    SUPER_ADMIN_PERMISSIONS: {
+        BY_ORG: (orgCode) => `/SuperAdminPermissions/${encodePathSegment(orgCode)}`,
+        TOGGLE: (orgCode) => `/SuperAdminPermissions/${encodePathSegment(orgCode)}/toggle`,
+        TENANT_MODULES: "/SuperAdminPermissions/tenant-modules",
+    },
+
     // ================= SEARCH =================
     SEARCH: {
         MODULE: "/ModuleSearch/search",
@@ -989,6 +997,7 @@ export const API_ENDPOINTS = {
         downloadEmployeeTemplate: API.EMPLOYEES.DOWNLOAD_EMPLOYEE_TEMPLATE,
         bulkUpload: API.EMPLOYEES.BULK_UPLOAD,
         upcomingBirthdays: API.EMPLOYEES.UPCOMING_BIRTHDAYS,
+        rolesByDepartment: API.EMPLOYEES.ROLES_BY_DEPARTMENT,
         exportProfilePdf: API.EMPLOYEES.EXPORT_PROFILE_PDF,
     },
     employeeFullDetail: {
@@ -1460,6 +1469,11 @@ export const API_ENDPOINTS = {
     RELIEVING_LETTER: API.RELIEVING_LETTER,
     reports: {
         all: API.REPORTS.ALL,
+    },
+    superAdminPermissions: {
+        byOrg: API.SUPER_ADMIN_PERMISSIONS.BY_ORG,
+        toggle: API.SUPER_ADMIN_PERMISSIONS.TOGGLE,
+        tenantModules: API.SUPER_ADMIN_PERMISSIONS.TENANT_MODULES,
     },
     leaveBalance: {
         byEmployee: API.LEAVE_BALANCE.BALANCE,

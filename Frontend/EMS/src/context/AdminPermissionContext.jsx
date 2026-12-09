@@ -292,58 +292,84 @@ export const AdminPermissionProvider = ({ children }) => {
       canView: true,
       canAdd: true,
       canEdit: true,
-      canDelete: true
+      canDelete: true,
+      canApprove: true,
+      canReject: true,
+      canAssign: true,
+      canDispatch: true,
+      canClose: true,
+      canExport: true,
+      canDownload: true
     } :
     resolvePermission(allowedModules, moduleName),
     [allowedModules, role]
   );
 
-  const canViewModule = useCallback(
-    (moduleName) => {
+  const hasModuleAction = useCallback(
+    (moduleName, field) => {
       if (isSuperAdmin(role)) {
         return true;
       }
 
       const permission = resolvePermission(allowedModules, moduleName);
-      return permission?.canAccess === true && permission?.canView === true;
+      return permission?.canAccess === true && permission?.[field] === true;
     },
     [allowedModules, role]
+  );
+
+  const canViewModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canView"),
+    [hasModuleAction]
   );
 
   const canAddModule = useCallback(
-    (moduleName) => {
-      if (isSuperAdmin(role)) {
-        return true;
-      }
-
-      const permission = resolvePermission(allowedModules, moduleName);
-      return permission?.canAccess === true && permission?.canAdd === true;
-    },
-    [allowedModules, role]
+    (moduleName) => hasModuleAction(moduleName, "canAdd"),
+    [hasModuleAction]
   );
 
   const canEditModule = useCallback(
-    (moduleName) => {
-      if (isSuperAdmin(role)) {
-        return true;
-      }
-
-      const permission = resolvePermission(allowedModules, moduleName);
-      return permission?.canAccess === true && permission?.canEdit === true;
-    },
-    [allowedModules, role]
+    (moduleName) => hasModuleAction(moduleName, "canEdit"),
+    [hasModuleAction]
   );
 
   const canDeleteModule = useCallback(
-    (moduleName) => {
-      if (isSuperAdmin(role)) {
-        return true;
-      }
+    (moduleName) => hasModuleAction(moduleName, "canDelete"),
+    [hasModuleAction]
+  );
 
-      const permission = resolvePermission(allowedModules, moduleName);
-      return permission?.canAccess === true && permission?.canDelete === true;
-    },
-    [allowedModules, role]
+  const canApproveModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canApprove"),
+    [hasModuleAction]
+  );
+
+  const canRejectModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canReject"),
+    [hasModuleAction]
+  );
+
+  const canAssignModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canAssign"),
+    [hasModuleAction]
+  );
+
+  const canDispatchModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canDispatch"),
+    [hasModuleAction]
+  );
+
+  const canCloseModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canClose"),
+    [hasModuleAction]
+  );
+
+  const canExportModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canExport"),
+    [hasModuleAction]
+  );
+
+  const canDownloadModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canDownload"),
+    [hasModuleAction]
   );
 
   const refreshPermissions = useCallback(
@@ -503,7 +529,7 @@ export const AdminPermissionProvider = ({ children }) => {
         throw fetchError;
       }
     },
-    [allowedModules, applySnapshot, clearPermissionState, syncAuthState]
+    [applySnapshot, clearPermissionState, syncAuthState]
   );
 
   useEffect(() => {
@@ -546,6 +572,13 @@ export const AdminPermissionProvider = ({ children }) => {
       canAddModule,
       canEditModule,
       canDeleteModule,
+      canApproveModule,
+      canRejectModule,
+      canAssignModule,
+      canDispatchModule,
+      canCloseModule,
+      canExportModule,
+      canDownloadModule,
       getPermissionForModule,
       refreshPermissions,
       clearPermissionState
@@ -559,8 +592,15 @@ export const AdminPermissionProvider = ({ children }) => {
     isAuthenticated,
     canAccessModule,
     canAddModule,
+    canApproveModule,
+    canAssignModule,
+    canCloseModule,
     canDeleteModule,
+    canDispatchModule,
+    canDownloadModule,
     canEditModule,
+    canExportModule,
+    canRejectModule,
     canViewModule,
     clearPermissionState,
     error,

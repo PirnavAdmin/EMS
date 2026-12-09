@@ -33,19 +33,39 @@ namespace EmployeeManagementSystem.Controllers
         public async Task<IActionResult> AddEmployee(EmployeeDto dto)
 
         {
-
-            var result = await _employeeService.AddEmployee(User, dto);
-
-            return Ok(new
-
+            try
             {
+                var result = await _employeeService.AddEmployee(User, dto);
 
-                message = "Employee added successfully",
+                return Ok(new
 
-                data = result
+                {
 
-            });
+                    message = "Employee added successfully",
 
+                    data = result
+
+                });
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Unauthorized(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+
+        }
+
+        // GET ROLES FILTERED BY DEPARTMENT
+        [HttpGet("roles-by-department")]
+        public async Task<IActionResult> GetRolesByDepartment(
+            [FromQuery] int? departmentId = null,
+            [FromQuery] string? departmentName = null)
+        {
+            var roles = await _employeeService.GetRolesByDepartmentAsync(User, departmentId, departmentName);
+            return Ok(roles);
         }
 
         // GET ALL EMPLOYEES
@@ -63,14 +83,24 @@ namespace EmployeeManagementSystem.Controllers
         public async Task<IActionResult> UpdateEmployee(string employeeId, EmployeeDto dto)
 
         {
+            try
+            {
+                var employee = await _employeeService.UpdateEmployee(User, employeeId, dto);
 
-            var employee = await _employeeService.UpdateEmployee(User, employeeId, dto);
+                if (employee == null)
 
-            if (employee == null)
+                    return NotFound("Employee not found");
 
-                return NotFound("Employee not found");
-
-            return Ok(employee);
+                return Ok(employee);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Unauthorized(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
 
         }
 

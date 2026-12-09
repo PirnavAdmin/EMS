@@ -745,6 +745,33 @@ namespace EmployeeManagementSystem.Controllers
                 }
 
                 // ====================================================
+                // RESOLVE DEPARTMENT & ROLE SUITE CONTEXT
+                // ====================================================
+
+                Department? userDepartment = null;
+                if (!string.IsNullOrWhiteSpace(employee.Department))
+                {
+                    var empDeptName = employee.Department.Trim().ToLower();
+                    userDepartment = await _context.Departments
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(d =>
+                            d.DepartmentName != null &&
+                            d.DepartmentName.ToLower() == empDeptName &&
+                            (!employee.OrganizationId.HasValue || d.OrganizationId == employee.OrganizationId.Value || d.OrganizationId == 0));
+                }
+                if (userDepartment == null && role.DepartmentId.HasValue)
+                {
+                    userDepartment = await _context.Departments
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(d => d.Id == role.DepartmentId.Value);
+                }
+
+                int? resolvedDepartmentId = userDepartment?.Id ?? role.DepartmentId;
+                string? resolvedDepartmentName = userDepartment?.DepartmentName ??
+                    (!string.IsNullOrWhiteSpace(employee.Department) ? employee.Department : null);
+                string resolvedSuiteType = string.IsNullOrWhiteSpace(role.SuiteType) ? "HRMS" : role.SuiteType;
+
+                // ====================================================
                 // GENERATE JWT
                 // ====================================================
 
@@ -755,7 +782,10 @@ namespace EmployeeManagementSystem.Controllers
                         employeeId,
                         adminId,
                         employee.OrganizationId,
-                        orgCode
+                        orgCode,
+                        resolvedDepartmentId,
+                        resolvedDepartmentName,
+                        resolvedSuiteType
                     );
 
             //  - Audit successful user login
@@ -783,6 +813,9 @@ namespace EmployeeManagementSystem.Controllers
                     roleId = user.RoleId,
                     adminId = employee.AdminId,
                     roleName = role.Name,
+                    departmentId = resolvedDepartmentId,
+                    departmentName = resolvedDepartmentName,
+                    suiteType = resolvedSuiteType,
                     organizationCode = orgCode,
                     tenantId = orgCode,
                     redirectUrl = $"/{orgCode}/dashboard"

@@ -140,6 +140,9 @@ extractCollection(response).map((role) => {
   return {
     roleId: role.roleId ?? role.id ?? role.role_Id ?? "",
     roleName: role.roleName ?? role.name ?? role.role ?? "",
+    departmentId: role.departmentId ?? role.DepartmentId ?? null,
+    departmentName: role.departmentName ?? role.DepartmentName ?? "",
+    suiteType: role.suiteType ?? role.SuiteType ?? "HRMS",
     status: isInactive ? "Inactive" : "Active"
   };
 });
@@ -345,29 +348,75 @@ function EmployeeList() {
     }
   };
 
+  const getRolesForDepartmentName = (departmentName) => {
+    const activeRoles = roles.filter((role) => role.status !== "Inactive");
+    const selectedDeptName = String(departmentName || "").trim().toLowerCase();
+
+    if (!selectedDeptName) {
+      return activeRoles;
+    }
+
+    const matchedDept = departments.find(
+      (dept) => String(dept.departmentName || "").trim().toLowerCase() === selectedDeptName
+    );
+    const matchedDeptId =
+      matchedDept?.id !== undefined && matchedDept?.id !== null && matchedDept?.id !== ""
+        ? Number(matchedDept.id)
+        : null;
+
+    return activeRoles.filter((role) => {
+      const suite = String(role.suiteType || "").trim().toLowerCase();
+      if (suite === "shared") {
+        return true;
+      }
+
+      if (role.departmentId === null || role.departmentId === undefined || role.departmentId === "") {
+        return true;
+      }
+
+      if (matchedDeptId !== null && Number.isFinite(matchedDeptId) && Number(role.departmentId) === matchedDeptId) {
+        return true;
+      }
+
+      return String(role.departmentName || "").trim().toLowerCase() === selectedDeptName;
+    });
+  };
+
   const handleEmpChange = (event) => {
     const { name, value } = event.target;
 
-    setEmpForm((prev) => ({
-      ...prev,
-      [name]:
-      name === "id" ?
-      value.
-      toUpperCase().
-      replace(/[^A-Z0-9]/g, "").
-      slice(0, 7) :
-      name === "name" ?
-      value.
-      replace(/[^A-Za-z\s]/g, "").
-      slice(0, 40) :
-      name === "email" ?
-      value.toLowerCase().slice(0, 40) :
-      value
-    }));
+    setEmpForm((prev) => {
+      const nextFieldValue =
+        name === "id"
+          ? value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 7)
+          : name === "name"
+            ? value.replace(/[^A-Za-z\s]/g, "").slice(0, 40)
+            : name === "email"
+              ? value.toLowerCase().slice(0, 40)
+              : value;
+
+      const nextState = {
+        ...prev,
+        [name]: nextFieldValue,
+      };
+
+      if (name === "dept" && prev.roleId) {
+        const allowedForDept = getRolesForDepartmentName(nextFieldValue);
+        const stillValid = allowedForDept.some(
+          (role) => String(role.roleId) === String(prev.roleId)
+        );
+        if (!stillValid) {
+          nextState.roleId = "";
+        }
+      }
+
+      return nextState;
+    });
 
     setErrors((prev) => ({
       ...prev,
-      [name]: ""
+      [name]: "",
+      ...(name === "dept" ? { roleId: "" } : {}),
     }));
     setEmployeeLimitWarning("");
   };
@@ -529,6 +578,7 @@ function EmployeeList() {
         name: empForm.name.trim(),
         email: empForm.email.trim(),
         department: empForm.dept,
+        roleId: selectedRole?.roleId ? Number(selectedRole.roleId) : undefined,
         roleName: selectedRole?.roleName || "",
         status: empForm.status,
         joiningDate: toIsoDateString(empForm.joined),
@@ -680,6 +730,12 @@ function EmployeeList() {
 
     return [...new Set(values)];
   }, [roles]);
+
+  const modalRoleOptions = useMemo(
+    () => getRolesForDepartmentName(empForm.dept),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [departments, empForm.dept, roles]
+  );
 
   const filteredEmployees = useMemo(() => {
     const searchText = empSearch.trim().toLowerCase();
@@ -1424,8 +1480,8 @@ function EmployeeList() {
 
                   <option value="">Select Role</option>
 
-                  {roles.length > 0 ?
-                roles.map((role) =>
+                  {modalRoleOptions.length > 0 ?
+                modalRoleOptions.map((role) =>
                 <option key={role.roleId} value={role.roleId}>
 
                         {role.roleName}
@@ -1433,7 +1489,9 @@ function EmployeeList() {
                       </option>
                 ) :
 
-                <option disabled>No roles available</option>
+                <option disabled>
+                  {empForm.dept ? "No roles available for this department" : "No roles available"}
+                </option>
                 }
 
                 </select>

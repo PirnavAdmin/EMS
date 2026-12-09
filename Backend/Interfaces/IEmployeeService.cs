@@ -39,6 +39,7 @@ namespace EmployeeManagementSystem.Services
 
         Task<OnboardingDetailsDto?> GetOnboardingDetailsAsync(string onboardingId, ClaimsPrincipal? user = null);
 
+        Task<List<RoleResponseDto>> GetRolesByDepartmentAsync(ClaimsPrincipal user, int? departmentId = null, string? departmentName = null);
 
     }
 }

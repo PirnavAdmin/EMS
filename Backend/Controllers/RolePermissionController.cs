@@ -10,7 +10,7 @@ using System.Security.Claims;
 
 namespace EmployeeManagementSystem.Controllers
 {
-    //[Authorize]
+    [Authorize]
     [Route("api/[controller]")]
     [ApiController]
     public class RolePermissionController : ControllerBase
@@ -27,7 +27,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // 🔹 GET ALL PERMISSIONS (for UI screen)
-        //[Permission(ModuleIds.ScreenPermissions, PermissionAction.View)]
+        [Permission(ModuleIds.ScreenPermissions, PermissionAction.View)]
         
         [HttpGet("{roleName}")]
         public async Task<IActionResult> Get(string roleName)
@@ -45,7 +45,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // 🔹 SAVE PERMISSIONS
-        //[Permission(ModuleIds.ScreenPermissions, PermissionAction.Edit)]
+        [Permission(ModuleIds.ScreenPermissions, PermissionAction.Edit)]
         
         [HttpPost("save")]
         public async Task<IActionResult> Save(SaveRolePermissionDto dto)
@@ -71,7 +71,7 @@ namespace EmployeeManagementSystem.Controllers
             return Ok("Permissions saved successfully.");
         }
 
-        //[Permission(ModuleIds.ScreenPermissions, PermissionAction.View)]
+        [Permission(ModuleIds.ScreenPermissions, PermissionAction.View)]
         [HttpGet("employees/{roleName}")]
         public async Task<IActionResult> GetEmployeesByRole(string roleName)
         {

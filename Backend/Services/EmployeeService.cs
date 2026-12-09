@@ -42,6 +42,116 @@ namespace EmployeeManagementSystem.Services
             _adminAuthorization = adminAuthorization;
         }
 
+        private async Task<Role> ResolveAndValidateRoleForDepartmentAsync(
+            string? roleName,
+            int? roleId,
+            string? departmentName,
+            int? orgId)
+        {
+            Role? role = null;
+
+            if (roleId.HasValue && roleId.Value > 0)
+            {
+                role = await _context.Roles
+                    .FirstOrDefaultAsync(r =>
+                        r.RoleId == roleId.Value &&
+                        (!orgId.HasValue || orgId.Value <= 0 || r.OrganizationId == orgId.Value || r.OrganizationId == null));
+            }
+            else if (!string.IsNullOrWhiteSpace(roleName))
+            {
+                var trimmedRoleName = roleName.Trim();
+                role = await _context.Roles
+                    .Where(r =>
+                        r.Name == trimmedRoleName &&
+                        (!orgId.HasValue || orgId.Value <= 0 || r.OrganizationId == orgId.Value || r.OrganizationId == null))
+                    .OrderByDescending(r => orgId.HasValue && r.OrganizationId == orgId.Value)
+                    .FirstOrDefaultAsync();
+            }
+
+            if (role == null)
+                throw new Exception("Invalid Role Name");
+
+            if (!role.IsActive)
+                throw new Exception($"Role '{role.Name}' is inactive.");
+
+            if (!string.IsNullOrWhiteSpace(departmentName) && role.DepartmentId.HasValue)
+            {
+                var trimmedDeptName = departmentName.Trim().ToLower();
+                var dept = await _context.Departments
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(d =>
+                        d.DepartmentName != null &&
+                        d.DepartmentName.ToLower() == trimmedDeptName &&
+                        (!orgId.HasValue || orgId.Value <= 0 || d.OrganizationId == orgId.Value || d.OrganizationId == 0));
+
+                if (dept != null &&
+                    role.DepartmentId.Value != dept.Id &&
+                    !string.Equals(role.SuiteType, "Shared", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new Exception($"Role '{role.Name}' belongs to a different department and cannot be assigned to '{departmentName}'.");
+                }
+            }
+
+            return role;
+        }
+
+        public async Task<List<RoleResponseDto>> GetRolesByDepartmentAsync(
+            ClaimsPrincipal user,
+            int? departmentId = null,
+            string? departmentName = null)
+        {
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, user);
+
+            int? resolvedDeptId = departmentId;
+            if (!resolvedDeptId.HasValue && !string.IsNullOrWhiteSpace(departmentName))
+            {
+                var normalizedName = departmentName.Trim().ToLower();
+                resolvedDeptId = await _context.Departments
+                    .AsNoTracking()
+                    .Where(d =>
+                        d.DepartmentName != null &&
+                        d.DepartmentName.ToLower() == normalizedName &&
+                        (!orgId.HasValue || orgId.Value <= 0 || d.OrganizationId == orgId.Value || d.OrganizationId == 0))
+                    .Select(d => (int?)d.Id)
+                    .FirstOrDefaultAsync();
+            }
+
+            var rolesQuery = _context.Roles
+                .AsNoTracking()
+                .Where(r => r.IsActive);
+
+            if (orgId.HasValue && orgId.Value > 0)
+            {
+                rolesQuery = rolesQuery.Where(r => r.OrganizationId == null || r.OrganizationId == orgId.Value);
+            }
+
+            if (resolvedDeptId.HasValue)
+            {
+                rolesQuery = rolesQuery.Where(r =>
+                    r.DepartmentId == resolvedDeptId.Value ||
+                    r.DepartmentId == null ||
+                    (r.SuiteType != null && r.SuiteType.ToLower() == "shared"));
+            }
+
+            return await (
+                from r in rolesQuery
+                join d in _context.Departments.AsNoTracking()
+                    on r.DepartmentId equals d.Id into deptJoin
+                from d in deptJoin.DefaultIfEmpty()
+                orderby r.Name
+                select new RoleResponseDto
+                {
+                    Id = r.RoleId,
+                    Name = r.Name,
+                    IsActive = r.IsActive,
+                    DepartmentId = r.DepartmentId,
+                    DepartmentName = d != null ? d.DepartmentName : null,
+                    SuiteType = string.IsNullOrWhiteSpace(r.SuiteType) ? "HRMS" : r.SuiteType,
+                    UsersCount = _context.Employees.Count(e => e.RoleId == r.RoleId && (!orgId.HasValue || e.OrganizationId == orgId.Value))
+                }
+            ).ToListAsync();
+        }
+
         // ✅ ADD EMPLOYEE
         public async Task<object> AddEmployee(
             ClaimsPrincipal user,
@@ -189,12 +299,12 @@ namespace EmployeeManagementSystem.Services
                     onboardingId = candidate.OnboardingId;
                 }
 
-                // 3. Convert RoleName → RoleId
-                var role = await _context.Roles
-                    .FirstOrDefaultAsync(r => r.Name == dto.RoleName);
-
-                if (role == null)
-                    throw new Exception("Invalid Role Name");
+                // 3. Convert RoleName/RoleId → Role (validating against Department)
+                var role = await ResolveAndValidateRoleForDepartmentAsync(
+                    dto.RoleName,
+                    dto.RoleId,
+                    dto.Department,
+                    admin.OrganizationId);
 
 
 
@@ -522,12 +632,12 @@ namespace EmployeeManagementSystem.Services
             // STORE OLD ROLE BEFORE CHANGING IT
             var oldRoleId = employee.RoleId;
 
-            // Convert RoleName → RoleId
-            var role = await _context.Roles
-                .FirstOrDefaultAsync(r => r.Name == dto.RoleName);
-
-            if (role == null)
-                throw new Exception("Invalid Role Name");
+            // Convert RoleName/RoleId → Role (validating against Department)
+            var role = await ResolveAndValidateRoleForDepartmentAsync(
+                dto.RoleName,
+                dto.RoleId,
+                dto.Department,
+                employee.OrganizationId);
 
             // ✅ UPDATE FIELDS
             employee.Name = dto.Name;

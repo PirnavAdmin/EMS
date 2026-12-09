@@ -132,8 +132,25 @@ export const normalizePermissionList = (data) => {
       const canDownload = toBoolean(item?.canDownload ?? item?.CanDownload ?? item?.download ?? item?.Download ?? false);
       const canSubmit = toBoolean(item?.canSubmit ?? item?.CanSubmit ?? item?.submit ?? item?.Submit ?? false);
       const canApprove = toBoolean(item?.canApprove ?? item?.CanApprove ?? item?.approve ?? item?.Approve ?? false);
+      const canReject = toBoolean(item?.canReject ?? item?.CanReject ?? item?.reject ?? item?.Reject ?? false);
+      const canAssign = toBoolean(item?.canAssign ?? item?.CanAssign ?? item?.assign ?? item?.Assign ?? false);
+      const canDispatch = toBoolean(item?.canDispatch ?? item?.CanDispatch ?? item?.dispatch ?? item?.Dispatch ?? false);
+      const canClose = toBoolean(item?.canClose ?? item?.CanClose ?? item?.close ?? item?.Close ?? false);
+      const canExport = toBoolean(item?.canExport ?? item?.CanExport ?? item?.export ?? item?.Export ?? false);
       const derivedAccess =
-        canView || canAdd || canEdit || canDelete || canUpload || canDownload || canSubmit || canApprove;
+        canView ||
+        canAdd ||
+        canEdit ||
+        canDelete ||
+        canUpload ||
+        canDownload ||
+        canSubmit ||
+        canApprove ||
+        canReject ||
+        canAssign ||
+        canDispatch ||
+        canClose ||
+        canExport;
 
       return {
         permissionId,
@@ -145,6 +162,9 @@ export const normalizePermissionList = (data) => {
           item?.PermissionName ?? item?.name ?? item?.Name ?? ""
         ).trim(),
         type: String(item?.type ?? item?.Type ?? item?.moduleType ?? item?.ModuleType ?? "").trim(),
+        suite: String(item?.suite ?? item?.Suite ?? "HRMS").trim() || "HRMS",
+        category: item?.category ?? item?.Category ?? null,
+        displayOrder: Number(item?.displayOrder ?? item?.DisplayOrder ?? 0) || 0,
         canView,
         canAdd,
         canEdit,
@@ -153,6 +173,11 @@ export const normalizePermissionList = (data) => {
         canDownload,
         canSubmit,
         canApprove,
+        canReject,
+        canAssign,
+        canDispatch,
+        canClose,
+        canExport,
         canAccess:
           derivedAccess ||
           toBoolean(item?.canAccess ?? item?.CanAccess ?? false),
@@ -453,6 +478,21 @@ export const hasSubmitPermission = (moduleName) =>
 
 export const hasApprovePermission = (moduleName) =>
   hasModulePermission(moduleName, "canApprove");
+
+export const hasRejectPermission = (moduleName) =>
+  hasModulePermission(moduleName, "canReject");
+
+export const hasAssignPermission = (moduleName) =>
+  hasModulePermission(moduleName, "canAssign");
+
+export const hasDispatchPermission = (moduleName) =>
+  hasModulePermission(moduleName, "canDispatch");
+
+export const hasClosePermission = (moduleName) =>
+  hasModulePermission(moduleName, "canClose");
+
+export const hasExportPermission = (moduleName) =>
+  hasModulePermission(moduleName, "canExport");
 
 export const hasAccessPermission = (moduleName) =>
   hasModulePermission(moduleName, "canAccess");

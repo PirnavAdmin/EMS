@@ -9,7 +9,7 @@ namespace EmployeeManagementSystem.Interfaces
     {
         Task<Role> CreateRole(CreateRoleDto dto);
 
-        Task<List<RoleResponseDto>> GetRoles();
+        Task<List<RoleResponseDto>> GetRoles(int? departmentId = null, string? suiteType = null);
         Task<Role?> UpdateRole(int roleId, CreateRoleDto dto);
 
         Task<bool> DeleteRole(int roleId);

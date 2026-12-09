@@ -20,7 +20,19 @@
         public bool CanDelete { get; set; }
 
         public bool CanAccess { get; set; }
-        // Optional
-        
+
+        public bool CanApprove { get; set; }
+
+        public bool CanReject { get; set; }
+
+        public bool CanAssign { get; set; }
+
+        public bool CanDispatch { get; set; }
+
+        public bool CanClose { get; set; }
+
+        public bool CanExport { get; set; }
+
+        public bool CanDownload { get; set; }
     }
 }

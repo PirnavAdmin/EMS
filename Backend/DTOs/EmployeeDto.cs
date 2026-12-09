@@ -12,6 +12,7 @@ namespace EmployeeManagementSystem.DTOs
         public string Department { get; set; } = string.Empty;
 
         public string RoleName { get; set; } = string.Empty;
+        public int? RoleId { get; set; }
         public string Email {  get; set; }
        public decimal CTC {  get; set; }
 

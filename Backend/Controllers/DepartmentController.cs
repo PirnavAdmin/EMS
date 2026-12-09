@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 namespace EmployeeManagementSystem.Controllers
 {
     // varsha - Departments controller with complete Audit Logging
-    //[Authorize]
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     public class DepartmentsController : ControllerBase
@@ -30,7 +30,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ Create Department
-        //[Permission(ModuleIds.Departments, PermissionAction.Add)]
+        [Permission(ModuleIds.Departments, PermissionAction.Add)]
         [HttpPost]
         public async Task<IActionResult> Create(DepartmentDto dto)
         {
@@ -61,7 +61,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ Get All
-        //[Permission(ModuleIds.Departments, PermissionAction.View)]
+        [Permission(ModuleIds.Departments, PermissionAction.View)]
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
@@ -70,7 +70,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ Get By Id
-        //[Permission(ModuleIds.Departments, PermissionAction.View)]
+        [Permission(ModuleIds.Departments, PermissionAction.View)]
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
@@ -83,7 +83,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ Update Department
-        //[Permission(ModuleIds.Departments, PermissionAction.Edit)]
+        [Permission(ModuleIds.Departments, PermissionAction.Edit)]
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, DepartmentDto dto)
         {
@@ -124,7 +124,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ Delete Department
-        //[Permission(ModuleIds.Departments, PermissionAction.Delete)]
+        [Permission(ModuleIds.Departments, PermissionAction.Delete)]
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
@@ -160,7 +160,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
     //// ✅ Export Departments
-    //[Permission(ModuleIds.Departments, PermissionAction.View)]
+    [Permission(ModuleIds.Departments, PermissionAction.View)]
     [HttpGet("export")]
     public async Task<IActionResult> ExportDepartments()
     {

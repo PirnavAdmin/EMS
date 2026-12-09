@@ -12,12 +12,55 @@ namespace EmployeeManagementSystem.Services
     public class UserPermissionService : IUserPermissionService
     {
         private readonly AppDbContext _context;
+        private readonly MasterDbContext _masterDb;
+        private readonly ITenantProvider _tenantProvider;
         private readonly IHttpContextAccessor _httpContextAccessor;
 
-        public UserPermissionService(AppDbContext context, IHttpContextAccessor httpContextAccessor)
+        public UserPermissionService(
+            AppDbContext context,
+            MasterDbContext masterDb,
+            ITenantProvider tenantProvider,
+            IHttpContextAccessor httpContextAccessor)
         {
             _context = context;
+            _masterDb = masterDb;
+            _tenantProvider = tenantProvider;
             _httpContextAccessor = httpContextAccessor;
+        }
+
+        private async Task<bool> IsLogisticsEnabledForTenantAsync(int? organizationId)
+        {
+            string? orgCode = null;
+            if (organizationId.HasValue && organizationId.Value > 0)
+            {
+                orgCode = await _masterDb.Organizations
+                    .AsNoTracking()
+                    .Where(o => o.Id == organizationId.Value && !o.IsDeleted)
+                    .Select(o => o.OrganizationCode)
+                    .FirstOrDefaultAsync();
+            }
+
+            if (string.IsNullOrWhiteSpace(orgCode))
+            {
+                var currentOrgCode = _tenantProvider.GetCurrentOrganizationCode();
+                if (!string.IsNullOrWhiteSpace(currentOrgCode) &&
+                    !string.Equals(currentOrgCode, "master", StringComparison.OrdinalIgnoreCase))
+                {
+                    orgCode = currentOrgCode;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(orgCode))
+            {
+                return false;
+            }
+
+            return await _masterDb.OrganizationModulePermissions
+                .AsNoTracking()
+                .AnyAsync(p =>
+                    p.OrganizationCode == orgCode &&
+                    p.ModuleKey.ToUpper() == "LOGISTICS" &&
+                    p.IsEnabled);
         }
 
         private async Task<int?> GetTenantOrgIdAsync()
@@ -195,12 +238,26 @@ namespace EmployeeManagementSystem.Services
                         x.CanView ||
                         x.CanAdd ||
                         x.CanEdit ||
-                        x.CanDelete,
+                        x.CanDelete ||
+                        x.CanApprove ||
+                        x.CanReject ||
+                        x.CanAssign ||
+                        x.CanDispatch ||
+                        x.CanClose ||
+                        x.CanExport ||
+                        x.CanDownload,
 
                     CanView = x.CanView,
                     CanAdd = x.CanAdd,
                     CanEdit = x.CanEdit,
                     CanDelete = x.CanDelete,
+                    CanApprove = x.CanApprove,
+                    CanReject = x.CanReject,
+                    CanAssign = x.CanAssign,
+                    CanDispatch = x.CanDispatch,
+                    CanClose = x.CanClose,
+                    CanExport = x.CanExport,
+                    CanDownload = x.CanDownload,
 
                     CreatedAt = DateTime.UtcNow
                 })
@@ -302,13 +359,21 @@ namespace EmployeeManagementSystem.Services
             //        .OrderBy(x => x.ModuleId)
             //        .ToListAsync();
 
-            var modules =
-    await _context.Modules
-        .AsNoTracking()
-        .Where(x =>
-            adminAllowedModuleIds.Contains(x.ModuleId))
-        .OrderBy(x => x.ModuleId)
-        .ToListAsync();
+            bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(orgId ?? employee.OrganizationId);
+
+            var modulesQuery = _context.Modules
+                .AsNoTracking()
+                .Where(x => adminAllowedModuleIds.Contains(x.ModuleId));
+
+            if (!isLogisticsEnabled)
+            {
+                modulesQuery = modulesQuery.Where(x => x.Suite != "Logistics");
+            }
+
+            var modules = await modulesQuery
+                .OrderBy(x => x.DisplayOrder)
+                .ThenBy(x => x.ModuleId)
+                .ToListAsync();
 
 
             // =====================================================
@@ -364,6 +429,12 @@ namespace EmployeeManagementSystem.Services
 
                     Type = module.Type,
 
+                    Suite = string.IsNullOrWhiteSpace(module.Suite) ? "HRMS" : module.Suite,
+
+                    Category = module.Category,
+
+                    DisplayOrder = module.DisplayOrder,
+
                     // USER OVERRIDE
                     // otherwise ROLE permission
 
@@ -390,6 +461,41 @@ namespace EmployeeManagementSystem.Services
                     CanDelete =
     userPermission?.CanDelete
     ?? rolePermission?.CanDelete
+    ?? false,
+
+                    CanApprove =
+    userPermission?.CanApprove
+    ?? rolePermission?.CanApprove
+    ?? false,
+
+                    CanReject =
+    userPermission?.CanReject
+    ?? rolePermission?.CanReject
+    ?? false,
+
+                    CanAssign =
+    userPermission?.CanAssign
+    ?? rolePermission?.CanAssign
+    ?? false,
+
+                    CanDispatch =
+    userPermission?.CanDispatch
+    ?? rolePermission?.CanDispatch
+    ?? false,
+
+                    CanClose =
+    userPermission?.CanClose
+    ?? rolePermission?.CanClose
+    ?? false,
+
+                    CanExport =
+    userPermission?.CanExport
+    ?? rolePermission?.CanExport
+    ?? false,
+
+                    CanDownload =
+    userPermission?.CanDownload
+    ?? rolePermission?.CanDownload
     ?? false
                 };
 
@@ -481,10 +587,15 @@ namespace EmployeeManagementSystem.Services
             // 5. MERGE ROLE + USER
             // =====================================================
 
-            var result = new List<object>();
+            bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(orgId ?? employee.OrganizationId);
+
+            var result = new List<(int DisplayOrder, int ModuleId, object Payload)>();
 
             foreach (var rolePermission in rolePermissions)
             {
+                if (!isLogisticsEnabled && string.Equals(rolePermission.Module?.Suite, "Logistics", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
                 var userPermission =
                     userPermissions.FirstOrDefault(x =>
                         x.ModuleId == rolePermission.ModuleId);
@@ -503,34 +614,77 @@ namespace EmployeeManagementSystem.Services
                     continue;
 
 
-                result.Add(new
-                {
-                    ModuleId = rolePermission.ModuleId,
+                result.Add((
+                    rolePermission.Module?.DisplayOrder ?? 0,
+                    rolePermission.ModuleId,
+                    new
+                    {
+                        ModuleId = rolePermission.ModuleId,
 
-                    ModuleName = rolePermission.Module.ModuleName,
+                        ModuleName = rolePermission.Module.ModuleName,
 
-                    CanAccess = canAccess,
+                        Type = rolePermission.Module.Type,
 
-                    CanView =
-                        userPermission?.CanView
-                        ?? rolePermission.CanView,
+                        Suite = string.IsNullOrWhiteSpace(rolePermission.Module.Suite) ? "HRMS" : rolePermission.Module.Suite,
 
-                    CanAdd =
-                        userPermission?.CanAdd
-                        ?? rolePermission.CanAdd,
+                        Category = rolePermission.Module.Category,
 
-                    CanEdit =
-                        userPermission?.CanEdit
-                        ?? rolePermission.CanEdit,
+                        DisplayOrder = rolePermission.Module.DisplayOrder,
 
-                    CanDelete =
-                        userPermission?.CanDelete
-                        ?? rolePermission.CanDelete
-                });
+                        CanAccess = canAccess,
+
+                        CanView =
+                            userPermission?.CanView
+                            ?? rolePermission.CanView,
+
+                        CanAdd =
+                            userPermission?.CanAdd
+                            ?? rolePermission.CanAdd,
+
+                        CanEdit =
+                            userPermission?.CanEdit
+                            ?? rolePermission.CanEdit,
+
+                        CanDelete =
+                            userPermission?.CanDelete
+                            ?? rolePermission.CanDelete,
+
+                        CanApprove =
+                            userPermission?.CanApprove
+                            ?? rolePermission.CanApprove,
+
+                        CanReject =
+                            userPermission?.CanReject
+                            ?? rolePermission.CanReject,
+
+                        CanAssign =
+                            userPermission?.CanAssign
+                            ?? rolePermission.CanAssign,
+
+                        CanDispatch =
+                            userPermission?.CanDispatch
+                            ?? rolePermission.CanDispatch,
+
+                        CanClose =
+                            userPermission?.CanClose
+                            ?? rolePermission.CanClose,
+
+                        CanExport =
+                            userPermission?.CanExport
+                            ?? rolePermission.CanExport,
+
+                        CanDownload =
+                            userPermission?.CanDownload
+                            ?? rolePermission.CanDownload
+                    }));
             }
 
 
-            return result;
+            return result
+                .OrderBy(x => x.DisplayOrder)
+                .ThenBy(x => x.ModuleId)
+                .Select(x => x.Payload)
+                .ToList();
         }
     }
 }

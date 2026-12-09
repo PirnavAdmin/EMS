@@ -277,52 +277,71 @@ export const EmployeePermissionProvider = ({ children }) => {
     [allowedModules, role]
   );
 
-  const canViewModule = useCallback(
-    (moduleName) => {
+  const hasModuleAction = useCallback(
+    (moduleName, field) => {
       if (!isPermissionScope(role)) {
         return false;
       }
 
       const permission = resolvePermission(allowedModules, moduleName);
-      return permission?.canAccess === true && permission?.canView === true;
+      return permission?.canAccess === true && permission?.[field] === true;
     },
     [allowedModules, role]
+  );
+
+  const canViewModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canView"),
+    [hasModuleAction]
   );
 
   const canAddModule = useCallback(
-    (moduleName) => {
-      if (!isPermissionScope(role)) {
-        return false;
-      }
-
-      const permission = resolvePermission(allowedModules, moduleName);
-      return permission?.canAccess === true && permission?.canAdd === true;
-    },
-    [allowedModules, role]
+    (moduleName) => hasModuleAction(moduleName, "canAdd"),
+    [hasModuleAction]
   );
 
   const canEditModule = useCallback(
-    (moduleName) => {
-      if (!isPermissionScope(role)) {
-        return false;
-      }
-
-      const permission = resolvePermission(allowedModules, moduleName);
-      return permission?.canAccess === true && permission?.canEdit === true;
-    },
-    [allowedModules, role]
+    (moduleName) => hasModuleAction(moduleName, "canEdit"),
+    [hasModuleAction]
   );
 
   const canDeleteModule = useCallback(
-    (moduleName) => {
-      if (!isPermissionScope(role)) {
-        return false;
-      }
+    (moduleName) => hasModuleAction(moduleName, "canDelete"),
+    [hasModuleAction]
+  );
 
-      const permission = resolvePermission(allowedModules, moduleName);
-      return permission?.canAccess === true && permission?.canDelete === true;
-    },
-    [allowedModules, role]
+  const canApproveModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canApprove"),
+    [hasModuleAction]
+  );
+
+  const canRejectModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canReject"),
+    [hasModuleAction]
+  );
+
+  const canAssignModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canAssign"),
+    [hasModuleAction]
+  );
+
+  const canDispatchModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canDispatch"),
+    [hasModuleAction]
+  );
+
+  const canCloseModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canClose"),
+    [hasModuleAction]
+  );
+
+  const canExportModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canExport"),
+    [hasModuleAction]
+  );
+
+  const canDownloadModule = useCallback(
+    (moduleName) => hasModuleAction(moduleName, "canDownload"),
+    [hasModuleAction]
   );
 
   const refreshPermissions = useCallback(
@@ -501,6 +520,20 @@ export const EmployeePermissionProvider = ({ children }) => {
       CanEdit: canEditModule,
       canDeleteModule,
       CanDelete: canDeleteModule,
+      canApproveModule,
+      CanApprove: canApproveModule,
+      canRejectModule,
+      CanReject: canRejectModule,
+      canAssignModule,
+      CanAssign: canAssignModule,
+      canDispatchModule,
+      CanDispatch: canDispatchModule,
+      canCloseModule,
+      CanClose: canCloseModule,
+      canExportModule,
+      CanExport: canExportModule,
+      canDownloadModule,
+      CanDownload: canDownloadModule,
       getPermissionForModule,
       refreshPermissions,
       clearPermissionState,
@@ -518,8 +551,15 @@ export const EmployeePermissionProvider = ({ children }) => {
     allowedModules,
     canAccessModule,
     canAddModule,
+    canApproveModule,
+    canAssignModule,
+    canCloseModule,
     canDeleteModule,
+    canDispatchModule,
+    canDownloadModule,
     canEditModule,
+    canExportModule,
+    canRejectModule,
     canViewModule,
     clearPermissionState,
     error,

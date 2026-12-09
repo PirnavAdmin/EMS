@@ -34,5 +34,21 @@
         public const int UserNotifications = 71;
         public const int AllTickets = 72;
         public const int MyTickets = 73;
+
+        // Logistics Modules (1001-1014)
+        public const int LogisticsDashboard = 1001;
+        public const int LogisticsOrders = 1002;
+        public const int LogisticsDispatch = 1003;
+        public const int LogisticsShipments = 1004;
+        public const int LogisticsTracking = 1005;
+        public const int LogisticsFleet = 1006;
+        public const int LogisticsDrivers = 1007;
+        public const int LogisticsRoutes = 1008;
+        public const int LogisticsWarehouse = 1009;
+        public const int LogisticsInventory = 1010;
+        public const int LogisticsDeliveryProof = 1011;
+        public const int LogisticsBilling = 1012;
+        public const int LogisticsReports = 1013;
+        public const int LogisticsSettings = 1014;
     }
 }

@@ -5,6 +5,13 @@
         View,
         Add,
         Edit,
-        Delete
+        Delete,
+        Approve,
+        Reject,
+        Assign,
+        Dispatch,
+        Close,
+        Export,
+        Download
     }
 }

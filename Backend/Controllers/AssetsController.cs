@@ -1,4 +1,5 @@
-﻿using EmployeeManagementSystem.Constants;
+﻿using EmployeeManagementSystem.Authorization;
+using EmployeeManagementSystem.Constants;
 using EmployeeManagementSystem.DTOs;
 using EmployeeManagementSystem.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -9,7 +10,7 @@ using System.Threading.Tasks;
 namespace EmployeeManagementSystem.Controllers
 {
     // varsha - Assets controller with complete Audit Logging
-    //[Authorize]
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     public class AssetsController : ControllerBase
@@ -25,7 +26,7 @@ namespace EmployeeManagementSystem.Controllers
             _auditLogService = auditLogService; // varsha
         }
 
-        //[Permission(ModuleIds.Assets, PermissionAction.View)]
+        [Permission(ModuleIds.Assets, PermissionAction.View)]
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
@@ -33,7 +34,7 @@ namespace EmployeeManagementSystem.Controllers
             return Ok(data);
         }
 
-        //[Permission(ModuleIds.Assets, PermissionAction.View)]
+        [Permission(ModuleIds.Assets, PermissionAction.View)]
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(int id)
         {
@@ -45,7 +46,7 @@ namespace EmployeeManagementSystem.Controllers
             return Ok(asset);
         }
 
-        //[Permission(ModuleIds.Assets, PermissionAction.Add)]
+        [Permission(ModuleIds.Assets, PermissionAction.Add)]
         [HttpPost]
         public async Task<IActionResult> Create([FromForm] AssetDto dto)
         {
@@ -66,7 +67,7 @@ namespace EmployeeManagementSystem.Controllers
             return Ok(new { message = result });
         }
 
-        //[Permission(ModuleIds.Assets, PermissionAction.Edit)]
+        [Permission(ModuleIds.Assets, PermissionAction.Edit)]
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, [FromForm] AssetDto dto)
         {
@@ -105,7 +106,7 @@ namespace EmployeeManagementSystem.Controllers
             return Ok(new { message = result });
         }
 
-        //[Permission(ModuleIds.Assets, PermissionAction.Delete)]
+        [Permission(ModuleIds.Assets, PermissionAction.Delete)]
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
@@ -140,7 +141,7 @@ namespace EmployeeManagementSystem.Controllers
             return Ok(new { message = result });
         }
 
-        //[Permission(ModuleIds.Assets, PermissionAction.View)]
+        [Permission(ModuleIds.Assets, PermissionAction.View)]
         [HttpGet("export-report")]
         public async Task<IActionResult> ExportAssetsReport()
         {

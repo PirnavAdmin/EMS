@@ -865,6 +865,11 @@ import {
   FaChartLine,
   FaEnvelopeOpenText,
   FaHistory,
+  FaTruck,
+  FaBoxOpen,
+  FaRoute,
+  FaWarehouse,
+  FaClipboardCheck,
 } from
   "react-icons/fa";
 import { NavLink, useLocation } from "react-router-dom";
@@ -874,8 +879,9 @@ import {
   useOrganizationAdminLogo,
   useSuperAdminLogo,
 } from "../utils/brandingLogo";
-import { getUserRole, hasModulePermission, hasRole, isAdmin, isOnboardingUser, isSuperAdmin } from "../utils/authorization";
+import { getUserRole, hasModulePermission, hasRole, isAdmin, isOnboardingUser, isSuperAdmin, modulePermissionMatches } from "../utils/authorization";
 import { usePermissionScope } from "../context/usePermissionScope";
+import { useTenantFeatures } from "../context/TenantFeatureContext";
 
 const SUPER_ADMIN_EXPANDABLE_MENUS = [];
 
@@ -1004,6 +1010,28 @@ const EXPANDABLE_MENUS = [
         permission: "Departments"
       }]
 
+  },
+  {
+    key: "logistics",
+    label: "Logistics",
+    suite: "Logistics",
+    icon: FaTruck,
+    items: [
+      { to: "/logistics/dashboard", icon: FaTachometerAlt, label: "Logistics Dashboard", permission: "Logistics Dashboard", permissionId: 1001, suite: "Logistics" },
+      { to: "/logistics/orders", icon: FaBoxOpen, label: "Logistics Orders", permission: "Logistics Orders", permissionId: 1002, suite: "Logistics" },
+      { to: "/logistics/dispatch", icon: FaTruck, label: "Dispatch", permission: "Logistics Dispatch", permissionId: 1003, suite: "Logistics" },
+      { to: "/logistics/shipments", icon: FaList, label: "Shipments", permission: "Logistics Shipments", permissionId: 1004, suite: "Logistics" },
+      { to: "/logistics/tracking", icon: FaRoute, label: "Tracking", permission: "Logistics Tracking", permissionId: 1005, suite: "Logistics" },
+      { to: "/logistics/fleet", icon: FaTruck, label: "Fleet", permission: "Logistics Fleet", permissionId: 1006, suite: "Logistics" },
+      { to: "/logistics/drivers", icon: FaUsers, label: "Drivers", permission: "Logistics Drivers", permissionId: 1007, suite: "Logistics" },
+      { to: "/logistics/routes", icon: FaRoute, label: "Routes", permission: "Logistics Routes", permissionId: 1008, suite: "Logistics" },
+      { to: "/logistics/warehouse", icon: FaWarehouse, label: "Warehouse", permission: "Logistics Warehouse", permissionId: 1009, suite: "Logistics" },
+      { to: "/logistics/inventory", icon: FaBoxOpen, label: "Inventory", permission: "Logistics Inventory", permissionId: 1010, suite: "Logistics" },
+      { to: "/logistics/delivery-proof", icon: FaClipboardCheck, label: "Delivery Proof", permission: "Logistics Delivery Proof", permissionId: 1011, suite: "Logistics" },
+      { to: "/logistics/billing", icon: FaMoneyBillWave, label: "Logistics Billing", permission: "Logistics Billing", permissionId: 1012, suite: "Logistics" },
+      { to: "/logistics/reports", icon: FaChartBar, label: "Logistics Reports", permission: "Logistics Reports", permissionId: 1013, suite: "Logistics" },
+      { to: "/logistics/settings", icon: FaCog, label: "Logistics Settings", permission: "Logistics Settings", permissionId: 1014, suite: "Logistics" }
+    ]
   },
   {
     key: "tickets",
@@ -1202,6 +1230,8 @@ const hasPermission = (module) => hasModulePermission(module);
 
 const getPermissionRecordId = (permission = {}) =>
   String(
+    permission.moduleId ??
+    permission.ModuleId ??
     permission.permissionId ??
     permission.PermissionId ??
     permission.id ??
@@ -1209,7 +1239,47 @@ const getPermissionRecordId = (permission = {}) =>
     "")
     .trim();
 
-const isSidebarPermissionVisible = (item, permissions = []) => {
+const isSidebarPermissionVisible = (item, permissions = [], logisticsEnabled = false) => {
+  if (item.suite === "Logistics") {
+    if (!isSuperAdmin() && !logisticsEnabled) {
+      return false;
+    }
+
+    if (isSuperAdmin()) {
+      return true;
+    }
+
+    return Array.isArray(permissions)
+      ? permissions.some((permission) => {
+        const matchesId =
+          item.permissionId !== undefined &&
+          item.permissionId !== null &&
+          getPermissionRecordId(permission) === String(item.permissionId);
+        const matchesName =
+          Boolean(item.permission) &&
+          modulePermissionMatches(
+            permission.moduleName ?? permission.ModuleName ?? "",
+            item.permission
+          );
+
+        if (!matchesId && !matchesName) {
+          return false;
+        }
+
+        const canAccess =
+          permission.canAccess ??
+          permission.CanAccess ??
+          false;
+        const canView =
+          permission.canView ??
+          permission.CanView ??
+          false;
+
+        return canAccess === true || canView === true;
+      })
+      : false;
+  }
+
   const moduleVisible = !item.permission || hasPermission(item.permission);
   const requiredPermissionId = item.permissionId ?? null;
 
@@ -1283,6 +1353,7 @@ function Sidebar({
   const location = useLocation();
   const roleName = getUserRole();
   const { allowedModules: loadedPermissions = [] } = usePermissionScope();
+  const { isLogisticsEnabled } = useTenantFeatures();
   const superAdminUser = isSuperAdmin();
   const organizationBrandingUser =
     !superAdminUser && !isOnboardingUser();
@@ -1489,7 +1560,7 @@ function Sidebar({
     const targetPath =
       typeof item.getTo === "function" ? item.getTo(roleName) : item.to;
 
-    if (!(item.employeeAccessible && hasRole("employee", "user", "manager")) && !isSidebarPermissionVisible(item, loadedPermissions)) {
+    if (!(item.employeeAccessible && hasRole("employee", "user", "manager")) && !isSidebarPermissionVisible(item, loadedPermissions, isLogisticsEnabled)) {
       return null;
     }
 
@@ -1509,6 +1580,10 @@ function Sidebar({
       return null;
     }
 
+    if (menu.suite === "Logistics" && !superAdminUser && !isLogisticsEnabled) {
+      return null;
+    }
+
     const visibleItems = menu.items.filter((item) => {
       if ((menu.adminOnly || item.adminOnly) && !isAdmin()) {
         return false;
@@ -1524,12 +1599,12 @@ function Sidebar({
         return false;
       }
 
-      // Hide All Tickets for Employee/User
-      if (hasRole("employee", "user") && item.label === "All Tickets") {
+      // Hide All Tickets for non-admin users (including custom Logistics/Shared roles)
+      if (!isAdmin() && item.label === "All Tickets" && !hasPermission("All Tickets")) {
         return false;
       }
 
-      return isSidebarPermissionVisible(item, loadedPermissions);
+      return isSidebarPermissionVisible(item, loadedPermissions, isLogisticsEnabled);
     });
 
     if (visibleItems.length === 0) {

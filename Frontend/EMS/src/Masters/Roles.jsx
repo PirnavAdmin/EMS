@@ -6,6 +6,7 @@ import { toastSuccess, toastError, toastWarning } from "@/components/common/Toas
 import { TableSkeleton } from "../components/Skeletons";
 import { extractCollection, sortByNewestIdFirst } from "../utils/collections";
 import { getEmployeesByRole } from "../services/permissionService";
+import { getDepartments } from "../services/departmentService";
 import { createRole, deleteRole, getRoles, updateRole } from "../services/roleService";
 import {
   normalizeWhitespace,
@@ -15,11 +16,33 @@ import {
 const normalizeRoleStatus = (value) =>
 String(value || "").trim().toLowerCase() === "inactive" ? "Inactive" : "Active";
 
+const normalizeSuiteType = (value) => {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (normalized === "logistics") return "Logistics";
+  if (normalized === "shared") return "Shared";
+  return "HRMS";
+};
+
+const SUITE_LABEL_MAP = {
+  HRMS: "Core HRMS",
+  Logistics: "Logistics",
+  Shared: "Shared",
+};
+
+const SUITE_FILTER_TABS = [
+  { key: "ALL", label: "All" },
+  { key: "HRMS", label: "Core HRMS" },
+  { key: "Logistics", label: "Logistics" },
+  { key: "Shared", label: "Shared" },
+];
+
 const ROLES_PER_PAGE = 10;
 const EMPLOYEE_USERS_PER_PAGE = 10;
 
 function Roles() {
   const [roles, setRoles] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [suiteFilter, setSuiteFilter] = useState("ALL");
   const [loading, setLoading] = useState(true);
   const [rolesShowModal, setRolesShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -39,26 +62,55 @@ function Roles() {
 
   const [rolesForm, setRolesForm] = useState({
     roleName: "",
-    status: "Active"
+    status: "Active",
+    departmentId: "",
+    suiteType: "HRMS",
   });
 
   const navigate = useNavigate();
 
   useEffect(() => {
     fetchRoles();
+    fetchDepartmentsList();
   }, []);
 
+  const filteredRoles = useMemo(() => {
+    if (suiteFilter === "ALL") {
+      return roles;
+    }
+
+    return roles.filter(
+      (role) => normalizeSuiteType(role.suiteType) === suiteFilter
+    );
+  }, [roles, suiteFilter]);
+
   useEffect(() => {
-    const totalPages = Math.max(1, Math.ceil(roles.length / ROLES_PER_PAGE));
+    const totalPages = Math.max(1, Math.ceil(filteredRoles.length / ROLES_PER_PAGE));
 
     setCurrentPage((prevPage) => Math.min(Math.max(prevPage, 1), totalPages));
-  }, [roles.length]);
+  }, [filteredRoles.length]);
 
-  const totalPages = Math.max(1, Math.ceil(roles.length / ROLES_PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(filteredRoles.length / ROLES_PER_PAGE));
   const safeCurrentPage = Math.min(Math.max(currentPage, 1), totalPages);
   const pageStartIndex = (safeCurrentPage - 1) * ROLES_PER_PAGE;
-  const visibleRoles = roles.slice(pageStartIndex, pageStartIndex + ROLES_PER_PAGE);
+  const visibleRoles = filteredRoles.slice(pageStartIndex, pageStartIndex + ROLES_PER_PAGE);
   const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1);
+
+  const fetchDepartmentsList = async () => {
+    try {
+      const res = await getDepartments();
+      const list = extractCollection(res.data)
+        .map((dept) => ({
+          id: dept.id ?? dept.Id ?? dept.departmentId ?? "",
+          departmentName: dept.departmentName ?? dept.DepartmentName ?? dept.name ?? "",
+          status: dept.status ?? dept.Status ?? "Active",
+        }))
+        .filter((dept) => dept.id !== "" && dept.departmentName);
+      setDepartments(list);
+    } catch {
+      setDepartments([]);
+    }
+  };
 
   const fetchRoles = async () => {
     setLoading(true);
@@ -71,7 +123,10 @@ function Roles() {
           roleId: role.id ?? role.roleId ?? role.role_Id,
           roleName: role.name ?? role.roleName ?? "No Name",
           status: role.isActive ?? role.IsActive ? "Active" : "Inactive",
-          users: role.usersCount ?? role.users ?? 0
+          users: role.usersCount ?? role.users ?? 0,
+          departmentId: role.departmentId ?? role.DepartmentId ?? null,
+          departmentName: role.departmentName ?? role.DepartmentName ?? "",
+          suiteType: normalizeSuiteType(role.suiteType ?? role.SuiteType),
         })),
         (role) => role.roleId
       );
@@ -103,22 +158,39 @@ function Roles() {
       nextValue = normalizeRoleStatus(value);
     }
 
+    if (name === "suiteType") {
+      nextValue = normalizeSuiteType(value);
+    }
+
     const nextForm = {
       ...rolesForm,
       [name]: nextValue
     };
 
+    if (name === "departmentId" && !isEdit) {
+      const matchedDept = departments.find(
+        (dept) => String(dept.id) === String(nextValue)
+      );
+      if (matchedDept?.departmentName?.toLowerCase().includes("logistics")) {
+        nextForm.suiteType = "Logistics";
+      } else if (nextValue && nextForm.suiteType === "Logistics") {
+        nextForm.suiteType = "HRMS";
+      }
+    }
+
     setRolesForm(nextForm);
 
-    setErrors((prev) => ({
-      ...prev,
-      [name]:
-      name === "roleName" ?
-      validateRoleName(nextValue) :
-      nextForm.status ?
-      "" :
-      "Status is required"
-    }));
+    if (name === "roleName" || name === "status") {
+      setErrors((prev) => ({
+        ...prev,
+        [name]:
+        name === "roleName" ?
+        validateRoleName(nextValue) :
+        nextForm.status ?
+        "" :
+        "Status is required"
+      }));
+    }
   };
 
   const validateRoleForm = () => {
@@ -153,7 +225,9 @@ function Roles() {
 
     const payload = {
       name: rolesForm.roleName.trim(),
-      isActive: normalizeRoleStatus(rolesForm.status) === "Active"
+      isActive: normalizeRoleStatus(rolesForm.status) === "Active",
+      departmentId: rolesForm.departmentId ? Number(rolesForm.departmentId) : null,
+      suiteType: normalizeSuiteType(rolesForm.suiteType),
     };
 
     setSaving(true);
@@ -211,7 +285,9 @@ function Roles() {
 
     setRolesForm({
       roleName: role.roleName,
-      status: normalizeRoleStatus(role.status)
+      status: normalizeRoleStatus(role.status),
+      departmentId: role.departmentId ? String(role.departmentId) : "",
+      suiteType: normalizeSuiteType(role.suiteType),
     });
 
     setRolesShowModal(true);
@@ -308,7 +384,7 @@ function Roles() {
     );
 
   const resetForm = () => {
-    setRolesForm({ roleName: "", status: "Active" });
+    setRolesForm({ roleName: "", status: "Active", departmentId: "", suiteType: "HRMS" });
     setErrors({});
     setIsEdit(false);
     setSelectedRoleId(null);
@@ -340,7 +416,7 @@ function Roles() {
         <button
           className="roles-add-btn"
           onClick={() => {
-            setRolesForm({ roleName: "", status: "Active" });
+            setRolesForm({ roleName: "", status: "Active", departmentId: "", suiteType: "HRMS" });
             setErrors({});
             setIsEdit(false);
             setSelectedRoleId(null);
@@ -352,6 +428,31 @@ function Roles() {
 
         </button>
 
+      </div>
+
+      <div className="roles-filter-tabs" role="tablist" aria-label="Filter roles by department suite">
+        {SUITE_FILTER_TABS.map((tab) => {
+          const count =
+            tab.key === "ALL"
+              ? roles.length
+              : roles.filter((role) => normalizeSuiteType(role.suiteType) === tab.key).length;
+
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={suiteFilter === tab.key}
+              className={`roles-filter-tab ${suiteFilter === tab.key ? "active" : ""}`}
+              onClick={() => {
+                setSuiteFilter(tab.key);
+                setCurrentPage(1);
+              }}>
+              {tab.label}
+              <span className="roles-filter-tab__count">{count}</span>
+            </button>
+          );
+        })}
       </div>
 
  
@@ -394,6 +495,17 @@ function Roles() {
 
                 ROLE
 
+              </th>
+
+              <th
+                style={{
+                  padding: "12px 16px",
+                  textAlign: "center",
+                  fontSize: "15px",
+                  fontWeight: "700",
+                  color: "var(--text-primary)"
+                }}>
+                DEPARTMENT / SUITE
               </th>
 
  
@@ -514,7 +626,19 @@ function Roles() {
 
                 </td>
 
- 
+                <td style={{ textAlign: "center", padding: "10px 16px" }}>
+                  <div className="roles-dept-badges">
+                    {r.departmentName ? (
+                      <span className="roles-dept-badge">{r.departmentName}</span>
+                    ) : (
+                      <span className="roles-dept-badge roles-dept-badge--shared">All / Shared</span>
+                    )}
+                    <span
+                      className={`roles-suite-badge roles-suite-badge--${normalizeSuiteType(r.suiteType).toLowerCase()}`}>
+                      {SUITE_LABEL_MAP[normalizeSuiteType(r.suiteType)] || r.suiteType}
+                    </span>
+                  </div>
+                </td>
 
                 <td
                 style={{
@@ -547,7 +671,19 @@ function Roles() {
 
                 </td>
 
- 
+                <td style={{ textAlign: "center", padding: "10px 16px" }}>
+                  <div className="roles-dept-badges">
+                    {r.departmentName ? (
+                      <span className="roles-dept-badge">{r.departmentName}</span>
+                    ) : (
+                      <span className="roles-dept-badge roles-dept-badge--shared">All / Shared</span>
+                    )}
+                    <span
+                      className={`roles-suite-badge roles-suite-badge--${normalizeSuiteType(r.suiteType).toLowerCase()}`}>
+                      {SUITE_LABEL_MAP[normalizeSuiteType(r.suiteType)] || r.suiteType}
+                    </span>
+                  </div>
+                </td>
 
                 <td
                 style={{
@@ -615,11 +751,11 @@ function Roles() {
         <div className="app-pagination-info">
           Showing{" "}
           <strong>
-            {roles.length === 0 ? 0 : pageStartIndex + 1}
+            {filteredRoles.length === 0 ? 0 : pageStartIndex + 1}
             -
-            {Math.min(pageStartIndex + ROLES_PER_PAGE, roles.length)}
+            {Math.min(pageStartIndex + ROLES_PER_PAGE, filteredRoles.length)}
           </strong>{" "}
-          of <strong>{roles.length}</strong> roles
+          of <strong>{filteredRoles.length}</strong> roles
         </div>
 
         <div className="app-pagination-controls">
@@ -627,7 +763,7 @@ function Roles() {
             type="button"
             className="pagination-btn"
             onClick={() => setCurrentPage((prevPage) => Math.max(prevPage - 1, 1))}
-            disabled={safeCurrentPage === 1 || roles.length === 0}>
+            disabled={safeCurrentPage === 1 || filteredRoles.length === 0}>
             Previous
           </button>
 
@@ -648,7 +784,7 @@ function Roles() {
             onClick={() =>
               setCurrentPage((prevPage) => Math.min(prevPage + 1, totalPages))
             }
-            disabled={safeCurrentPage === totalPages || roles.length === 0}>
+            disabled={safeCurrentPage === totalPages || filteredRoles.length === 0}>
             Next
           </button>
         </div>
@@ -683,6 +819,41 @@ function Roles() {
             </div>
 
  
+
+            <div className="roles-field-group">
+
+              <label htmlFor="role-department-select">Department</label>
+
+              <select
+                id="role-department-select"
+                name="departmentId"
+                value={rolesForm.departmentId}
+                onChange={handleRolesChange}>
+                <option value="">All / Shared (No specific department)</option>
+                {departments.map((dept) => (
+                  <option key={dept.id} value={String(dept.id)}>
+                    {dept.departmentName}
+                  </option>
+                ))}
+              </select>
+
+            </div>
+
+            <div className="roles-field-group">
+
+              <label htmlFor="role-suite-select">Suite Type</label>
+
+              <select
+                id="role-suite-select"
+                name="suiteType"
+                value={rolesForm.suiteType}
+                onChange={handleRolesChange}>
+                <option value="HRMS">Core HRMS</option>
+                <option value="Logistics">Logistics</option>
+                <option value="Shared">Shared</option>
+              </select>
+
+            </div>
 
             <div className="roles-field-group">
 

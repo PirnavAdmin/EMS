@@ -67,6 +67,11 @@ const dedupePermissions = (permissions = []) => {
       canDownload: toBoolean(permission.canDownload ?? permission.CanDownload ?? false),
       canSubmit: toBoolean(permission.canSubmit ?? permission.CanSubmit ?? false),
       canApprove: toBoolean(permission.canApprove ?? permission.CanApprove ?? false),
+      canReject: toBoolean(permission.canReject ?? permission.CanReject ?? false),
+      canAssign: toBoolean(permission.canAssign ?? permission.CanAssign ?? false),
+      canDispatch: toBoolean(permission.canDispatch ?? permission.CanDispatch ?? false),
+      canClose: toBoolean(permission.canClose ?? permission.CanClose ?? false),
+      canExport: toBoolean(permission.canExport ?? permission.CanExport ?? false),
     };
 
     nextPermission.canAccess = Boolean(
@@ -77,7 +82,12 @@ const dedupePermissions = (permissions = []) => {
         nextPermission.canUpload ||
         nextPermission.canDownload ||
         nextPermission.canSubmit ||
-        nextPermission.canApprove
+        nextPermission.canApprove ||
+        nextPermission.canReject ||
+        nextPermission.canAssign ||
+        nextPermission.canDispatch ||
+        nextPermission.canClose ||
+        nextPermission.canExport
     );
 
     uniquePermissions.set(key, nextPermission);
@@ -277,10 +287,18 @@ const normalizePermissionForSave = (permission = {}) => {
   const canAdd = toBoolean(permission.canAdd ?? permission.CanAdd ?? false);
   const canEdit = toBoolean(permission.canEdit ?? permission.CanEdit ?? false);
   const canDelete = toBoolean(permission.canDelete ?? permission.CanDelete ?? false);
+  const canApprove = toBoolean(permission.canApprove ?? permission.CanApprove ?? false);
+  const canReject = toBoolean(permission.canReject ?? permission.CanReject ?? false);
+  const canAssign = toBoolean(permission.canAssign ?? permission.CanAssign ?? false);
+  const canDispatch = toBoolean(permission.canDispatch ?? permission.CanDispatch ?? false);
+  const canClose = toBoolean(permission.canClose ?? permission.CanClose ?? false);
+  const canExport = toBoolean(permission.canExport ?? permission.CanExport ?? false);
+  const canDownload = toBoolean(permission.canDownload ?? permission.CanDownload ?? false);
+  const hasAnyGranular =
+    canView || canAdd || canEdit || canDelete ||
+    canApprove || canReject || canAssign || canDispatch || canClose || canExport || canDownload;
   const canAccess = toBoolean(
-    permission.canAccess ??
-      permission.CanAccess ??
-      (canView || canAdd || canEdit || canDelete)
+    hasAnyGranular || (permission.canAccess ?? permission.CanAccess ?? false)
   );
 
   return {
@@ -290,6 +308,13 @@ const normalizePermissionForSave = (permission = {}) => {
     CanAdd: canAdd,
     CanEdit: canEdit,
     CanDelete: canDelete,
+    CanApprove: canApprove,
+    CanReject: canReject,
+    CanAssign: canAssign,
+    CanDispatch: canDispatch,
+    CanClose: canClose,
+    CanExport: canExport,
+    CanDownload: canDownload,
   };
 };
 

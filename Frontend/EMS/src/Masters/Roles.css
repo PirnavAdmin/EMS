@@ -610,3 +610,97 @@
   border-radius: 13px;
   font-size: 15px;
 }
+
+.roles-filter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.roles-filter-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-page);
+  color: var(--text-body);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.roles-filter-tab:hover {
+  border-color: var(--theme-primary);
+  color: var(--text-strong);
+}
+
+.roles-filter-tab.active {
+  background: var(--surface-info-soft);
+  border-color: var(--theme-primary);
+  color: var(--theme-primary);
+}
+
+.roles-filter-tab__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  color: var(--text-strong);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.roles-dept-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.roles-dept-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-muted);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.roles-dept-badge--shared {
+  color: var(--text-muted);
+}
+
+.roles-suite-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.roles-suite-badge--hrms {
+  background: var(--surface-info-soft);
+  color: var(--theme-primary);
+}
+
+.roles-suite-badge--logistics {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.roles-suite-badge--shared {
+  background: var(--surface-success-soft);
+  color: var(--theme-success-strong);
+}

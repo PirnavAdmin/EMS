@@ -5,12 +5,10 @@ import { TableSkeleton } from "../../components/Skeletons";
 import { toastError, toastSuccess } from "../../components/common/Toast/toastService";
 import { extractCollection } from "../../utils/collections";
 import {
-  buildRolePermissionSavePayload,
   getRolePermissionErrorMessage,
   saveRolePermissions } from
 "../../services/rolePermissionService";
 import {
-  buildUserPermissionSavePayload,
   fetchUserPermissionsByEmployeeId,
   getUserPermissionErrorMessage,
   saveUserPermissions } from
@@ -18,15 +16,77 @@ import {
 import { fetchRolePermissionsByRoleName } from "../../services/rolePermissionService";
 import { getRoles } from "../../services/roleService";
 import { useAdminPermissions } from "../../context/AdminPermissionContext";
+import { useTenantFeatures } from "../../context/TenantFeatureContext";
 import "./ScreenPermissions.css";
 
-const ACTIONS = [
+const CORE_ACTIONS = [
 { key: "canView", label: "View" },
 { key: "canAdd", label: "Add" },
 { key: "canEdit", label: "Edit" },
 { key: "canDelete", label: "Delete" }];
 
-const GRANULAR_FIELDS = new Set(ACTIONS.map((action) => action.key));
+const EXTENDED_ACTIONS = [
+{ key: "canApprove", label: "Approve" },
+{ key: "canReject", label: "Reject" },
+{ key: "canAssign", label: "Assign" },
+{ key: "canDispatch", label: "Dispatch" },
+{ key: "canClose", label: "Close" },
+{ key: "canExport", label: "Export" },
+{ key: "canDownload", label: "Download" }];
+
+const ALL_ACTIONS = [...CORE_ACTIONS, ...EXTENDED_ACTIONS];
+
+const GRANULAR_FIELDS = new Set(ALL_ACTIONS.map((action) => action.key));
+
+const SUITE_META = {
+  HRMS: { key: "HRMS", label: "Core HRMS", badgeClass: "suite-hrms" },
+  Shared: { key: "Shared", label: "Shared Self-Service", badgeClass: "suite-shared" },
+  Logistics: { key: "Logistics", label: "Logistics", badgeClass: "suite-logistics" }
+};
+
+const SUITE_ORDER = ["HRMS", "Shared", "Logistics"];
+
+const SHARED_MODULE_HINTS = new Set([
+  "dashboard",
+  "attendance",
+  "myattendance",
+  "leave",
+  "myleave",
+  "leaves",
+  "payslip",
+  "payslips",
+  "mypayslips",
+  "holidays",
+  "holiday",
+  "notifications",
+  "notification",
+  "mynotifications",
+  "mytickets",
+  "tickets",
+  "agreements",
+  "myagreements",
+  "profile",
+  "myprofile"
+]);
+
+const normalizeSuiteValue = (permission = {}) => {
+  const rawSuite = String(permission?.suite ?? permission?.Suite ?? "").trim();
+  const normalized = rawSuite.toLowerCase();
+  const numericModuleId = Number(permission?.moduleId ?? permission?.ModuleId ?? 0);
+  const compactName = String(permission?.moduleName ?? permission?.ModuleName ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+  if (normalized === "logistics" || (numericModuleId >= 1001 && numericModuleId <= 1099)) {
+    return "Logistics";
+  }
+
+  if (normalized === "shared" || normalized === "shared self-service" || SHARED_MODULE_HINTS.has(compactName)) {
+    return "Shared";
+  }
+
+  return "HRMS";
+};
 
 const normalizeId = (value) => String(value ?? "").trim();
 
@@ -84,15 +144,24 @@ const getRolePermissionParameterCandidates = (role = {}) => {
   filter((value, index, values) => index === values.findIndex((candidate) => candidate === value));
 };
 
-const compareModuleIds = (left, right) => {
-  const leftNumber = Number(left);
-  const rightNumber = Number(right);
+const compareModuleOrder = (left, right) => {
+  const leftOrder = Number(left?.displayOrder ?? left?.DisplayOrder ?? 0);
+  const rightOrder = Number(right?.displayOrder ?? right?.DisplayOrder ?? 0);
+
+  if (leftOrder > 0 && rightOrder > 0 && leftOrder !== rightOrder) {
+    return leftOrder - rightOrder;
+  }
+
+  const leftId = left?.moduleId ?? left?.ModuleId;
+  const rightId = right?.moduleId ?? right?.ModuleId;
+  const leftNumber = Number(leftId);
+  const rightNumber = Number(rightId);
 
   if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber)) {
     return leftNumber - rightNumber;
   }
 
-  return String(left ?? "").localeCompare(String(right ?? ""), undefined, {
+  return String(leftId ?? "").localeCompare(String(rightId ?? ""), undefined, {
     numeric: true,
     sensitivity: "base"
   });
@@ -101,27 +170,38 @@ const compareModuleIds = (left, right) => {
 const sortPermissions = (permissions = []) =>
 [...permissions].
 filter((permission) => permission?.moduleName || permission?.moduleId).
-sort((left, right) => compareModuleIds(left.moduleId, right.moduleId));
+sort(compareModuleOrder);
 
 const normalizeScreenPermissionRow = (permission = {}, { strictAccess = false } = {}) => {
+  const suite = normalizeSuiteValue(permission);
   const normalizedPermission = {
     ...permission,
     moduleId: normalizeId(permission.moduleId ?? permission.ModuleId ?? ""),
     moduleName: normalizeId(permission.moduleName ?? permission.ModuleName ?? ""),
+    suite,
+    category: normalizeId(permission.category ?? permission.Category ?? ""),
+    displayOrder: Number(permission.displayOrder ?? permission.DisplayOrder ?? 0) || 0,
     canAccess: Boolean(permission.canAccess ?? permission.CanAccess ?? false),
     canView: Boolean(permission.canView ?? permission.CanView ?? false),
     canAdd: Boolean(permission.canAdd ?? permission.CanAdd ?? false),
     canEdit: Boolean(permission.canEdit ?? permission.CanEdit ?? false),
-    canDelete: Boolean(permission.canDelete ?? permission.CanDelete ?? false)
+    canDelete: Boolean(permission.canDelete ?? permission.CanDelete ?? false),
+    canApprove: Boolean(permission.canApprove ?? permission.CanApprove ?? false),
+    canReject: Boolean(permission.canReject ?? permission.CanReject ?? false),
+    canAssign: Boolean(permission.canAssign ?? permission.CanAssign ?? false),
+    canDispatch: Boolean(permission.canDispatch ?? permission.CanDispatch ?? false),
+    canClose: Boolean(permission.canClose ?? permission.CanClose ?? false),
+    canExport: Boolean(permission.canExport ?? permission.CanExport ?? false),
+    canDownload: Boolean(permission.canDownload ?? permission.CanDownload ?? false)
   };
 
-  const hasFullGranularAccess = ACTIONS.every((action) => Boolean(normalizedPermission[action.key]));
+  const hasCoreAccess = CORE_ACTIONS.every((action) => Boolean(normalizedPermission[action.key]));
 
   return {
     ...normalizedPermission,
     canAccess: strictAccess ?
-    Boolean(normalizedPermission.canAccess && hasFullGranularAccess) :
-    hasFullGranularAccess
+    Boolean(normalizedPermission.canAccess && hasCoreAccess) :
+    hasCoreAccess
   };
 };
 
@@ -167,6 +247,7 @@ function ScreenPermissions() {
   const navigate = useNavigate();
   const location = useLocation();
   const { refreshPermissions } = useAdminPermissions();
+  const { isLogisticsEnabled, refreshTenantFeatures } = useTenantFeatures();
   const { roleName: routeRoleName } = useParams();
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const locationStateRoleId = normalizeId(location.state?.roleId);
@@ -199,6 +280,8 @@ function ScreenPermissions() {
     roleName: initialRoleName
   }));
   const [permissions, setPermissions] = useState([]);
+  const [activeSuiteTab, setActiveSuiteTab] = useState("ALL");
+  const [showExtendedActions, setShowExtendedActions] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -211,11 +294,76 @@ function ScreenPermissions() {
   }, [permissions]);
 
   useEffect(() => {
-
-  }, [permissions]);
+    void refreshTenantFeatures();
+  }, [refreshTenantFeatures]);
 
   const permissionRows = useMemo(() => sortPermissions(permissions), [permissions]);
-  const hasPermissions = permissionRows.length > 0;
+  const hasLogisticsRows = useMemo(
+    () => permissionRows.some((permission) => permission.suite === "Logistics"),
+    [permissionRows]
+  );
+  const visiblePermissionRows = useMemo(
+    () =>
+      permissionRows.filter((permission) => {
+        if (permission.suite === "Logistics" && !isLogisticsEnabled && !hasLogisticsRows) {
+          return false;
+        }
+        return true;
+      }),
+    [hasLogisticsRows, isLogisticsEnabled, permissionRows]
+  );
+  const suiteCounts = useMemo(() => {
+    const counts = { ALL: visiblePermissionRows.length, HRMS: 0, Shared: 0, Logistics: 0 };
+    visiblePermissionRows.forEach((permission) => {
+      const suiteKey = permission.suite || "HRMS";
+      counts[suiteKey] = (counts[suiteKey] || 0) + 1;
+    });
+    return counts;
+  }, [visiblePermissionRows]);
+  const availableSuiteTabs = useMemo(() => {
+    const tabs = [{ key: "ALL", label: "All Modules", count: suiteCounts.ALL }];
+    SUITE_ORDER.forEach((suiteKey) => {
+      if (suiteKey === "Logistics" && !isLogisticsEnabled && !hasLogisticsRows) {
+        return;
+      }
+      tabs.push({
+        key: suiteKey,
+        label: SUITE_META[suiteKey]?.label || suiteKey,
+        count: suiteCounts[suiteKey] || 0
+      });
+    });
+    return tabs;
+  }, [hasLogisticsRows, isLogisticsEnabled, suiteCounts]);
+  const filteredPermissionRows = useMemo(() => {
+    if (activeSuiteTab === "ALL") {
+      return visiblePermissionRows;
+    }
+    return visiblePermissionRows.filter((permission) => permission.suite === activeSuiteTab);
+  }, [activeSuiteTab, visiblePermissionRows]);
+  const groupedSections = useMemo(() => {
+    if (activeSuiteTab !== "ALL") {
+      return [
+        {
+          suiteKey: activeSuiteTab,
+          label: SUITE_META[activeSuiteTab]?.label || activeSuiteTab,
+          badgeClass: SUITE_META[activeSuiteTab]?.badgeClass || "suite-hrms",
+          rows: filteredPermissionRows
+        }
+      ];
+    }
+
+    return SUITE_ORDER.map((suiteKey) => ({
+      suiteKey,
+      label: SUITE_META[suiteKey]?.label || suiteKey,
+      badgeClass: SUITE_META[suiteKey]?.badgeClass || "suite-hrms",
+      rows: filteredPermissionRows.filter((permission) => (permission.suite || "HRMS") === suiteKey)
+    })).filter((section) => section.rows.length > 0);
+  }, [activeSuiteTab, filteredPermissionRows]);
+  const displayedActions = useMemo(
+    () => (showExtendedActions || activeSuiteTab === "Logistics" ? ALL_ACTIONS : CORE_ACTIONS),
+    [activeSuiteTab, showExtendedActions]
+  );
+  const hasPermissions = filteredPermissionRows.length > 0;
   const currentRoleId = initialRoleId || selectedRole.roleId || "";
   const currentRoleName = getRoleNameValue(selectedRole) || initialRoleName || "";
   const selectedEmployeeLabel = useMemo(() => {
@@ -291,8 +439,8 @@ function ScreenPermissions() {
           roleName: matchedRole.roleName || baseRoleName
         };
       }
-    } catch (lookupError) {
-
+    } catch {
+      // Fallback to base role selection when role catalog lookup fails.
     }
 
     return {
@@ -577,31 +725,18 @@ function ScreenPermissions() {
         const nextValue = Boolean(value);
 
         if (field === "canAccess") {
-          if (nextValue) {
-            nextPermission = normalizeScreenPermissionRow(
-              {
-                ...currentPermission,
-                canAccess: true,
-                canView: true,
-                canAdd: true,
-                canEdit: true,
-                canDelete: true
-              },
-              { strictAccess: true }
-            );
-          } else {
-            nextPermission = normalizeScreenPermissionRow(
-              {
-                ...currentPermission,
-                canAccess: false,
-                canView: false,
-                canAdd: false,
-                canEdit: false,
-                canDelete: false
-              },
-              { strictAccess: true }
-            );
-          }
+          const allFlagsState = ALL_ACTIONS.reduce((acc, action) => {
+            acc[action.key] = nextValue;
+            return acc;
+          }, {});
+          nextPermission = normalizeScreenPermissionRow(
+            {
+              ...currentPermission,
+              canAccess: nextValue,
+              ...allFlagsState
+            },
+            { strictAccess: true }
+          );
         } else {
           nextPermission = normalizeScreenPermissionRow(
             {
@@ -619,17 +754,36 @@ function ScreenPermissions() {
   };
 
   const handleSelectAll = () => {
+    const visibleModuleIds = new Set(
+      filteredPermissionRows.map((row) => normalizeId(row.moduleId ?? row.ModuleId ?? ""))
+    );
 
     setPermissions((current) =>
     sortPermissions(
-      current.map((permission) => ({
-        ...permission,
-        canView: true,
-        canAdd: true,
-        canEdit: true,
-        canDelete: true,
-        canAccess: true
-      }))
+      current.map((permission) => {
+        const currentModuleId = normalizeId(permission.moduleId ?? permission.ModuleId ?? "");
+        if (visibleModuleIds.size > 0 && !visibleModuleIds.has(currentModuleId)) {
+          return permission;
+        }
+
+        const updatedFlags = displayedActions.reduce((acc, action) => {
+          acc[action.key] = true;
+          return acc;
+        }, {});
+
+        return normalizeScreenPermissionRow(
+          {
+            ...permission,
+            ...updatedFlags,
+            canView: true,
+            canAdd: true,
+            canEdit: true,
+            canDelete: true,
+            canAccess: true
+          },
+          { strictAccess: true }
+        );
+      })
     )
     );
   };
@@ -677,12 +831,7 @@ function ScreenPermissions() {
       setError("");
 
       try {
-        const payload = buildUserPermissionSavePayload({
-          employeeId: initialEmployeeId,
-          permissions: currentPermissions
-        });
-
-        const saveResponse = await saveUserPermissions({
+        await saveUserPermissions({
           employeeId: initialEmployeeId,
           permissions: currentPermissions
         });
@@ -721,13 +870,7 @@ function ScreenPermissions() {
     setError("");
 
     try {
-      const payload = buildRolePermissionSavePayload({
-        roleId: currentRoleId,
-        roleName: currentRoleName,
-        permissions: currentPermissions
-      });
-
-      const saveResponse = await saveRolePermissions({
+      await saveRolePermissions({
         roleId: currentRoleId,
         roleName: currentRoleName,
         permissions: currentPermissions
@@ -892,6 +1035,122 @@ function ScreenPermissions() {
         </div> :
       null}
 
+      <div className="permission-suite-bar">
+        <div className="permission-suite-tabs" role="tablist" aria-label="Module Suites">
+          {availableSuiteTabs.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={activeSuiteTab === tab.key}
+              className={`permission-suite-tab ${activeSuiteTab === tab.key ? "active" : ""}`}
+              onClick={() => setActiveSuiteTab(tab.key)}>
+              <span>{tab.label}</span>
+              <span className="permission-suite-count">{tab.count}</span>
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className={`permission-extended-toggle ${showExtendedActions || activeSuiteTab === "Logistics" ? "active" : ""}`}
+          onClick={() => setShowExtendedActions((prev) => !prev)}>
+          {showExtendedActions || activeSuiteTab === "Logistics"
+            ? "Hide Extended Actions"
+            : "Extended Actions (Approve / Dispatch / Export)"}
+        </button>
+      </div>
+
+      {hasPermissions ?
+      groupedSections.map((section) => (
+        <div key={section.suiteKey} className="permission-group permission-suite-section">
+          <div className="group-header permission-group-header-row">
+            <span>{section.label.toUpperCase()}</span>
+            <span className={`permission-suite-badge ${section.badgeClass}`}>
+              {section.rows.length} {section.rows.length === 1 ? "Module" : "Modules"}
+            </span>
+          </div>
+
+          <div className="permission-matrix-wrap" aria-busy={isBusy}>
+            <table className={`permission-matrix ${displayedActions.length > 4 ? "has-extended" : ""}`}>
+              <colgroup>
+                <col className="permission-col-module" />
+                {displayedActions.map((action) => (
+                  <col key={action.key} className="permission-col-action" />
+                ))}
+                <col className="permission-col-access" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col" className="permission-module-col">Module</th>
+                  {displayedActions.map((action) =>
+                  <th key={action.key} scope="col" className="permission-action-col">{action.label}</th>
+                  )}
+                  <th scope="col" className="permission-access-col">Full Access</th>
+                </tr>
+              </thead>
+              <tbody>
+                {section.rows.map((permission, rowIndex) => {
+                  const moduleKey =
+                  normalizeId(permission.moduleId ?? permission.ModuleId ?? "") ||
+                  permission.moduleName ||
+                  rowIndex;
+
+                  return (
+                    <tr key={moduleKey}>
+                      <td className="permission-module-col">
+                        <div className="permission-module-meta">
+                          <span>{permission.moduleName}</span>
+                          {permission.category ? (
+                            <span className="permission-module-category">{permission.category}</span>
+                          ) : null}
+                        </div>
+                      </td>
+                      {displayedActions.map((action) =>
+                      <td key={action.key} className="permission-action-col">
+                        <input
+                          type="checkbox"
+                          className="permission-checkbox"
+                          checked={Boolean(permission[action.key])}
+                          disabled={isBusy}
+                          onChange={(event) =>
+                          handlePermissionChange(
+                            permission.moduleId ?? permission.ModuleId,
+                            action.key,
+                            event.target.checked
+                          )
+                          }
+                          aria-label={`${permission.moduleName} ${action.label}`} />
+                      </td>
+                      )}
+                      <td className="permission-access-col">
+                        <label
+                          className={`permission-switch ${
+                          permission.canAccess === true ? "active" : ""}`
+                          }>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(permission.canAccess)}
+                            disabled={isBusy}
+                            onChange={(event) =>
+                            handlePermissionChange(
+                              permission.moduleId ?? permission.ModuleId,
+                              "canAccess",
+                              event.target.checked
+                            )
+                            }
+                            aria-label={`${permission.moduleName} Full Access`} />
+                          <span className="permission-slider" aria-hidden="true" />
+                        </label>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )) :
       <div className="permission-group">
         <div className="group-header">MODULES</div>
 
@@ -900,7 +1159,7 @@ function ScreenPermissions() {
           <table className="permission-matrix">
               <colgroup>
                 <col className="permission-col-module" />
-                {ACTIONS.map((action) => (
+                {displayedActions.map((action) => (
                   <col key={action.key} className="permission-col-action" />
                 ))}
                 <col className="permission-col-access" />
@@ -908,89 +1167,33 @@ function ScreenPermissions() {
               <thead>
                 <tr>
                   <th scope="col" className="permission-module-col">Module</th>
-                  {ACTIONS.map((action) =>
+                  {displayedActions.map((action) =>
                 <th key={action.key} scope="col" className="permission-action-col">{action.label}</th>
                 )}
                   <th scope="col" className="permission-access-col">Full Access</th>
                 </tr>
               </thead>
               <tbody>
-                {hasPermissions ?
-              permissionRows.map((permission, rowIndex) => {
-                const moduleKey =
-                normalizeId(permission.moduleId ?? permission.ModuleId ?? "") ||
-                permission.moduleName ||
-                rowIndex;
-
-                return (
-                  <tr key={moduleKey}>
-                        <td className="permission-module-col">{permission.moduleName}</td>
-                        {ACTIONS.map((action) =>
-                    <td key={action.key} className="permission-action-col">
-                            <input
-                        type="checkbox"
-                        className="permission-checkbox"
-                        checked={Boolean(permission[action.key])}
-                        disabled={isBusy}
-                        onChange={(event) =>
-                        handlePermissionChange(
-                          permission.moduleId ?? permission.ModuleId,
-                          action.key,
-                          event.target.checked
-                        )
-                        }
-                          aria-label={`${permission.moduleName} ${action.label}`} />
-                      
-                          </td>
-                    )}
-                        <td className="permission-access-col">
-                          <label
-                        className={`permission-switch ${
-                        permission.canAccess === true ? "active" : ""}`
-                        }>
-                        
-                            <input
-                          type="checkbox"
-                          checked={Boolean(permission.canAccess)}
-                          onChange={(event) =>
-                          handlePermissionChange(
-                            permission.moduleId ?? permission.ModuleId,
-                            "canAccess",
-                            event.target.checked
-                          )
-                          }
-                          aria-label={`${permission.moduleName} Full Access`} />
-                        
-                            <span className="permission-slider" aria-hidden="true" />
-                          </label>
-                        </td>
-                      </tr>);
-
-              }) :
-              error ?
-              <tr>
-                    <td
-                  colSpan={ACTIONS.length + 2}
-                  style={{ textAlign: "center", padding: "24px" }}>
-                  
-                      Unable to load permissions.
-                    </td>
-                  </tr> :
-
-              <tr>
-                    <td
-                  colSpan={ACTIONS.length + 2}
-                  style={{ textAlign: "center", padding: "24px" }}>
-                  
-                      No modules were returned by the permission API.
-                    </td>
-                  </tr>
-              }
+                {error ?
+                <tr>
+                  <td
+                    colSpan={displayedActions.length + 2}
+                    style={{ textAlign: "center", padding: "24px" }}>
+                    Unable to load permissions.
+                  </td>
+                </tr> :
+                <tr>
+                  <td
+                    colSpan={displayedActions.length + 2}
+                    style={{ textAlign: "center", padding: "24px" }}>
+                    No modules were returned for this suite filter.
+                  </td>
+                </tr>}
               </tbody>
             </table>
           }
         </div>
-      </div>
+      </div>}
     </div>);
 
 }

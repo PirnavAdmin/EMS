@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace EmployeeManagementSystem.Controllers
 {
     // varsha - Branches controller with complete Audit Logging
-    //[Authorize]
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     public class BranchesController : ControllerBase
@@ -27,7 +27,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ CREATE BRANCH
-        //[Permission(ModuleIds.Clients, PermissionAction.Add)]
+        [Permission(ModuleIds.Clients, PermissionAction.Add)]
         [HttpPost]
         public async Task<IActionResult> Create([FromBody] BranchDto dto)
         {
@@ -56,7 +56,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ GET ALL BRANCHES
-        //[Permission(ModuleIds.Clients, PermissionAction.View)]
+        [Permission(ModuleIds.Clients, PermissionAction.View)]
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
@@ -65,7 +65,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ UPDATE BRANCH
-        //[Permission(ModuleIds.Clients, PermissionAction.Edit)]
+        [Permission(ModuleIds.Clients, PermissionAction.Edit)]
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(int id, [FromBody] BranchDto dto)
         {
@@ -106,7 +106,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ DELETE BRANCH
-        //[Permission(ModuleIds.Clients, PermissionAction.Delete)]
+        [Permission(ModuleIds.Clients, PermissionAction.Delete)]
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {

@@ -18,19 +18,90 @@ import {
   getApiErrorMessage } from
 "../services/superAdminService";
 import { getStoredToken } from "../utils/authStorage";
+import { useTenantFeatures } from "../context/TenantFeatureContext";
 
-const ACTIONS = [
+const CORE_ACTIONS = [
 { key: "canView", label: "View" },
 { key: "canAdd", label: "Add" },
 { key: "canEdit", label: "Edit" },
 { key: "canDelete", label: "Delete" }];
+
+const EXTENDED_ACTIONS = [
+{ key: "canApprove", label: "Approve" },
+{ key: "canReject", label: "Reject" },
+{ key: "canAssign", label: "Assign" },
+{ key: "canDispatch", label: "Dispatch" },
+{ key: "canClose", label: "Close" },
+{ key: "canExport", label: "Export" },
+{ key: "canDownload", label: "Download" }];
+
+const ALL_ACTIONS = [...CORE_ACTIONS, ...EXTENDED_ACTIONS];
+
+const SUITE_META = {
+  HRMS: { key: "HRMS", label: "Core HRMS", badgeClass: "suite-hrms" },
+  Shared: { key: "Shared", label: "Shared Self-Service", badgeClass: "suite-shared" },
+  Logistics: { key: "Logistics", label: "Logistics Suite", badgeClass: "suite-logistics" }
+};
+
+const SUITE_ORDER = ["HRMS", "Shared", "Logistics"];
+
+const SHARED_MODULE_HINTS = new Set([
+  "dashboard",
+  "attendance",
+  "myattendance",
+  "leave",
+  "myleave",
+  "leaves",
+  "payslip",
+  "payslips",
+  "mypayslips",
+  "holidays",
+  "holiday",
+  "notifications",
+  "notification",
+  "mynotifications",
+  "mytickets",
+  "tickets",
+  "agreements",
+  "myagreements",
+  "profile",
+  "myprofile"
+]);
+
+const normalizeSuiteValue = (permission = {}) => {
+  const rawSuite = String(permission?.suite ?? permission?.Suite ?? "").trim();
+  const normalized = rawSuite.toLowerCase();
+  const numericModuleId = Number(
+    permission?.moduleId ?? permission?.ModuleId ?? permission?.screenId ?? 0
+  );
+  const compactName = String(permission?.moduleName ?? permission?.ModuleName ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+  if (normalized === "logistics" || (numericModuleId >= 1001 && numericModuleId <= 1099)) {
+    return "Logistics";
+  }
+
+  if (normalized === "shared" || normalized === "shared self-service" || SHARED_MODULE_HINTS.has(compactName)) {
+    return "Shared";
+  }
+
+  return "HRMS";
+};
 
 const normalizeId = (value) => String(value ?? "").trim();
 
 const sortPermissions = (permissions = []) =>
 [...permissions].
 filter((permission) => permission?.moduleName).
-sort((left, right) => Number(left.moduleId || 0) - Number(right.moduleId || 0));
+sort((left, right) => {
+  const leftOrder = Number(left?.displayOrder ?? left?.DisplayOrder ?? 0);
+  const rightOrder = Number(right?.displayOrder ?? right?.DisplayOrder ?? 0);
+  if (leftOrder > 0 && rightOrder > 0 && leftOrder !== rightOrder) {
+    return leftOrder - rightOrder;
+  }
+  return Number(left.moduleId || 0) - Number(right.moduleId || 0);
+});
 
 const calculateFullAccess = (permission = {}) =>
 Boolean(
@@ -41,6 +112,7 @@ Boolean(
 );
 
 const normalizeAdminPermissionRow = (permission = {}) => {
+  const suite = normalizeSuiteValue(permission);
   const normalizedPermission = {
     ...permission,
     moduleId: normalizeId(
@@ -53,10 +125,20 @@ const normalizeAdminPermissionRow = (permission = {}) => {
       ""
     ),
     moduleName: normalizeId(permission.moduleName ?? permission.ModuleName ?? ""),
+    suite,
+    category: normalizeId(permission.category ?? permission.Category ?? ""),
+    displayOrder: Number(permission.displayOrder ?? permission.DisplayOrder ?? 0) || 0,
     canView: Boolean(permission.canView ?? permission.CanView ?? false),
     canAdd: Boolean(permission.canAdd ?? permission.CanAdd ?? false),
     canEdit: Boolean(permission.canEdit ?? permission.CanEdit ?? false),
-    canDelete: Boolean(permission.canDelete ?? permission.CanDelete ?? false)
+    canDelete: Boolean(permission.canDelete ?? permission.CanDelete ?? false),
+    canApprove: Boolean(permission.canApprove ?? permission.CanApprove ?? false),
+    canReject: Boolean(permission.canReject ?? permission.CanReject ?? false),
+    canAssign: Boolean(permission.canAssign ?? permission.CanAssign ?? false),
+    canDispatch: Boolean(permission.canDispatch ?? permission.CanDispatch ?? false),
+    canClose: Boolean(permission.canClose ?? permission.CanClose ?? false),
+    canExport: Boolean(permission.canExport ?? permission.CanExport ?? false),
+    canDownload: Boolean(permission.canDownload ?? permission.CanDownload ?? false)
   };
 
   return {
@@ -70,7 +152,7 @@ const isAuthFailure = (error) =>
 error?.code === "ERR_CANCELED";
 
 const permissionKeyLabel = (key) =>
-ACTIONS.find((action) => action.key === key)?.label || key;
+ALL_ACTIONS.find((action) => action.key === key)?.label || key;
 
 const normalizeModuleId = (permission) =>
 [
@@ -94,10 +176,13 @@ function SuperAdminPermissions() {
   const queryAdminId = normalizeId(searchParams.get("adminId"));
   const queryAdminEmail = normalizeId(searchParams.get("adminEmail"));
 
+  const { isLogisticsEnabled, refreshTenantFeatures } = useTenantFeatures();
   const [admins, setAdmins] = useState([]);
   const [selectedAdminId, setSelectedAdminId] = useState(queryAdminId);
   const [permissions, setPermissions] = useState([]);
   const [moduleCatalog, setModuleCatalog] = useState([]);
+  const [activeSuiteTab, setActiveSuiteTab] = useState("ALL");
+  const [showExtendedActions, setShowExtendedActions] = useState(false);
   const [auditLogsPermission, setAuditLogsPermission] = useState(null);
   const [savedAuditLogsPermission, setSavedAuditLogsPermission] = useState(null);
   const [auditLogsPermissionError, setAuditLogsPermissionError] = useState("");
@@ -139,7 +224,43 @@ function SuperAdminPermissions() {
   }, [queryAdminEmail, selectedAdmin, selectedAdminId]);
 
   const permissionRows = useMemo(() => sortPermissions(permissions), [permissions]);
-  const hasPermissions = permissionRows.length > 0;
+  const hasLogisticsRows = useMemo(
+    () => permissionRows.some((permission) => permission.suite === "Logistics"),
+    [permissionRows]
+  );
+  const suiteCounts = useMemo(() => {
+    const counts = { ALL: permissionRows.length, HRMS: 0, Shared: 0, Logistics: 0 };
+    permissionRows.forEach((permission) => {
+      const suiteKey = permission.suite || "HRMS";
+      counts[suiteKey] = (counts[suiteKey] || 0) + 1;
+    });
+    return counts;
+  }, [permissionRows]);
+  const availableSuiteTabs = useMemo(() => {
+    const tabs = [{ key: "ALL", label: "All Modules", count: suiteCounts.ALL }];
+    SUITE_ORDER.forEach((suiteKey) => {
+      if (suiteKey === "Logistics" && !isLogisticsEnabled && !hasLogisticsRows) {
+        return;
+      }
+      tabs.push({
+        key: suiteKey,
+        label: SUITE_META[suiteKey]?.label || suiteKey,
+        count: suiteCounts[suiteKey] || 0
+      });
+    });
+    return tabs;
+  }, [hasLogisticsRows, isLogisticsEnabled, suiteCounts]);
+  const filteredPermissionRows = useMemo(() => {
+    if (activeSuiteTab === "ALL") {
+      return permissionRows;
+    }
+    return permissionRows.filter((permission) => permission.suite === activeSuiteTab);
+  }, [activeSuiteTab, permissionRows]);
+  const displayedActions = useMemo(
+    () => (showExtendedActions || activeSuiteTab === "Logistics" ? ALL_ACTIONS : CORE_ACTIONS),
+    [activeSuiteTab, showExtendedActions]
+  );
+  const hasPermissions = filteredPermissionRows.length > 0;
   const isBusy = loading || saving;
   const selectedAdminExists = Boolean(
     selectedAdminId &&
@@ -185,6 +306,13 @@ function SuperAdminPermissions() {
         canAdd: false,
         canEdit: false,
         canDelete: false,
+        canApprove: false,
+        canReject: false,
+        canAssign: false,
+        canDispatch: false,
+        canClose: false,
+        canExport: false,
+        canDownload: false,
       })).filter((module) => !returnedNames.has(normalizeId(module.moduleName).toLowerCase()));
       const mappedPermissions = sortPermissions(
         [...returnedPermissions, ...catalogRows].map((permission) => normalizeAdminPermissionRow(permission))
@@ -286,6 +414,7 @@ function SuperAdminPermissions() {
       }
     };
 
+    void refreshTenantFeatures();
     void loadInitialData();
 
     return () => {
@@ -335,12 +464,13 @@ function SuperAdminPermissions() {
         }
 
         const currentPermission = normalizeAdminPermissionRow(permission);
+        const allFlagsState = ALL_ACTIONS.reduce((acc, action) => {
+          acc[action.key] = Boolean(enabled);
+          return acc;
+        }, {});
         const nextPermission = normalizeAdminPermissionRow({
           ...currentPermission,
-          canView: enabled,
-          canAdd: enabled,
-          canEdit: enabled,
-          canDelete: enabled
+          ...allFlagsState
         });
 
         return nextPermission;
@@ -396,6 +526,13 @@ function SuperAdminPermissions() {
         canAdd: Boolean(permission.canAdd),
         canEdit: Boolean(permission.canEdit),
         canDelete: Boolean(permission.canDelete),
+        canApprove: Boolean(permission.canApprove),
+        canReject: Boolean(permission.canReject),
+        canAssign: Boolean(permission.canAssign),
+        canDispatch: Boolean(permission.canDispatch),
+        canClose: Boolean(permission.canClose),
+        canExport: Boolean(permission.canExport),
+        canDownload: Boolean(permission.canDownload),
       })));
       const genericPermissionsChanged = comparable(currentPermissions) !== comparable(savedPermissionsRef.current);
       const auditPermissionChanged =
@@ -534,6 +671,32 @@ function SuperAdminPermissions() {
         <div className="sidebar-status-copy"><div><div className="sidebar-status-title">Audit Logs permission unavailable</div><div className="sidebar-status-text">{auditLogsPermissionError}</div></div></div>
       </div> : null}
 
+      <div className="permission-suite-bar">
+        <div className="permission-suite-tabs" role="tablist" aria-label="Module Suites">
+          {availableSuiteTabs.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={activeSuiteTab === tab.key}
+              className={`permission-suite-tab ${activeSuiteTab === tab.key ? "active" : ""}`}
+              onClick={() => setActiveSuiteTab(tab.key)}>
+              <span>{tab.label}</span>
+              <span className="permission-suite-count">{tab.count}</span>
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className={`permission-extended-toggle ${showExtendedActions || activeSuiteTab === "Logistics" ? "active" : ""}`}
+          onClick={() => setShowExtendedActions((prev) => !prev)}>
+          {showExtendedActions || activeSuiteTab === "Logistics"
+            ? "Hide Extended Actions"
+            : "Extended Actions (Approve / Dispatch / Export)"}
+        </button>
+      </div>
+
       <div className="emp-table-container">
         {loading && !hasPermissions ?
         <TableSkeleton rows={8} columns={6} /> :
@@ -542,7 +705,7 @@ function SuperAdminPermissions() {
             <thead>
               <tr>
                 <th>Module</th>
-                {ACTIONS.map((action) =>
+                {displayedActions.map((action) =>
               <th key={action.key}>{action.label}</th>
               )}
                 <th>Full Access</th>
@@ -550,10 +713,22 @@ function SuperAdminPermissions() {
             </thead>
             <tbody>
               {hasPermissions ?
-            permissionRows.map((permission, rowIndex) =>
+            filteredPermissionRows.map((permission, rowIndex) =>
             <tr key={normalizeModuleId(permission) || rowIndex}>
-                    <td>{permission.moduleName}</td>
-                    {ACTIONS.map((action) =>
+                    <td>
+                      <div className="permission-module-meta">
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <span>{permission.moduleName}</span>
+                          <span className={`permission-suite-badge ${SUITE_META[permission.suite]?.badgeClass || "suite-hrms"}`}>
+                            {SUITE_META[permission.suite]?.label || permission.suite}
+                          </span>
+                        </div>
+                        {permission.category ? (
+                          <span className="permission-module-category">{permission.category}</span>
+                        ) : null}
+                      </div>
+                    </td>
+                    {displayedActions.map((action) =>
               <td key={action.key}>
                         <input
                   type="checkbox"
@@ -580,6 +755,7 @@ function SuperAdminPermissions() {
                         <input
                     type="checkbox"
                     checked={Boolean(permission.canAccess)}
+                    disabled={isBusy}
                     onChange={(event) =>
                     handlePermissionChange(
                       normalizeModuleId(permission),
@@ -597,7 +773,7 @@ function SuperAdminPermissions() {
             error ?
             <tr>
                   <td
-                colSpan={ACTIONS.length + 2}
+                colSpan={displayedActions.length + 2}
                 style={{ textAlign: "center", padding: "24px" }}>
                 
                     Unable to load permissions.
@@ -606,7 +782,7 @@ function SuperAdminPermissions() {
 
             <tr>
                   <td
-                colSpan={ACTIONS.length + 2}
+                colSpan={displayedActions.length + 2}
                 style={{ textAlign: "center", padding: "24px" }}>
                 
                     No modules were returned by the permission API.
@@ -615,7 +791,7 @@ function SuperAdminPermissions() {
             }
               {typeof auditLogsPermission === "boolean" && <tr>
                 <td>Audit Logs</td>
-                <td colSpan={ACTIONS.length} />
+                <td colSpan={displayedActions.length} />
                 <td className="permission-access-col"><label className={`permission-switch ${auditLogsPermission ? "active" : ""}`}>
                   <input type="checkbox" checked={auditLogsPermission} disabled={isBusy} onChange={(event) => setAuditLogsPermission(event.target.checked)} aria-label="Audit Logs permission" />
                   <span className="permission-slider" aria-hidden="true" />
