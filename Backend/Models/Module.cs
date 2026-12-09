@@ -1,4 +1,4 @@
-﻿namespace EmployeeManagementSystem.Models
+namespace EmployeeManagementSystem.Models
 {
     public class Module
     {

@@ -1,4 +1,4 @@
-﻿namespace EmployeeManagementSystem.Authorization
+namespace EmployeeManagementSystem.Authorization
 {
     public enum PermissionAction
     {

@@ -441,8 +441,47 @@ const normalizeAdminPermissionSnapshot = (payload = {}, fallback = {}) => {
         ""
       )
     ).trim(),
-    permissions
+    permissions,
+    organizationId: firstDefined(
+      response.organizationId,
+      response.OrganizationId,
+      payload.organizationId,
+      payload.OrganizationId,
+      null
+    ),
+    organizationCode: String(
+      firstDefined(
+        response.organizationCode,
+        response.OrganizationCode,
+        payload.organizationCode,
+        payload.OrganizationCode,
+        ""
+      )
+    ).trim(),
+    isLogisticsEnabled: firstDefined(
+      response.isLogisticsEnabled,
+      response.IsLogisticsEnabled,
+      payload.isLogisticsEnabled,
+      payload.IsLogisticsEnabled,
+      null
+    )
   };
+};
+
+export const fetchAdminModuleCatalog = async () => {
+  const endpoint = API_ENDPOINTS.adminPermission.catalog;
+
+  if (!endpoint) {
+    return [];
+  }
+
+  const response = await api.get(endpoint, {
+    headers: {
+      Accept: "application/json"
+    }
+  });
+
+  return normalizeEditablePermissionList(response.data);
 };
 
 export const fetchAdminPermissionsByAdminId = async (adminId) => {
@@ -453,6 +492,7 @@ export const fetchAdminPermissionsByAdminId = async (adminId) => {
   }
 
   const response = await api.get(API_ENDPOINTS.adminPermission.get(normalizedAdminId), {
+    skipCache: true,
     headers: {
       Accept: "application/json"
     }

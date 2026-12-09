@@ -356,13 +356,26 @@ function EmployeeList() {
       return activeRoles;
     }
 
-    const matchedDept = departments.find(
+    const deptById = new Map(
+      departments
+        .filter((d) => d?.id !== undefined && d?.id !== null && d?.id !== "")
+        .map((d) => [String(d.id), d])
+    );
+
+    const matchingDepts = departments.filter(
       (dept) => String(dept.departmentName || "").trim().toLowerCase() === selectedDeptName
     );
-    const matchedDeptId =
-      matchedDept?.id !== undefined && matchedDept?.id !== null && matchedDept?.id !== ""
-        ? Number(matchedDept.id)
-        : null;
+    const allowedDeptIds = new Set();
+    matchingDepts.forEach((dept) => {
+      let cursor = dept;
+      const visited = new Set();
+      while (cursor && cursor.id !== undefined && cursor.id !== null && !visited.has(String(cursor.id))) {
+        visited.add(String(cursor.id));
+        allowedDeptIds.add(String(cursor.id));
+        const parentId = cursor.parentDepartmentId ?? cursor.ParentDepartmentId ?? null;
+        cursor = parentId !== null && parentId !== undefined ? deptById.get(String(parentId)) || null : null;
+      }
+    });
 
     return activeRoles.filter((role) => {
       const suite = String(role.suiteType || "").trim().toLowerCase();
@@ -374,7 +387,7 @@ function EmployeeList() {
         return true;
       }
 
-      if (matchedDeptId !== null && Number.isFinite(matchedDeptId) && Number(role.departmentId) === matchedDeptId) {
+      if (allowedDeptIds.size > 0 && allowedDeptIds.has(String(role.departmentId))) {
         return true;
       }
 

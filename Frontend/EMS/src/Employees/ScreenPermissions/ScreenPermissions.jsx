@@ -40,49 +40,48 @@ const GRANULAR_FIELDS = new Set(ALL_ACTIONS.map((action) => action.key));
 
 const SUITE_META = {
   HRMS: { key: "HRMS", label: "Core HRMS", badgeClass: "suite-hrms" },
-  Shared: { key: "Shared", label: "Shared Self-Service", badgeClass: "suite-shared" },
-  Logistics: { key: "Logistics", label: "Logistics", badgeClass: "suite-logistics" }
+  Logistics: { key: "Logistics", label: "Logistics", badgeClass: "suite-logistics" },
+  Shared: { key: "Shared", label: "Shared", badgeClass: "suite-shared" }
 };
 
-const SUITE_ORDER = ["HRMS", "Shared", "Logistics"];
+const SUITE_ORDER = ["HRMS", "Logistics", "Shared"];
 
-const SHARED_MODULE_HINTS = new Set([
-  "dashboard",
-  "attendance",
-  "myattendance",
-  "leave",
-  "myleave",
-  "leaves",
-  "payslip",
-  "payslips",
-  "mypayslips",
-  "holidays",
-  "holiday",
-  "notifications",
-  "notification",
-  "mynotifications",
-  "mytickets",
-  "tickets",
-  "agreements",
-  "myagreements",
-  "profile",
-  "myprofile"
-]);
+const normalizeRoleSuiteValue = (suiteType, fallbackDeptName = "") => {
+  const normalized = String(suiteType ?? "").trim().toLowerCase();
+  if (normalized === "logistics") {
+    return "Logistics";
+  }
+  if (normalized === "shared" || normalized === "shared self-service" || normalized === "shared_self_service") {
+    return "Shared";
+  }
+  if (normalized === "hrms" || normalized === "core hrms" || normalized === "core_hrms") {
+    return "HRMS";
+  }
+  if (String(fallbackDeptName ?? "").trim().toLowerCase() === "logistics") {
+    return "Logistics";
+  }
+  return "HRMS";
+};
 
 const normalizeSuiteValue = (permission = {}) => {
   const rawSuite = String(permission?.suite ?? permission?.Suite ?? "").trim();
   const normalized = rawSuite.toLowerCase();
   const numericModuleId = Number(permission?.moduleId ?? permission?.ModuleId ?? 0);
-  const compactName = String(permission?.moduleName ?? permission?.ModuleName ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
 
-  if (normalized === "logistics" || (numericModuleId >= 1001 && numericModuleId <= 1099)) {
+  if (normalized === "logistics") {
     return "Logistics";
   }
 
-  if (normalized === "shared" || normalized === "shared self-service" || SHARED_MODULE_HINTS.has(compactName)) {
+  if (normalized === "shared" || normalized === "shared self-service" || normalized === "shared_self_service") {
     return "Shared";
+  }
+
+  if (normalized === "hrms" || normalized === "core hrms" || normalized === "core_hrms") {
+    return "HRMS";
+  }
+
+  if (numericModuleId >= 1001 && numericModuleId <= 1099) {
+    return "Logistics";
   }
 
   return "HRMS";
@@ -220,6 +219,13 @@ const normalizeRoleRecord = (role = {}) => ({
     role.RoleName ??
     role.Name ??
     "No Name"
+  ),
+  departmentId: role.departmentId ?? role.DepartmentId ?? null,
+  departmentName: normalizeId(role.departmentName ?? role.DepartmentName ?? ""),
+  rootDepartmentName: normalizeId(role.rootDepartmentName ?? role.RootDepartmentName ?? ""),
+  suiteType: normalizeRoleSuiteValue(
+    role.suiteType ?? role.SuiteType,
+    role.rootDepartmentName ?? role.RootDepartmentName ?? role.departmentName ?? role.DepartmentName
   )
 });
 
@@ -277,7 +283,14 @@ function ScreenPermissions() {
 
   const [selectedRole, setSelectedRole] = useState(() => ({
     roleId: initialRoleId,
-    roleName: initialRoleName
+    roleName: initialRoleName,
+    departmentId: location.state?.departmentId ?? null,
+    departmentName: normalizeId(location.state?.departmentName ?? ""),
+    rootDepartmentName: "",
+    suiteType: normalizeRoleSuiteValue(
+      location.state?.suiteType,
+      location.state?.departmentName ?? ""
+    )
   }));
   const [permissions, setPermissions] = useState([]);
   const [activeSuiteTab, setActiveSuiteTab] = useState("ALL");
@@ -297,23 +310,38 @@ function ScreenPermissions() {
     void refreshTenantFeatures();
   }, [refreshTenantFeatures]);
 
-  const permissionRows = useMemo(() => sortPermissions(permissions), [permissions]);
-  const hasLogisticsRows = useMemo(
-    () => permissionRows.some((permission) => permission.suite === "Logistics"),
-    [permissionRows]
+  const roleEffectiveSuite = useMemo(
+    () =>
+      normalizeRoleSuiteValue(
+        selectedRole.suiteType,
+        selectedRole.rootDepartmentName || selectedRole.departmentName
+      ),
+    [selectedRole.departmentName, selectedRole.rootDepartmentName, selectedRole.suiteType]
   );
+
+  const permissionRows = useMemo(() => sortPermissions(permissions), [permissions]);
   const visiblePermissionRows = useMemo(
     () =>
       permissionRows.filter((permission) => {
-        if (permission.suite === "Logistics" && !isLogisticsEnabled && !hasLogisticsRows) {
+        const modSuite = permission.suite || "HRMS";
+        if (modSuite === "Logistics" && !isLogisticsEnabled) {
           return false;
+        }
+        if (roleEffectiveSuite === "HRMS") {
+          return modSuite === "HRMS" || modSuite === "Shared";
+        }
+        if (roleEffectiveSuite === "Logistics") {
+          return modSuite === "Logistics" || modSuite === "Shared";
+        }
+        if (roleEffectiveSuite === "Shared") {
+          return modSuite === "Shared" || Boolean(permission.canAccess);
         }
         return true;
       }),
-    [hasLogisticsRows, isLogisticsEnabled, permissionRows]
+    [isLogisticsEnabled, permissionRows, roleEffectiveSuite]
   );
   const suiteCounts = useMemo(() => {
-    const counts = { ALL: visiblePermissionRows.length, HRMS: 0, Shared: 0, Logistics: 0 };
+    const counts = { ALL: visiblePermissionRows.length, HRMS: 0, Logistics: 0, Shared: 0 };
     visiblePermissionRows.forEach((permission) => {
       const suiteKey = permission.suite || "HRMS";
       counts[suiteKey] = (counts[suiteKey] || 0) + 1;
@@ -321,9 +349,21 @@ function ScreenPermissions() {
     return counts;
   }, [visiblePermissionRows]);
   const availableSuiteTabs = useMemo(() => {
+    const allowedSuites = new Set(["Shared"]);
+    if (roleEffectiveSuite === "HRMS") {
+      allowedSuites.add("HRMS");
+    } else if (roleEffectiveSuite === "Logistics") {
+      if (isLogisticsEnabled) {
+        allowedSuites.add("Logistics");
+      }
+    } else if (roleEffectiveSuite === "Shared") {
+      if ((suiteCounts.HRMS || 0) > 0) allowedSuites.add("HRMS");
+      if (isLogisticsEnabled && (suiteCounts.Logistics || 0) > 0) allowedSuites.add("Logistics");
+    }
+
     const tabs = [{ key: "ALL", label: "All Modules", count: suiteCounts.ALL }];
     SUITE_ORDER.forEach((suiteKey) => {
-      if (suiteKey === "Logistics" && !isLogisticsEnabled && !hasLogisticsRows) {
+      if (!allowedSuites.has(suiteKey)) {
         return;
       }
       tabs.push({
@@ -333,7 +373,13 @@ function ScreenPermissions() {
       });
     });
     return tabs;
-  }, [hasLogisticsRows, isLogisticsEnabled, suiteCounts]);
+  }, [isLogisticsEnabled, roleEffectiveSuite, suiteCounts]);
+
+  useEffect(() => {
+    if (!availableSuiteTabs.some((tab) => tab.key === activeSuiteTab)) {
+      setActiveSuiteTab("ALL");
+    }
+  }, [activeSuiteTab, availableSuiteTabs]);
   const filteredPermissionRows = useMemo(() => {
     if (activeSuiteTab === "ALL") {
       return visiblePermissionRows;
@@ -398,17 +444,14 @@ function ScreenPermissions() {
     const baseRoleId = initialRoleId;
     const baseRoleName = initialRoleName;
 
-    if (baseRoleId && baseRoleName && !isNumericRoleKey(baseRoleName)) {
-      return {
-        roleId: baseRoleId,
-        roleName: baseRoleName
-      };
-    }
-
     if (!baseRoleId && !baseRoleName) {
       return {
         roleId: "",
-        roleName: ""
+        roleName: "",
+        departmentId: null,
+        departmentName: "",
+        rootDepartmentName: "",
+        suiteType: "HRMS"
       };
     }
 
@@ -436,7 +479,11 @@ function ScreenPermissions() {
       if (matchedRole) {
         return {
           roleId: matchedRole.roleId || baseRoleId,
-          roleName: matchedRole.roleName || baseRoleName
+          roleName: matchedRole.roleName || baseRoleName,
+          departmentId: matchedRole.departmentId ?? null,
+          departmentName: matchedRole.departmentName || "",
+          rootDepartmentName: matchedRole.rootDepartmentName || "",
+          suiteType: matchedRole.suiteType || "HRMS"
         };
       }
     } catch {
@@ -445,9 +492,16 @@ function ScreenPermissions() {
 
     return {
       roleId: baseRoleId,
-      roleName: baseRoleName
+      roleName: baseRoleName,
+      departmentId: location.state?.departmentId ?? null,
+      departmentName: normalizeId(location.state?.departmentName ?? ""),
+      rootDepartmentName: "",
+      suiteType: normalizeRoleSuiteValue(
+        location.state?.suiteType,
+        location.state?.departmentName ?? ""
+      )
     };
-  }, [initialRoleId, initialRoleName]);
+  }, [initialRoleId, initialRoleName, location.state?.departmentId, location.state?.departmentName, location.state?.suiteType]);
 
   const loadPermissionsForRole = useCallback(
     async (roleInput, { clearCurrent = false, force = false } = {}) => {
@@ -481,7 +535,9 @@ function ScreenPermissions() {
 
       const requestId = ++permissionRequestIdRef.current;
 
-      if (clearCurrent) {
+      if (roleSelectionKey && lastLoadedRoleNameRef.current !== roleSelectionKey) {
+        setPermissions([]);
+      } else if (clearCurrent) {
         setPermissions([]);
       }
 
@@ -507,6 +563,7 @@ function ScreenPermissions() {
 
             setPermissions(nextPermissions);
             setSelectedRole((prev) => ({
+              ...prev,
               roleId: snapshot.roleId || selectedRole.roleId || prev.roleId || initialRoleId || "",
               roleName:
               snapshot.roleName ||
@@ -668,8 +725,13 @@ function ScreenPermissions() {
       }
 
       setSelectedRole((prev) => ({
+        ...prev,
         roleId: resolvedRole.roleId || prev.roleId || "",
-        roleName: resolvedRole.roleName || prev.roleName || ""
+        roleName: resolvedRole.roleName || prev.roleName || "",
+        departmentId: resolvedRole.departmentId ?? prev.departmentId ?? null,
+        departmentName: resolvedRole.departmentName || prev.departmentName || "",
+        rootDepartmentName: resolvedRole.rootDepartmentName || prev.rootDepartmentName || "",
+        suiteType: resolvedRole.suiteType || prev.suiteType || "HRMS"
       }));
 
       if (!resolvedRole.roleId && !resolvedRole.roleName) {
@@ -815,7 +877,16 @@ function ScreenPermissions() {
   };
 
   const handleSave = async () => {
-    const currentPermissions = sortPermissions(permissionsRef.current).map((permission) =>
+    const visibleModuleIds = new Set(
+      visiblePermissionRows.map((permission) =>
+        normalizeId(permission.moduleId ?? permission.ModuleId ?? "")
+      )
+    );
+    const currentPermissions = sortPermissions(
+      permissionsRef.current.filter((permission) =>
+        visibleModuleIds.has(normalizeId(permission.moduleId ?? permission.ModuleId ?? ""))
+      )
+    ).map((permission) =>
     normalizeScreenPermissionRow(permission, { strictAccess: true })
     );
 
@@ -946,6 +1017,16 @@ function ScreenPermissions() {
                   <dt>Role ID</dt>
                   <dd>{currentRoleId || "Pending"}</dd>
                 </div>
+                {selectedRole.departmentName ? (
+                  <div>
+                    <dt>Department</dt>
+                    <dd>{selectedRole.departmentName}</dd>
+                  </div>
+                ) : null}
+                <div>
+                  <dt>Suite</dt>
+                  <dd>{SUITE_META[roleEffectiveSuite]?.label || roleEffectiveSuite}</dd>
+                </div>
               </>
             }
           </dl>
@@ -1034,6 +1115,21 @@ function ScreenPermissions() {
           </button>
         </div> :
       null}
+
+      {roleEffectiveSuite === "Logistics" && !isLogisticsEnabled ? (
+        <div
+          className="sidebar-status-panel"
+          style={{ marginBottom: 16, borderColor: "#f59e0b", background: "rgba(245, 158, 11, 0.08)" }}>
+          <div className="sidebar-status-copy">
+            <div>
+              <div className="sidebar-status-title">Logistics Suite Disabled for Tenant</div>
+              <div className="sidebar-status-text">
+                Logistics modules are currently disabled by SuperAdmin for this organization. Shared modules remain configurable below.
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div className="permission-suite-bar">
         <div className="permission-suite-tabs" role="tablist" aria-label="Module Suites">

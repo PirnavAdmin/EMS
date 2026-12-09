@@ -4,6 +4,15 @@ import { API_ENDPOINTS } from "../api/endpoints";
 export const getDepartments = (config = {}) =>
   api.get(API_ENDPOINTS.departments.list, config);
 
+export const getDepartmentRoots = (config = {}) =>
+  api.get(API_ENDPOINTS.departments.roots, config);
+
+export const getDepartmentChildren = (parentId, config = {}) =>
+  api.get(API_ENDPOINTS.departments.children(parentId), config);
+
+export const getDepartmentTree = (config = {}) =>
+  api.get(API_ENDPOINTS.departments.tree, config);
+
 export const getDepartmentById = (departmentId, config = {}) =>
   api.get(API_ENDPOINTS.departments.byId(departmentId), config);
 

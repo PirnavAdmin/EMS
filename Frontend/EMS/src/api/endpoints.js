@@ -150,6 +150,7 @@ export const API = {
     ADMIN_PERMISSION: {
         SAVE: "/AdminPermission/save",
         GET: (adminId) => `/AdminPermission/${adminId}`,
+        CATALOG: "/AdminPermission/catalog",
         AUDIT_LOGS: (adminId) => `/AdminPermission/${adminId}/audit-logs`,
         AUDIT_LOGS_STATUS: (adminId) => `/AdminPermission/${adminId}/audit-logs-status`,
         ALLOWED_MODULES: "/AdminPermission/allowed-modules",
@@ -256,6 +257,9 @@ export const API = {
     // ================= DEPARTMENTS =================
     DEPARTMENTS: {
         LIST: "/Departments",
+        ROOTS: "/Departments/roots",
+        CHILDREN: (parentId) => `/Departments/children/${parentId}`,
+        TREE: "/Departments/tree",
         CREATE: "/Departments",
         GET_BY_ID: (id) => `/Departments/${id}`,
         UPDATE: (id) => `/Departments/${id}`,
@@ -970,6 +974,7 @@ export const API_ENDPOINTS = {
         auditLogs: API.ADMIN_PERMISSION.AUDIT_LOGS,
         auditLogsStatus: API.ADMIN_PERMISSION.AUDIT_LOGS_STATUS,
         allowedModules: API.ADMIN_PERMISSION.ALLOWED_MODULES,
+        catalog: API.ADMIN_PERMISSION.CATALOG,
     },
     auditLogs: {
         list: API.AUDIT_LOGS.LIST,
@@ -988,6 +993,9 @@ export const API_ENDPOINTS = {
     userDashboard: API.DASHBOARD.USER,
     departments: {
         list: API.DEPARTMENTS.LIST,
+        roots: API.DEPARTMENTS.ROOTS,
+        children: API.DEPARTMENTS.CHILDREN,
+        tree: API.DEPARTMENTS.TREE,
         byId: API.DEPARTMENTS.GET_BY_ID,
     },
     employees: {

@@ -1,4 +1,4 @@
-﻿using EmployeeManagementSystem.Authorization;
+using EmployeeManagementSystem.Authorization;
 using EmployeeManagementSystem.Constants;
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.Interfaces;

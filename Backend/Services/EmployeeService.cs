@@ -1,4 +1,4 @@
-﻿using ClosedXML.Excel;
+using ClosedXML.Excel;
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.DTOs;
 using EmployeeManagementSystem.Helpers;
@@ -42,11 +42,41 @@ namespace EmployeeManagementSystem.Services
             _adminAuthorization = adminAuthorization;
         }
 
+        private static HashSet<int> CollectRelatedDepartmentIds(
+            IEnumerable<int> targetDepartmentIds,
+            List<Department> allDepartments)
+        {
+            var lookup = allDepartments.ToDictionary(d => d.Id);
+            var allowed = new HashSet<int>();
+
+            foreach (var targetId in targetDepartmentIds)
+            {
+                if (allowed.Add(targetId))
+                {
+                    // Walk up ancestors (Logistics -> HR includes Logistics)
+                    int? cursor = lookup.TryGetValue(targetId, out var current)
+                        ? current.ParentDepartmentId
+                        : null;
+                    var visited = new HashSet<int> { targetId };
+                    while (cursor.HasValue &&
+                           visited.Add(cursor.Value) &&
+                           lookup.TryGetValue(cursor.Value, out var ancestor))
+                    {
+                        allowed.Add(ancestor.Id);
+                        cursor = ancestor.ParentDepartmentId;
+                    }
+                }
+            }
+
+            return allowed;
+        }
+
         private async Task<Role> ResolveAndValidateRoleForDepartmentAsync(
             string? roleName,
             int? roleId,
             string? departmentName,
-            int? orgId)
+            int? orgId,
+            int? departmentId = null)
         {
             Role? role = null;
 
@@ -74,21 +104,36 @@ namespace EmployeeManagementSystem.Services
             if (!role.IsActive)
                 throw new Exception($"Role '{role.Name}' is inactive.");
 
-            if (!string.IsNullOrWhiteSpace(departmentName) && role.DepartmentId.HasValue)
+            if (role.DepartmentId.HasValue &&
+                ModuleSuiteHelper.NormalizeRoleSuite(role.SuiteType) != "Shared")
             {
-                var trimmedDeptName = departmentName.Trim().ToLower();
-                var dept = await _context.Departments
+                var allDepartments = await _context.Departments
                     .AsNoTracking()
-                    .FirstOrDefaultAsync(d =>
-                        d.DepartmentName != null &&
-                        d.DepartmentName.ToLower() == trimmedDeptName &&
-                        (!orgId.HasValue || orgId.Value <= 0 || d.OrganizationId == orgId.Value || d.OrganizationId == 0));
+                    .Where(d => !orgId.HasValue || orgId.Value <= 0 || d.OrganizationId == orgId.Value || d.OrganizationId == 0)
+                    .ToListAsync();
 
-                if (dept != null &&
-                    role.DepartmentId.Value != dept.Id &&
-                    !string.Equals(role.SuiteType, "Shared", StringComparison.OrdinalIgnoreCase))
+                var candidateDeptIds = new List<int>();
+                if (departmentId.HasValue && departmentId.Value > 0)
                 {
-                    throw new Exception($"Role '{role.Name}' belongs to a different department and cannot be assigned to '{departmentName}'.");
+                    if (allDepartments.Any(d => d.Id == departmentId.Value))
+                        candidateDeptIds.Add(departmentId.Value);
+                }
+                else if (!string.IsNullOrWhiteSpace(departmentName))
+                {
+                    var trimmedDeptName = departmentName.Trim().ToLower();
+                    candidateDeptIds.AddRange(
+                        allDepartments
+                            .Where(d => d.DepartmentName != null && d.DepartmentName.ToLower() == trimmedDeptName)
+                            .Select(d => d.Id));
+                }
+
+                if (candidateDeptIds.Any())
+                {
+                    var allowedDeptIds = CollectRelatedDepartmentIds(candidateDeptIds, allDepartments);
+                    if (!allowedDeptIds.Contains(role.DepartmentId.Value))
+                    {
+                        throw new Exception($"Role '{role.Name}' belongs to a different department and cannot be assigned to '{departmentName}'.");
+                    }
                 }
             }
 
@@ -102,19 +147,28 @@ namespace EmployeeManagementSystem.Services
         {
             var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, user);
 
-            int? resolvedDeptId = departmentId;
-            if (!resolvedDeptId.HasValue && !string.IsNullOrWhiteSpace(departmentName))
+            var allDepartments = await _context.Departments
+                .AsNoTracking()
+                .Where(d => !orgId.HasValue || orgId.Value <= 0 || d.OrganizationId == orgId.Value || d.OrganizationId == 0)
+                .ToListAsync();
+
+            var candidateDeptIds = new List<int>();
+            if (departmentId.HasValue && departmentId.Value > 0)
+            {
+                candidateDeptIds.Add(departmentId.Value);
+            }
+            else if (!string.IsNullOrWhiteSpace(departmentName))
             {
                 var normalizedName = departmentName.Trim().ToLower();
-                resolvedDeptId = await _context.Departments
-                    .AsNoTracking()
-                    .Where(d =>
-                        d.DepartmentName != null &&
-                        d.DepartmentName.ToLower() == normalizedName &&
-                        (!orgId.HasValue || orgId.Value <= 0 || d.OrganizationId == orgId.Value || d.OrganizationId == 0))
-                    .Select(d => (int?)d.Id)
-                    .FirstOrDefaultAsync();
+                candidateDeptIds.AddRange(
+                    allDepartments
+                        .Where(d => d.DepartmentName != null && d.DepartmentName.ToLower() == normalizedName)
+                        .Select(d => d.Id));
             }
+
+            HashSet<int>? allowedDeptIds = candidateDeptIds.Any()
+                ? CollectRelatedDepartmentIds(candidateDeptIds, allDepartments)
+                : null;
 
             var rolesQuery = _context.Roles
                 .AsNoTracking()
@@ -125,31 +179,69 @@ namespace EmployeeManagementSystem.Services
                 rolesQuery = rolesQuery.Where(r => r.OrganizationId == null || r.OrganizationId == orgId.Value);
             }
 
-            if (resolvedDeptId.HasValue)
-            {
-                rolesQuery = rolesQuery.Where(r =>
-                    r.DepartmentId == resolvedDeptId.Value ||
-                    r.DepartmentId == null ||
-                    (r.SuiteType != null && r.SuiteType.ToLower() == "shared"));
-            }
-
-            return await (
-                from r in rolesQuery
-                join d in _context.Departments.AsNoTracking()
-                    on r.DepartmentId equals d.Id into deptJoin
-                from d in deptJoin.DefaultIfEmpty()
-                orderby r.Name
-                select new RoleResponseDto
+            var activeRoles = await rolesQuery
+                .OrderBy(r => r.Name)
+                .Select(r => new
                 {
-                    Id = r.RoleId,
-                    Name = r.Name,
-                    IsActive = r.IsActive,
-                    DepartmentId = r.DepartmentId,
-                    DepartmentName = d != null ? d.DepartmentName : null,
-                    SuiteType = string.IsNullOrWhiteSpace(r.SuiteType) ? "HRMS" : r.SuiteType,
+                    r.RoleId,
+                    r.Name,
+                    r.IsActive,
+                    r.DepartmentId,
+                    r.SuiteType,
                     UsersCount = _context.Employees.Count(e => e.RoleId == r.RoleId && (!orgId.HasValue || e.OrganizationId == orgId.Value))
-                }
-            ).ToListAsync();
+                })
+                .ToListAsync();
+
+            var deptLookup = allDepartments.ToDictionary(d => d.Id);
+
+            return activeRoles
+                .Where(r =>
+                    allowedDeptIds == null ||
+                    !r.DepartmentId.HasValue ||
+                    allowedDeptIds.Contains(r.DepartmentId.Value) ||
+                    ModuleSuiteHelper.NormalizeRoleSuite(r.SuiteType) == "Shared")
+                .Select(r =>
+                {
+                    Department? direct = null;
+                    Department? parent = null;
+                    if (r.DepartmentId.HasValue && deptLookup.TryGetValue(r.DepartmentId.Value, out var d))
+                    {
+                        direct = d;
+                        if (d.ParentDepartmentId.HasValue)
+                            deptLookup.TryGetValue(d.ParentDepartmentId.Value, out parent);
+                    }
+
+                    var root = direct;
+                    var visited = new HashSet<int>();
+                    while (root != null && root.ParentDepartmentId.HasValue &&
+                           visited.Add(root.Id) &&
+                           deptLookup.TryGetValue(root.ParentDepartmentId.Value, out var ancestor))
+                    {
+                        root = ancestor;
+                    }
+
+                    var displayName = direct == null
+                        ? null
+                        : (parent != null && !string.IsNullOrWhiteSpace(parent.DepartmentName)
+                            ? $"{parent.DepartmentName} / {direct.DepartmentName}"
+                            : direct.DepartmentName);
+
+                    return new RoleResponseDto
+                    {
+                        Id = r.RoleId,
+                        Name = r.Name,
+                        IsActive = r.IsActive,
+                        DepartmentId = r.DepartmentId,
+                        DepartmentName = displayName,
+                        ParentDepartmentId = direct?.ParentDepartmentId,
+                        ParentDepartmentName = parent?.DepartmentName,
+                        RootDepartmentId = root?.Id,
+                        RootDepartmentName = root?.DepartmentName,
+                        SuiteType = ModuleSuiteHelper.NormalizeRoleSuite(r.SuiteType),
+                        UsersCount = r.UsersCount
+                    };
+                })
+                .ToList();
         }
 
         // ✅ ADD EMPLOYEE
@@ -304,7 +396,8 @@ namespace EmployeeManagementSystem.Services
                     dto.RoleName,
                     dto.RoleId,
                     dto.Department,
-                    admin.OrganizationId);
+                    admin.OrganizationId,
+                    dto.DepartmentId);
 
 
 
@@ -637,7 +730,8 @@ namespace EmployeeManagementSystem.Services
                 dto.RoleName,
                 dto.RoleId,
                 dto.Department,
-                employee.OrganizationId);
+                employee.OrganizationId,
+                dto.DepartmentId);
 
             // ✅ UPDATE FIELDS
             employee.Name = dto.Name;

@@ -57,9 +57,71 @@ namespace EmployeeManagementSystem.Services
             return await _masterDb.OrganizationModulePermissions
                 .AsNoTracking()
                 .AnyAsync(p =>
-                    p.OrganizationCode == orgCode &&
+                    p.OrganizationCode.ToLower() == orgCode.ToLower() &&
                     p.ModuleKey.ToUpper() == "LOGISTICS" &&
                     p.IsEnabled);
+        }
+
+        private async Task<string> ResolveRoleEffectiveSuiteAsync(Role role, int? orgId)
+        {
+            if (!string.IsNullOrWhiteSpace(role.SuiteType))
+            {
+                var explicitSuite = ModuleSuiteHelper.NormalizeRoleSuite(role.SuiteType);
+                if (role.DepartmentId.HasValue)
+                {
+                    var depts = await _context.Departments
+                        .AsNoTracking()
+                        .Where(d => !orgId.HasValue || orgId.Value <= 0 || d.OrganizationId == orgId.Value || d.OrganizationId == 0)
+                        .Select(d => new { d.Id, d.ParentDepartmentId, d.DepartmentName })
+                        .ToListAsync();
+
+                    var lookup = depts.ToDictionary(d => d.Id);
+                    if (lookup.TryGetValue(role.DepartmentId.Value, out var current))
+                    {
+                        var visited = new HashSet<int>();
+                        while (current.ParentDepartmentId.HasValue &&
+                               visited.Add(current.Id) &&
+                               lookup.TryGetValue(current.ParentDepartmentId.Value, out var parent))
+                        {
+                            current = parent;
+                        }
+
+                        if (string.Equals(role.SuiteType.Trim(), "HRMS", StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(current.DepartmentName?.Trim(), "Logistics", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return "Logistics";
+                        }
+                    }
+                }
+
+                return explicitSuite;
+            }
+
+            if (role.DepartmentId.HasValue)
+            {
+                var depts = await _context.Departments
+                    .AsNoTracking()
+                    .Where(d => !orgId.HasValue || orgId.Value <= 0 || d.OrganizationId == orgId.Value || d.OrganizationId == 0)
+                    .Select(d => new { d.Id, d.ParentDepartmentId, d.DepartmentName })
+                    .ToListAsync();
+
+                var lookup = depts.ToDictionary(d => d.Id);
+                if (lookup.TryGetValue(role.DepartmentId.Value, out var current))
+                {
+                    var visited = new HashSet<int>();
+                    while (current.ParentDepartmentId.HasValue &&
+                           visited.Add(current.Id) &&
+                           lookup.TryGetValue(current.ParentDepartmentId.Value, out var parent))
+                    {
+                        current = parent;
+                    }
+
+                    if (string.Equals(current.DepartmentName?.Trim(), "Logistics", StringComparison.OrdinalIgnoreCase))
+                        return "Logistics";
+                }
+            }
+
+            return "HRMS";
         }
 
         // Save Permissions (RoleName based)
@@ -187,11 +249,13 @@ namespace EmployeeManagementSystem.Services
 
             // =====================================================
             // 5. REMOVE EXISTING ROLE PERMISSIONS
-            // ONLY FOR MODULES CONTROLLED BY THIS ADMIN
+            // ONLY FOR MODULES SUBMITTED IN THIS SAVE REQUEST
+            // (Preserves saved permissions belonging to other suites)
             // =====================================================
 
-            var allowedModuleIds = adminAllowedPermissions
+            var submittedModuleIds = dto.Modules
                 .Select(x => x.ModuleId)
+                .Distinct()
                 .ToList();
 
 
@@ -199,7 +263,7 @@ namespace EmployeeManagementSystem.Services
                 .Where(rp =>
                     rp.RoleId == role.RoleId &&
                     (!orgId.HasValue || rp.OrganizationId == orgId.Value) &&
-                    allowedModuleIds.Contains(rp.ModuleId))
+                    submittedModuleIds.Contains(rp.ModuleId))
                 .ToListAsync();
 
 
@@ -307,21 +371,15 @@ namespace EmployeeManagementSystem.Services
 
 
             // =====================================================
-            // 4. GET ONLY ALLOWED MODULE DETAILS
+            // 4. GET ALLOWED MODULE DETAILS FILTERED BY ROLE SUITE
             // =====================================================
 
             bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(orgId);
+            string roleSuite = await ResolveRoleEffectiveSuiteAsync(role, orgId);
 
-            var modulesQuery = _context.Modules
+            var allAllowedModules = await _context.Modules
                 .AsNoTracking()
-                .Where(m => allowedModuleIds.Contains(m.ModuleId));
-
-            if (!isLogisticsEnabled)
-            {
-                modulesQuery = modulesQuery.Where(m => m.Suite != "Logistics");
-            }
-
-            var modules = await modulesQuery
+                .Where(m => allowedModuleIds.Contains(m.ModuleId))
                 .OrderBy(m => m.DisplayOrder)
                 .ThenBy(m => m.ModuleId)
                 .ToListAsync();
@@ -359,6 +417,26 @@ namespace EmployeeManagementSystem.Services
                     .ToListAsync();
             }
 
+            var modules = allAllowedModules
+                .Where(m =>
+                {
+                    if (ModuleSuiteHelper.IsModuleVisibleForRoleSuite(m.Suite, m.ModuleId, roleSuite, isLogisticsEnabled))
+                        return true;
+
+                    if (roleSuite == "Shared")
+                    {
+                        var existingPerm = rolePermissions.FirstOrDefault(rp => rp.ModuleId == m.ModuleId);
+                        if (existingPerm != null && existingPerm.CanAccess)
+                        {
+                            var normalizedSuite = ModuleSuiteHelper.NormalizeModuleSuite(m.Suite, m.ModuleId);
+                            return normalizedSuite != "Logistics" || isLogisticsEnabled;
+                        }
+                    }
+
+                    return false;
+                })
+                .ToList();
+
 
             // =====================================================
             // 6. MERGE
@@ -378,7 +456,7 @@ namespace EmployeeManagementSystem.Services
 
                     Type = module.Type,
 
-                    Suite = string.IsNullOrWhiteSpace(module.Suite) ? "HRMS" : module.Suite,
+                    Suite = ModuleSuiteHelper.NormalizeModuleSuite(module.Suite, module.ModuleId),
 
                     Category = module.Category,
 
@@ -520,15 +598,22 @@ namespace EmployeeManagementSystem.Services
             }
 
             bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(orgId);
+            var role = await _context.Roles
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.RoleId == roleId);
+            string roleSuite = role != null
+                ? await ResolveRoleEffectiveSuiteAsync(role, orgId)
+                : "HRMS";
 
             var data = dataList
-                .Where(rp => rp.Module != null && (isLogisticsEnabled || rp.Module.Suite != "Logistics"))
+                .Where(rp => rp.Module != null &&
+                    ModuleSuiteHelper.IsModuleVisibleForRoleSuite(rp.Module.Suite, rp.Module.ModuleId, roleSuite, isLogisticsEnabled))
                 .Select(rp => new
                 {
                     ModuleId = rp.Module.ModuleId,
                     ModuleName = rp.Module.ModuleName,
                     Type = rp.Module.Type,
-                    Suite = string.IsNullOrWhiteSpace(rp.Module.Suite) ? "HRMS" : rp.Module.Suite,
+                    Suite = ModuleSuiteHelper.NormalizeModuleSuite(rp.Module.Suite, rp.Module.ModuleId),
                     Category = rp.Module.Category,
                     DisplayOrder = rp.Module.DisplayOrder,
                     CanAccess = rp.CanAccess,

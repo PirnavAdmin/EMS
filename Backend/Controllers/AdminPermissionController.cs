@@ -84,6 +84,14 @@ namespace EmployeeManagementSystem.Controllers
             }
         }
 
+        [Authorize]
+        [HttpGet("catalog")]
+        public async Task<IActionResult> GetModuleCatalog()
+        {
+            var result = await _service.GetModuleCatalogAsync();
+            return Ok(result);
+        }
+
         [HttpGet("{adminId}")]
         public async Task<IActionResult> GetPermissions(int adminId)
         {

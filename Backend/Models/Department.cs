@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
@@ -27,6 +27,9 @@ public class Department
 
     [Column("Department_Id")]
     public string? Department_Id { get; set; }
+
+    [Column("ParentDepartmentId")]
+    public int? ParentDepartmentId { get; set; }
 
     [Column("CreatedAt")]
     public DateTime? CreatedAt { get; set; }

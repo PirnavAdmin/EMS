@@ -19,14 +19,42 @@ namespace EmployeeManagementSystem.Services
             _httpContextAccessor = httpContextAccessor;
         }
 
-        private static string NormalizeSuiteType(string? suiteType)
+        private static string NormalizeSuiteType(string? suiteType) =>
+            ModuleSuiteHelper.NormalizeRoleSuite(suiteType);
+
+        private async Task<List<Department>> GetTenantDepartmentsAsync(int? orgId)
         {
-            var normalized = (suiteType ?? string.Empty).Trim();
-            if (string.Equals(normalized, "Logistics", StringComparison.OrdinalIgnoreCase))
-                return "Logistics";
-            if (string.Equals(normalized, "Shared", StringComparison.OrdinalIgnoreCase))
-                return "Shared";
-            return "HRMS";
+            var deptQuery = _context.Departments.AsNoTracking();
+            if (orgId.HasValue && orgId.Value > 0)
+            {
+                deptQuery = deptQuery.Where(d => d.OrganizationId == orgId.Value || d.OrganizationId == 0);
+            }
+            return await deptQuery.ToListAsync();
+        }
+
+        private static (Department? Direct, Department? Parent, Department? Root) ResolveHierarchy(
+            int? departmentId,
+            Dictionary<int, Department> deptLookup)
+        {
+            if (!departmentId.HasValue || !deptLookup.TryGetValue(departmentId.Value, out var direct))
+                return (null, null, null);
+
+            Department? directParent = null;
+            if (direct.ParentDepartmentId.HasValue && deptLookup.TryGetValue(direct.ParentDepartmentId.Value, out var p))
+            {
+                directParent = p;
+            }
+
+            var root = direct;
+            var visited = new HashSet<int> { direct.Id };
+            while (root.ParentDepartmentId.HasValue &&
+                   deptLookup.TryGetValue(root.ParentDepartmentId.Value, out var ancestor) &&
+                   visited.Add(ancestor.Id))
+            {
+                root = ancestor;
+            }
+
+            return (direct, directParent, root);
         }
 
         private async Task ValidateDepartmentForTenantAsync(int? departmentId, int? orgId)
@@ -78,39 +106,88 @@ namespace EmployeeManagementSystem.Services
             var user = _httpContextAccessor.HttpContext?.User;
             var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, user);
 
-            var query = _context.Roles.AsNoTracking();
+            var rolesQuery = _context.Roles.AsNoTracking();
             if (orgId.HasValue && orgId.Value > 0)
             {
-                query = query.Where(r => r.OrganizationId == null || r.OrganizationId == orgId.Value);
-            }
-
-            if (departmentId.HasValue)
-            {
-                query = query.Where(r => r.DepartmentId == departmentId.Value);
+                rolesQuery = rolesQuery.Where(r => r.OrganizationId == null || r.OrganizationId == orgId.Value);
             }
 
             if (!string.IsNullOrWhiteSpace(suiteType))
             {
                 var normalizedSuite = NormalizeSuiteType(suiteType);
-                query = query.Where(r => (r.SuiteType ?? "HRMS").ToLower() == normalizedSuite.ToLower());
+                rolesQuery = rolesQuery.Where(r => (r.SuiteType ?? "HRMS").ToLower() == normalizedSuite.ToLower());
             }
 
-            return await (
-                from r in query
-                join d in _context.Departments.AsNoTracking()
-                    on r.DepartmentId equals d.Id into deptJoin
-                from d in deptJoin.DefaultIfEmpty()
-                select new RoleResponseDto
+            var departments = await GetTenantDepartmentsAsync(orgId);
+            var deptLookup = departments.ToDictionary(d => d.Id);
+
+            HashSet<int>? matchingDeptIds = null;
+            if (departmentId.HasValue)
+            {
+                matchingDeptIds = new HashSet<int> { departmentId.Value };
+                var (_, _, root) = ResolveHierarchy(departmentId.Value, deptLookup);
+                if (root != null)
+                    matchingDeptIds.Add(root.Id);
+
+                // Also include all descendants if filtering by a parent department
+                bool added = true;
+                while (added)
+                {
+                    added = false;
+                    foreach (var d in departments)
+                    {
+                        if (d.ParentDepartmentId.HasValue && matchingDeptIds.Contains(d.ParentDepartmentId.Value))
+                        {
+                            if (matchingDeptIds.Add(d.Id))
+                                added = true;
+                        }
+                    }
+                }
+            }
+
+            var rawRoles = await rolesQuery
+                .Select(r => new
+                {
+                    r.RoleId,
+                    r.Name,
+                    r.IsActive,
+                    r.DepartmentId,
+                    r.SuiteType,
+                    UsersCount = _context.Employees.Count(e => e.RoleId == r.RoleId && (!orgId.HasValue || e.OrganizationId == orgId.Value))
+                })
+                .ToListAsync();
+
+            if (matchingDeptIds != null)
+            {
+                rawRoles = rawRoles
+                    .Where(r => r.DepartmentId.HasValue && matchingDeptIds.Contains(r.DepartmentId.Value))
+                    .ToList();
+            }
+
+            return rawRoles.Select(r =>
+            {
+                var (direct, parent, root) = ResolveHierarchy(r.DepartmentId, deptLookup);
+                var displayName = direct == null
+                    ? null
+                    : (parent != null && !string.IsNullOrWhiteSpace(parent.DepartmentName)
+                        ? $"{parent.DepartmentName} / {direct.DepartmentName}"
+                        : direct.DepartmentName);
+
+                return new RoleResponseDto
                 {
                     Id = r.RoleId,
                     Name = r.Name,
                     IsActive = r.IsActive,
                     DepartmentId = r.DepartmentId,
-                    DepartmentName = d != null ? d.DepartmentName : null,
-                    SuiteType = string.IsNullOrWhiteSpace(r.SuiteType) ? "HRMS" : r.SuiteType,
-                    UsersCount = _context.Employees.Count(e => e.RoleId == r.RoleId && (!orgId.HasValue || e.OrganizationId == orgId.Value))
-                }
-            ).ToListAsync();
+                    DepartmentName = displayName,
+                    ParentDepartmentId = direct?.ParentDepartmentId,
+                    ParentDepartmentName = parent?.DepartmentName,
+                    RootDepartmentId = root?.Id,
+                    RootDepartmentName = root?.DepartmentName,
+                    SuiteType = NormalizeSuiteType(r.SuiteType),
+                    UsersCount = r.UsersCount
+                };
+            }).ToList();
         }
 
         public async Task<Role?> UpdateRole(int roleId, CreateRoleDto dto)

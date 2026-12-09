@@ -630,3 +630,68 @@ body {
   filter: none !important;
 }
 
+.dept-parent-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dept-card-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.dept-hierarchy-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface-info-soft, rgba(37, 99, 235, 0.1));
+  color: var(--theme-info-strong, #1d4ed8);
+}
+
+.dept-hierarchy-badge.sub {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+}
+
+.dept-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-muted, #f8fafc);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dept-expand-btn:hover {
+  border-color: var(--primary);
+}
+
+.dept-subdepartments {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 18px;
+  border-left: 2px solid var(--border-soft);
+  margin-left: 10px;
+}
+
+.dept-subcard {
+  min-height: 170px;
+  padding: 16px;
+  border-radius: 14px;
+}
+
+

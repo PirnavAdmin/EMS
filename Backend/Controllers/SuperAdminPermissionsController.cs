@@ -60,15 +60,20 @@ namespace EmployeeManagementSystem.Controllers
             if (string.IsNullOrWhiteSpace(orgCode) || string.IsNullOrWhiteSpace(dto.ModuleKey))
                 return BadRequest(new { message = "Organization code and module key are required." });
 
+            var normalizedKey = dto.ModuleKey.Trim().ToUpperInvariant();
+            var normalizedOrgCode = orgCode.Trim();
+
             var perm = await _masterDb.OrganizationModulePermissions
-                .FirstOrDefaultAsync(p => p.OrganizationCode == orgCode && p.ModuleKey == dto.ModuleKey);
+                .FirstOrDefaultAsync(p =>
+                    p.OrganizationCode.ToLower() == normalizedOrgCode.ToLower() &&
+                    p.ModuleKey.ToUpper() == normalizedKey);
 
             if (perm == null)
             {
                 perm = new OrganizationModulePermission
                 {
-                    OrganizationCode = orgCode,
-                    ModuleKey = dto.ModuleKey.ToUpper(),
+                    OrganizationCode = normalizedOrgCode,
+                    ModuleKey = normalizedKey,
                     IsEnabled = dto.IsEnabled,
                     UpdatedAt = DateTime.UtcNow
                 };
@@ -76,6 +81,7 @@ namespace EmployeeManagementSystem.Controllers
             }
             else
             {
+                perm.ModuleKey = normalizedKey;
                 perm.IsEnabled = dto.IsEnabled;
                 perm.UpdatedAt = DateTime.UtcNow;
             }
@@ -85,9 +91,9 @@ namespace EmployeeManagementSystem.Controllers
             return Ok(new
             {
                 success = true,
-                message = $"Module '{dto.ModuleKey}' for organization '{orgCode}' set to {(dto.IsEnabled ? "ENABLED" : "DISABLED")}.",
-                organizationCode = orgCode,
-                moduleKey = dto.ModuleKey,
+                message = $"Module '{normalizedKey}' for organization '{normalizedOrgCode}' set to {(dto.IsEnabled ? "ENABLED" : "DISABLED")}.",
+                organizationCode = normalizedOrgCode,
+                moduleKey = normalizedKey,
                 isEnabled = dto.IsEnabled
             });
         }
@@ -105,18 +111,48 @@ namespace EmployeeManagementSystem.Controllers
                 return Ok(new
                 {
                     organizationCode = orgCode ?? string.Empty,
-                    modules = new Dictionary<string, bool>()
+                    isSuperAdminCatalog = true,
+                    coreHrmsEnabled = true,
+                    sharedEnabled = true,
+                    logisticsEnabled = true,
+                    modules = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["HRMS"] = true,
+                        ["SHARED"] = true
+                    }
                 });
             }
 
-            var permissions = await _masterDb.OrganizationModulePermissions
-                .Where(p => p.OrganizationCode == orgCode)
-                .ToDictionaryAsync(p => p.ModuleKey, p => p.IsEnabled);
+            var rawPermissions = await _masterDb.OrganizationModulePermissions
+                .AsNoTracking()
+                .Where(p => p.OrganizationCode.ToLower() == orgCode.ToLower())
+                .ToListAsync();
+
+            var modules = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            foreach (var permission in rawPermissions)
+            {
+                var key = (permission.ModuleKey ?? string.Empty).Trim().ToUpperInvariant();
+                if (!string.IsNullOrEmpty(key))
+                {
+                    modules[key] = permission.IsEnabled;
+                }
+            }
+
+            modules["HRMS"] = true;
+            modules["SHARED"] = true;
+            if (!modules.ContainsKey("LOGISTICS"))
+            {
+                modules["LOGISTICS"] = false;
+            }
 
             return Ok(new
             {
                 organizationCode = orgCode,
-                modules = permissions
+                isSuperAdminCatalog = false,
+                coreHrmsEnabled = true,
+                sharedEnabled = true,
+                logisticsEnabled = modules["LOGISTICS"],
+                modules
             });
         }
     }

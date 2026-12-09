@@ -2,6 +2,7 @@
 using EmployeeManagementSystem.Constants;
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.DTOs;
+using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.Interfaces;
 using EmployeeManagementSystem.Models;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +29,7 @@ namespace EmployeeManagementSystem.Services
             _tenantProvider = tenantProvider;
         }
 
-        private async Task<bool> IsLogisticsEnabledForTenantAsync(int? organizationId)
+        private async Task<(string? OrgCode, bool IsLogisticsEnabled)> ResolveTenantLogisticsStateAsync(int? organizationId)
         {
             string? orgCode = null;
             if (organizationId.HasValue && organizationId.Value > 0)
@@ -52,15 +53,17 @@ namespace EmployeeManagementSystem.Services
 
             if (string.IsNullOrWhiteSpace(orgCode))
             {
-                return false;
+                return (null, false);
             }
 
-            return await _masterDb.OrganizationModulePermissions
+            var isEnabled = await _masterDb.OrganizationModulePermissions
                 .AsNoTracking()
                 .AnyAsync(p =>
-                    p.OrganizationCode == orgCode &&
+                    p.OrganizationCode.ToLower() == orgCode.ToLower() &&
                     p.ModuleKey.ToUpper() == "LOGISTICS" &&
                     p.IsEnabled);
+
+            return (orgCode, isEnabled);
         }
 
         public async Task<string> SavePermissions(SaveAdminPermissionDto dto)
@@ -138,50 +141,107 @@ namespace EmployeeManagementSystem.Services
             if (admin == null)
                 throw new Exception("Admin not found.");
 
-            bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(admin.OrganizationId);
+            var (_, isLogisticsEnabled) = await ResolveTenantLogisticsStateAsync(admin.OrganizationId);
 
-            var allowedModulesQuery =
+            var rawAllowedModules = await (
                 from permission in _context.AdminPermissions.AsNoTracking()
-
                 join module in _context.Modules.AsNoTracking()
                     on permission.ModuleId equals module.ModuleId
-
                 where permission.AdminId == adminId
                       && permission.CanAccess == true
-                      && (isLogisticsEnabled || module.Suite != "Logistics")
-
                 orderby module.DisplayOrder, module.ModuleId
-
                 select new
                 {
-                    ModuleId = module.ModuleId,
-                    ModuleName = module.ModuleName,
-                    Type = module.Type,
-                    Suite = module.Suite,
-                    Category = module.Category,
-                    DisplayOrder = module.DisplayOrder,
+                    module.ModuleId,
+                    module.ModuleName,
+                    module.Type,
+                    module.Suite,
+                    module.Category,
+                    module.DisplayOrder,
+                    permission.CanAccess,
+                    permission.CanView,
+                    permission.CanAdd,
+                    permission.CanEdit,
+                    permission.CanDelete,
+                    permission.CanApprove,
+                    permission.CanReject,
+                    permission.CanAssign,
+                    permission.CanDispatch,
+                    permission.CanClose,
+                    permission.CanExport,
+                    permission.CanDownload
+                }
+            ).ToListAsync();
 
-                    CanAccess = permission.CanAccess,
-                    CanView = permission.CanView,
-                    CanAdd = permission.CanAdd,
-                    CanEdit = permission.CanEdit,
-                    CanDelete = permission.CanDelete,
-                    CanApprove = permission.CanApprove,
-                    CanReject = permission.CanReject,
-                    CanAssign = permission.CanAssign,
-                    CanDispatch = permission.CanDispatch,
-                    CanClose = permission.CanClose,
-                    CanExport = permission.CanExport,
-                    CanDownload = permission.CanDownload
-                };
-
-            var allowedModules = await allowedModulesQuery.ToListAsync();
+            var allowedModules = rawAllowedModules
+                .Where(m => isLogisticsEnabled ||
+                    ModuleSuiteHelper.NormalizeModuleSuite(m.Suite, m.ModuleId) != "Logistics")
+                .Select(m => new
+                {
+                    m.ModuleId,
+                    m.ModuleName,
+                    m.Type,
+                    Suite = ModuleSuiteHelper.NormalizeModuleSuite(m.Suite, m.ModuleId),
+                    m.Category,
+                    m.DisplayOrder,
+                    m.CanAccess,
+                    m.CanView,
+                    m.CanAdd,
+                    m.CanEdit,
+                    m.CanDelete,
+                    m.CanApprove,
+                    m.CanReject,
+                    m.CanAssign,
+                    m.CanDispatch,
+                    m.CanClose,
+                    m.CanExport,
+                    m.CanDownload
+                })
+                .ToList();
 
             return new
             {
                 AdminId = admin.Id,
                 AdminEmail = admin.Email,
                 Modules = allowedModules
+            };
+        }
+
+        public async Task<object> GetModuleCatalogAsync()
+        {
+            await GetOrCreateAuditLogsModuleIdAsync();
+
+            var modules = await _context.Modules
+                .AsNoTracking()
+                .OrderBy(m => m.DisplayOrder)
+                .ThenBy(m => m.ModuleId)
+                .ToListAsync();
+
+            var result = modules.Select(module => new
+            {
+                module.ModuleId,
+                module.ModuleName,
+                module.Type,
+                Suite = ModuleSuiteHelper.NormalizeModuleSuite(module.Suite, module.ModuleId),
+                module.Category,
+                module.DisplayOrder,
+                CanAccess = false,
+                CanView = false,
+                CanAdd = false,
+                CanEdit = false,
+                CanDelete = false,
+                CanApprove = false,
+                CanReject = false,
+                CanAssign = false,
+                CanDispatch = false,
+                CanClose = false,
+                CanExport = false,
+                CanDownload = false
+            }).ToList();
+
+            return new
+            {
+                Modules = result
             };
         }
 
@@ -196,16 +256,12 @@ namespace EmployeeManagementSystem.Services
 
             await GetOrCreateAuditLogsModuleIdAsync();
 
-            bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(admin.OrganizationId);
+            var (orgCode, isLogisticsEnabled) = await ResolveTenantLogisticsStateAsync(admin.OrganizationId);
 
-            // 2. Get ALL modules (excluding Logistics if disabled for tenant)
-            var modulesQuery = _context.Modules.AsNoTracking();
-            if (!isLogisticsEnabled)
-            {
-                modulesQuery = modulesQuery.Where(m => m.Suite != "Logistics");
-            }
-
-            var modules = await modulesQuery
+            // 2. SuperAdmin receives full module catalog (Core HRMS, Logistics, Shared)
+            // regardless of whether Logistics is enabled for the selected tenant.
+            var modules = await _context.Modules
+                .AsNoTracking()
                 .OrderBy(m => m.DisplayOrder)
                 .ThenBy(m => m.ModuleId)
                 .ToListAsync();
@@ -227,7 +283,7 @@ namespace EmployeeManagementSystem.Services
                     ModuleId = module.ModuleId,
                     ModuleName = module.ModuleName,
                     Type = module.Type,
-                    Suite = string.IsNullOrWhiteSpace(module.Suite) ? "HRMS" : module.Suite,
+                    Suite = ModuleSuiteHelper.NormalizeModuleSuite(module.Suite, module.ModuleId),
                     Category = module.Category,
                     DisplayOrder = module.DisplayOrder,
 
@@ -250,6 +306,9 @@ namespace EmployeeManagementSystem.Services
             {
                 AdminId = adminId,
                 AdminEmail = admin.Email,
+                OrganizationId = admin.OrganizationId,
+                OrganizationCode = orgCode ?? string.Empty,
+                IsLogisticsEnabled = isLogisticsEnabled,
                 Modules = result
             };
         }

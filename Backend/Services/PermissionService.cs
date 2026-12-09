@@ -1,5 +1,7 @@
-﻿using EmployeeManagementSystem.Data;
+using EmployeeManagementSystem.Data;
+using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.Interfaces;
+using EmployeeManagementSystem.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 
@@ -51,9 +53,51 @@ namespace EmployeeManagementSystem.Services
             return await _masterDb.OrganizationModulePermissions
                 .AsNoTracking()
                 .AnyAsync(p =>
-                    p.OrganizationCode == orgCode &&
+                    p.OrganizationCode.ToLower() == orgCode.ToLower() &&
                     p.ModuleKey.ToUpper() == "LOGISTICS" &&
                     p.IsEnabled);
+        }
+
+        private async Task<string> ResolveRoleSuiteAsync(int? roleId, int? orgId)
+        {
+            if (!roleId.HasValue || roleId.Value <= 0)
+                return "HRMS";
+
+            var role = await _context.Roles
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.RoleId == roleId.Value);
+
+            if (role == null)
+                return "HRMS";
+
+            var explicitSuite = ModuleSuiteHelper.NormalizeRoleSuite(role.SuiteType);
+            if (role.DepartmentId.HasValue &&
+                (string.IsNullOrWhiteSpace(role.SuiteType) ||
+                 string.Equals(role.SuiteType.Trim(), "HRMS", StringComparison.OrdinalIgnoreCase)))
+            {
+                var depts = await _context.Departments
+                    .AsNoTracking()
+                    .Where(d => !orgId.HasValue || orgId.Value <= 0 || d.OrganizationId == orgId.Value || d.OrganizationId == 0)
+                    .Select(d => new { d.Id, d.ParentDepartmentId, d.DepartmentName })
+                    .ToListAsync();
+
+                var lookup = depts.ToDictionary(d => d.Id);
+                if (lookup.TryGetValue(role.DepartmentId.Value, out var current))
+                {
+                    var visited = new HashSet<int>();
+                    while (current.ParentDepartmentId.HasValue &&
+                           visited.Add(current.Id) &&
+                           lookup.TryGetValue(current.ParentDepartmentId.Value, out var parent))
+                    {
+                        current = parent;
+                    }
+
+                    if (string.Equals(current.DepartmentName?.Trim(), "Logistics", StringComparison.OrdinalIgnoreCase))
+                        return "Logistics";
+                }
+            }
+
+            return explicitSuite;
         }
 
         private static bool EvaluatePermissionAction(
@@ -99,6 +143,7 @@ namespace EmployeeManagementSystem.Services
                 return new List<object>();
 
             bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(employee.OrganizationId);
+            string roleSuite = await ResolveRoleSuiteAsync(employee.RoleId, employee.OrganizationId);
 
             // Default Role Permissions (tenant-specific with null fallback)
             var allRolePermissions = await _context.RolePermissions
@@ -125,11 +170,10 @@ namespace EmployeeManagementSystem.Services
             // Merge Role + User Permissions
             foreach (var rp in rolePermissions)
             {
-                if (!isLogisticsEnabled && string.Equals(rp.Module?.Suite, "Logistics", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
                 var up = userPermissions.FirstOrDefault(x => x.ModuleId == rp.ModuleId);
                 var mod = up?.Module ?? rp.Module;
+                if (!ModuleSuiteHelper.IsModuleVisibleForRoleSuite(mod?.Suite, rp.ModuleId, roleSuite, isLogisticsEnabled))
+                    continue;
 
                 merged.Add((
                     mod?.DisplayOrder ?? 0,
@@ -139,7 +183,7 @@ namespace EmployeeManagementSystem.Services
                         ModuleId = rp.ModuleId,
                         ModuleName = mod?.ModuleName,
                         Type = mod?.Type,
-                        Suite = string.IsNullOrWhiteSpace(mod?.Suite) ? "HRMS" : mod!.Suite,
+                        Suite = ModuleSuiteHelper.NormalizeModuleSuite(mod?.Suite, rp.ModuleId),
                         Category = mod?.Category,
                         DisplayOrder = mod?.DisplayOrder ?? 0,
 
@@ -164,7 +208,7 @@ namespace EmployeeManagementSystem.Services
                 if (rolePermissions.Any(r => r.ModuleId == up.ModuleId))
                     continue;
 
-                if (!isLogisticsEnabled && string.Equals(up.Module?.Suite, "Logistics", StringComparison.OrdinalIgnoreCase))
+                if (!ModuleSuiteHelper.IsModuleVisibleForRoleSuite(up.Module?.Suite, up.ModuleId, roleSuite, isLogisticsEnabled))
                     continue;
 
                 merged.Add((
@@ -175,7 +219,7 @@ namespace EmployeeManagementSystem.Services
                         ModuleId = up.ModuleId,
                         ModuleName = up.Module?.ModuleName,
                         Type = up.Module?.Type,
-                        Suite = string.IsNullOrWhiteSpace(up.Module?.Suite) ? "HRMS" : up.Module!.Suite,
+                        Suite = ModuleSuiteHelper.NormalizeModuleSuite(up.Module?.Suite, up.ModuleId),
                         Category = up.Module?.Category,
                         DisplayOrder = up.Module?.DisplayOrder ?? 0,
 
@@ -234,7 +278,7 @@ namespace EmployeeManagementSystem.Services
                     .FirstOrDefaultAsync(a => a.Id == adminId);
 
                 if (targetModule != null &&
-                    string.Equals(targetModule.Suite, "Logistics", StringComparison.OrdinalIgnoreCase) &&
+                    ModuleSuiteHelper.NormalizeModuleSuite(targetModule.Suite, targetModule.ModuleId) == "Logistics" &&
                     !await IsLogisticsEnabledForTenantAsync(admin?.OrganizationId))
                 {
                     return false;
@@ -288,9 +332,10 @@ namespace EmployeeManagementSystem.Services
             if (employee == null)
                 return false;
 
-            if (targetModule != null &&
-                string.Equals(targetModule.Suite, "Logistics", StringComparison.OrdinalIgnoreCase) &&
-                !await IsLogisticsEnabledForTenantAsync(employee.OrganizationId))
+            bool isLogisticsEnabled = await IsLogisticsEnabledForTenantAsync(employee.OrganizationId);
+            string roleSuite = await ResolveRoleSuiteAsync(employee.RoleId, employee.OrganizationId);
+
+            if (!ModuleSuiteHelper.IsModuleVisibleForRoleSuite(targetModule?.Suite, moduleId, roleSuite, isLogisticsEnabled))
             {
                 return false;
             }

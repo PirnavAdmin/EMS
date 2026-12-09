@@ -1,4 +1,4 @@
-﻿public class DepartmentDto
+public class DepartmentDto
 {
     public int Id { get; set; }
     public string? DepartmentName { get; set; }
@@ -8,4 +8,5 @@
     public string? Status { get; set; }
     public String? Department_Id { get; set; }
     public int? OrganizationId { get; set; }
+    public int? ParentDepartmentId { get; set; }
 }

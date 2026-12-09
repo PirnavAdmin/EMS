@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { FaTimes, FaUsers } from "react-icons/fa";
+import { FaChevronDown, FaChevronRight, FaTimes, FaUsers } from "react-icons/fa";
 import { toastSuccess, toastError } from "@/components/common/Toast/toastService";
 import "./Departments.css";
 
@@ -16,7 +16,8 @@ const EMPTY_DEPARTMENT_FORM = {
   name: "",
   head: "",
   building: "",
-  status: ""
+  status: "",
+  parentDepartmentId: ""
 };
 
 const normalizeDepartmentName = (value) =>
@@ -157,6 +158,9 @@ function Departments() {
 
   const [newDept, setNewDept] =
   useState(EMPTY_DEPARTMENT_FORM);
+
+  const [expandedParents, setExpandedParents] =
+  useState({});
 
   //--------------------------------------------------
   // FETCH DEPARTMENTS
@@ -348,6 +352,86 @@ function Departments() {
   selectedDept,
   normalizedEmployees]
   );
+
+  const departmentHierarchy = useMemo(() => {
+    const byId = new Map();
+    departments.forEach((dept) => {
+      const id = Number(dept?.id ?? getDepartmentRecordId(dept));
+      if (Number.isFinite(id) && id > 0) {
+        byId.set(id, dept);
+      }
+    });
+
+    const childrenByParentId = new Map();
+    const roots = [];
+
+    departments.forEach((dept) => {
+      const parentIdRaw = dept?.parentDepartmentId ?? dept?.ParentDepartmentId ?? null;
+      const parentId = parentIdRaw !== null && parentIdRaw !== undefined && parentIdRaw !== ""
+        ? Number(parentIdRaw)
+        : null;
+
+      if (parentId && byId.has(parentId)) {
+        if (!childrenByParentId.has(parentId)) {
+          childrenByParentId.set(parentId, []);
+        }
+        childrenByParentId.get(parentId).push(dept);
+      } else {
+        roots.push(dept);
+      }
+    });
+
+    return { roots, childrenByParentId, byId };
+  }, [departments]);
+
+  const blockedParentIds = useMemo(() => {
+    const blocked = new Set();
+    if (!editId) {
+      return blocked;
+    }
+
+    const editNumericId = Number(editId);
+    if (!Number.isFinite(editNumericId)) {
+      return blocked;
+    }
+
+    const stack = [editNumericId];
+    while (stack.length > 0) {
+      const currentId = stack.pop();
+      if (blocked.has(currentId)) {
+        continue;
+      }
+      blocked.add(currentId);
+      const children = departmentHierarchy.childrenByParentId.get(currentId) || [];
+      children.forEach((child) => {
+        const childId = Number(child?.id ?? getDepartmentRecordId(child));
+        if (Number.isFinite(childId)) {
+          stack.push(childId);
+        }
+      });
+    }
+
+    return blocked;
+  }, [departmentHierarchy.childrenByParentId, editId]);
+
+  const parentDepartmentOptions = useMemo(
+    () =>
+      departments.filter((dept) => {
+        const id = Number(dept?.id ?? getDepartmentRecordId(dept));
+        return Number.isFinite(id) && !blockedParentIds.has(id);
+      }),
+    [blockedParentIds, departments]
+  );
+
+  const toggleParentExpand = (parentId) => {
+    setExpandedParents((prev) => {
+      const currentlyExpanded = prev[parentId] !== false;
+      return {
+        ...prev,
+        [parentId]: !currentlyExpanded
+      };
+    });
+  };
 
   //--------------------------------------------------
   // VALIDATION
@@ -556,7 +640,7 @@ function Departments() {
   // OPEN MODAL
   //--------------------------------------------------
 
-  const openCreateModal = () => {
+  const openCreateModal = (defaultParentId = "") => {
 
     setEditId(null);
 
@@ -564,9 +648,10 @@ function Departments() {
 
     setHeadSearch("");
 
-    setNewDept(
-      EMPTY_DEPARTMENT_FORM
-    );
+    setNewDept({
+      ...EMPTY_DEPARTMENT_FORM,
+      parentDepartmentId: defaultParentId ? String(defaultParentId) : ""
+    });
 
     setShowModal(true);
 
@@ -632,6 +717,11 @@ function Departments() {
     if (!validateForm(trimmed))
     return;
 
+    const resolvedParentId =
+    trimmed.parentDepartmentId !== "" && trimmed.parentDepartmentId !== null && trimmed.parentDepartmentId !== undefined
+      ? Number(trimmed.parentDepartmentId)
+      : null;
+
     const payload = {
 
       departmentName: trimmed.name,
@@ -642,7 +732,9 @@ function Departments() {
 
       building: trimmed.building,
 
-      status: trimmed.status
+      status: trimmed.status,
+
+      parentDepartmentId: Number.isFinite(resolvedParentId) ? resolvedParentId : null
 
     };
 
@@ -660,6 +752,7 @@ function Departments() {
             membersCount: trimmedDepartmentMembers.length,
             building: trimmed.building,
             status: trimmed.status,
+            parentDepartmentId: Number.isFinite(resolvedParentId) ? resolvedParentId : null,
             id: editId
           },
           {
@@ -748,7 +841,12 @@ function Departments() {
       dept.building || "",
 
       status:
-      dept.status || ""
+      dept.status || "",
+
+      parentDepartmentId:
+      dept.parentDepartmentId ?? dept.ParentDepartmentId ?
+      String(dept.parentDepartmentId ?? dept.ParentDepartmentId) :
+      ""
 
     });
 
@@ -914,226 +1012,153 @@ function Departments() {
 
         <button
           className="add-btn"
-          onClick={openCreateModal}>
+          onClick={() => openCreateModal("")}>
           
 
           + Add Department
 
         </button>
 
-
-
       </div>
-
-
 
       {/* GRID */}
 
-
-
       <div className="dept-grid">
 
+        {departmentHierarchy.roots.map((dept, index) => {
 
-
-        {departments.map((dept, index) => {
-
+          const numericDeptId = Number(getDepartmentRecordId(dept));
           const departmentCardId =
           getDepartmentRecordId(
             dept
           ) ||
           `${dept.departmentName || "department"}-${index}`;
 
-          const deptEmployees =
-          normalizedEmployees.filter(
-            (emp) =>
-            normalizeDepartmentName(
-              emp.department
-            ) ===
-            normalizeDepartmentName(
-              dept.departmentName
-            )
-          );
+          const subDepartments = Number.isFinite(numericDeptId)
+            ? departmentHierarchy.childrenByParentId.get(numericDeptId) || []
+            : [];
+          const isExpanded = expandedParents[departmentCardId] !== false;
 
-          return (
+          const renderDepartmentCard = (cardDept, { isSubDepartment = false, parentName = "" } = {}) => {
+            const cardId =
+            getDepartmentRecordId(cardDept) ||
+            `${cardDept.departmentName || "department"}-${isSubDepartment ? "sub" : "root"}`;
 
-            <div
-              className="dept-card"
-              key={departmentCardId}
-              onClick={() =>
-              setSelectedDept(dept)
-              }>
-              
+            const cardEmployees = normalizedEmployees.filter(
+              (emp) =>
+              normalizeDepartmentName(emp.department) ===
+              normalizeDepartmentName(cardDept.departmentName)
+            );
 
+            return (
+              <div
+                className={`dept-card ${isSubDepartment ? "dept-subcard" : ""}`}
+                key={cardId}
+                onClick={() => setSelectedDept(cardDept)}>
 
+                <div className="dept-menu-wrapper">
+                  <button
+                    className="dept-menu-btn"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setActiveMenu(activeMenu === cardId ? null : cardId);
+                    }}>
+                    ⋮
+                  </button>
 
-              <div className="dept-menu-wrapper">
-
-
-
-                <button
-                  className="dept-menu-btn"
-                  onClick={(event) => {
-
-                    event.stopPropagation();
-
-                    setActiveMenu(
-                      activeMenu ===
-                      departmentCardId ?
-                      null :
-                      departmentCardId
-                    );
-
-                  }}>
-                  
-
-                  ⋮
-
-
-
-                </button>
-
-
-
-                {activeMenu ===
-                departmentCardId &&
-
-                <div
-                  className="dept-popup-menu"
-                  onClick={(event) =>
-                  event.stopPropagation()
-                  }>
-                  
-
-
-
+                  {activeMenu === cardId &&
+                  <div
+                    className="dept-popup-menu"
+                    onClick={(event) => event.stopPropagation()}>
+                      {!isSubDepartment &&
                       <button
-                    onClick={() =>
-                    handleEdit(dept)
-                    }>
-                    
-
+                        onClick={() => {
+                          setActiveMenu(null);
+                          openCreateModal(getDepartmentRecordId(cardDept));
+                        }}>
+                        + Sub-Dept
+                      </button>}
+                      <button onClick={() => handleEdit(cardDept)}>
                         Edit
-
                       </button>
-
-
-
                       <button
-                    className="delete"
-                    onClick={() =>
-                    handleDeleteClick(
-                      dept
-                    )
-                    }>
-                    
-
+                        className="delete"
+                        onClick={() => handleDeleteClick(cardDept)}>
                         Delete
-
                       </button>
-
-
-
-                    </div>
-
-                }
-
-
-
-              </div>
-
-
-
-              <div className="dept-top">
-
-
-
-                <div className="dept-icon">
-
-                  <FaUsers />
-
+                    </div>}
                 </div>
 
+                <div className="dept-top">
+                  <div className="dept-icon">
+                    <FaUsers />
+                  </div>
+                  <span
+                    className={
+                    cardDept.status === "Active" ?
+                    "dept-status active" :
+                    "dept-status inactive"
+                    }>
+                    {cardDept.status}
+                  </span>
+                </div>
 
+                <div className="dept-card-meta-row">
+                  <span className={`dept-hierarchy-badge ${isSubDepartment ? "sub" : ""}`}>
+                    {isSubDepartment ?
+                    `Sub-Dept${parentName ? ` · ${parentName}` : ""}` :
+                    "Main Department"}
+                  </span>
+                </div>
 
-                <span
-                  className={
-                  dept.status ===
-                  "Active" ?
-                  "dept-status active" :
-                  "dept-status inactive"
-                  }>
-                  
+                <h3 title={cardDept.departmentName}>
+                  {cardDept.departmentName}
+                </h3>
 
-                  {dept.status}
+                <p className="dept-head" title={cardDept.departmentHead}>
+                  Head: {cardDept.departmentHead}
+                </p>
 
-                </span>
+                {!isSubDepartment && subDepartments.length > 0 &&
+                <button
+                  type="button"
+                  className="dept-expand-btn"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleParentExpand(departmentCardId);
+                  }}>
+                  {isExpanded ? <FaChevronDown /> : <FaChevronRight />}
+                  <span>
+                    {subDepartments.length}{" "}
+                    {subDepartments.length === 1 ? "Sub-Department" : "Sub-Departments"}
+                  </span>
+                </button>}
 
-
-
+                <div className="dept-footer">
+                  <span>👥 {cardEmployees.length} members</span>
+                  <span>📍 {cardDept.building}</span>
+                </div>
               </div>
+            );
+          };
 
+          return (
+            <div className="dept-parent-column" key={departmentCardId}>
+              {renderDepartmentCard(dept, { isSubDepartment: false })}
 
-
-              <h3
-                title={
-                dept.departmentName
-                }>
-                
-
-                {dept.departmentName}
-
-              </h3>
-
-
-
-              <p
-                className="dept-head"
-                title={
-                dept.departmentHead
-                }>
-                
-
-                Head:
-
-                {" "}
-
-                {
-                dept.departmentHead
-                }
-
-              </p>
-
-
-
-              <div className="dept-footer">
-
-
-
-                <span>
-
-                  👥 {deptEmployees.length} members
-
-                </span>
-
-
-
-                <span>
-
-                  📍 {dept.building}
-
-                </span>
-
-
-
-              </div>
-
-
-
-            </div>);
+              {subDepartments.length > 0 && isExpanded &&
+              <div className="dept-subdepartments">
+                {subDepartments.map((subDept) =>
+                  renderDepartmentCard(subDept, {
+                    isSubDepartment: true,
+                    parentName: dept.departmentName || ""
+                  })
+                )}
+              </div>}
+            </div>
+          );
 
         })}
-
-
 
       </div>
 
@@ -1231,6 +1256,38 @@ function Departments() {
 
 
 
+            </div>
+
+            {/* PARENT DEPARTMENT */}
+
+            <div className="dept-field-group">
+              <label htmlFor="dept-parent-select">
+                Parent Department (Optional)
+              </label>
+
+              <select
+                id="dept-parent-select"
+                name="parentDepartmentId"
+                value={newDept.parentDepartmentId}
+                onChange={handleChange}>
+                <option value="">None (Main Department)</option>
+                {parentDepartmentOptions.map((parentOption) => {
+                  const optId = String(getDepartmentRecordId(parentOption) ?? parentOption.id ?? "");
+                  const parentOfOptId = parentOption.parentDepartmentId ?? parentOption.ParentDepartmentId;
+                  const parentOfOpt = parentOfOptId
+                    ? departmentHierarchy.byId.get(Number(parentOfOptId))
+                    : null;
+                  const optLabel = parentOfOpt?.departmentName
+                    ? `${parentOfOpt.departmentName} → ${parentOption.departmentName}`
+                    : parentOption.departmentName;
+
+                  return (
+                    <option key={optId} value={optId}>
+                      {optLabel}
+                    </option>
+                  );
+                })}
+              </select>
             </div>
 
 

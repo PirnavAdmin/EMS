@@ -1,4 +1,4 @@
-﻿namespace EmployeeManagementSystem.Constants
+namespace EmployeeManagementSystem.Constants
 {
     public static class ModuleIds
     {

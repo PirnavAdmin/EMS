@@ -6,14 +6,16 @@ import React, {
   useEffect,
   useMemo,
   useRef,
-  useState } from
-"react";
+  useState
+} from
+  "react";
 import { ticketPermissionMatches } from "../TicketManagement/ticketConfig";
 import {
   clearEmployeePermissionCache,
   getEmployeePermissionErrorMessage,
-  isEmployeePermissionAuthFailure } from
-"../services/employeePermissionService";
+  isEmployeePermissionAuthFailure
+} from
+  "../services/employeePermissionService";
 import { fetchPermissionModules } from "../services/permissionService";
 import {
   clearAuthData,
@@ -28,8 +30,9 @@ import {
   getStoredRole,
   getStoredRoleName,
   getStoredToken,
-  persistRolePermissions } from
-"../utils/authStorage";
+  persistRolePermissions
+} from
+  "../utils/authStorage";
 import {
   isEmployee,
   isAdmin,
@@ -37,16 +40,17 @@ import {
   isRolePermissionRole,
   modulePermissionMatches,
   resolveAuthRole,
-  normalizePermissionList } from
-"../utils/authorization";
+  normalizePermissionList
+} from
+  "../utils/authorization";
 
 const EmployeePermissionContext = createContext(null);
 
 const normalizeModuleName = (value) =>
-String(value ?? "").
-trim().
-toLowerCase().
-replace(/[^a-z0-9]/g, "");
+  String(value ?? "").
+    trim().
+    toLowerCase().
+    replace(/[^a-z0-9]/g, "");
 
 const matchesModule = (permission, moduleName) => {
   const permissionName = String(
@@ -112,7 +116,7 @@ const normalizeSnapshot = (snapshot = {}) => {
 };
 
 const isPermissionScope = (roleValue) =>
-isEmployee(roleValue) || isRolePermissionRole(roleValue);
+  isEmployee(roleValue) || isRolePermissionRole(roleValue);
 
 const readCachedSnapshot = (roleValue = "") => {
   const modules = getStoredPermissions(roleValue);
@@ -135,10 +139,10 @@ const readCachedSnapshot = (roleValue = "") => {
 };
 
 const resolvePermission = (permissions, moduleName) =>
-permissions.find((permission) => matchesModule(permission, moduleName)) || null;
+  permissions.find((permission) => matchesModule(permission, moduleName)) || null;
 
 const resolvePermissionRole = () =>
-resolveAuthRole(getStoredRole() || getStoredRoleName() || "user", "user");
+  resolveAuthRole(getStoredRole() || getStoredRoleName() || "user", "user");
 
 export const EmployeePermissionProvider = ({ children }) => {
   const initialAuthSnapshot = getAuthenticatedUserSnapshot();
@@ -151,24 +155,24 @@ export const EmployeePermissionProvider = ({ children }) => {
     "user"
   );
   const initialLoginType =
-  initialAuthSnapshot.loginType || getStoredLoginType() || "";
+    initialAuthSnapshot.loginType || getStoredLoginType() || "";
   const initialPermissionLoginType =
-  initialLoginType || (
-  isSuperAdmin(initialRole) ?
-  "super-admin" :
-  isPermissionScope(initialRole) ?
-  "user" :
-  "");
+    initialLoginType || (
+      isSuperAdmin(initialRole) ?
+        "super-admin" :
+        isPermissionScope(initialRole) ?
+          "user" :
+          "");
   const initialSnapshot = readCachedSnapshot(initialRole);
   const hasCachedPermissions = Boolean(initialSnapshot?.modules?.length);
   const hasSyncedPermissionsRef = useRef(false);
   const [status, setStatus] = useState(
     () =>
-    initialAuthSnapshot.token &&
-    initialPermissionLoginType === "user" &&
-    !hasCachedPermissions ?
-    "loading" :
-    "ready"
+      initialAuthSnapshot.token &&
+        initialPermissionLoginType === "user" &&
+        !hasCachedPermissions ?
+        "loading" :
+        "ready"
   );
   const [error, setError] = useState("");
   const [errorStatus, setErrorStatus] = useState(0);
@@ -198,12 +202,12 @@ export const EmployeePermissionProvider = ({ children }) => {
   const isLoading = status === "loading";
   const isReady = status === "ready";
   const resolvedLoginType =
-  getStoredLoginType() || (
-  isSuperAdmin(role) ?
-  "super-admin" :
-  isPermissionScope(role) ?
-  "user" :
-  "");
+    getStoredLoginType() || (
+      isSuperAdmin(role) ?
+        "super-admin" :
+        isPermissionScope(role) ?
+          "user" :
+          "");
 
   const syncAuthState = useCallback(() => {
     const authSnapshot = getAuthenticatedUserSnapshot();
@@ -217,7 +221,7 @@ export const EmployeePermissionProvider = ({ children }) => {
     );
     const normalizedUser = authSnapshot.user || null;
     const normalizedRefreshToken =
-    authSnapshot.refreshToken || getStoredRefreshToken() || "";
+      authSnapshot.refreshToken || getStoredRefreshToken() || "";
 
     setToken(authSnapshot.token || "");
     setRole(normalizedRole);
@@ -266,14 +270,14 @@ export const EmployeePermissionProvider = ({ children }) => {
 
   const canAccessModule = useCallback(
     (moduleName) =>
-    isPermissionScope(role) &&
-    resolvePermission(allowedModules, moduleName)?.canAccess === true,
+      isPermissionScope(role) &&
+      resolvePermission(allowedModules, moduleName)?.canAccess === true,
     [allowedModules, role]
   );
 
   const getPermissionForModule = useCallback(
     (moduleName) =>
-    isPermissionScope(role) ? resolvePermission(allowedModules, moduleName) : null,
+      isPermissionScope(role) ? resolvePermission(allowedModules, moduleName) : null,
     [allowedModules, role]
   );
 
@@ -366,27 +370,27 @@ export const EmployeePermissionProvider = ({ children }) => {
         currentRole
       ).trim();
       const currentLoginType =
-      authSnapshot.loginType || getStoredLoginType() || "";
+        authSnapshot.loginType || getStoredLoginType() || "";
       const currentRoleId =
-      authSnapshot.roleId ||
-      authSnapshot.user?.roleId ||
-      authSnapshot.user?.RoleId ||
-      getStoredAuthValue("roleId") ||
-      "";
+        authSnapshot.roleId ||
+        authSnapshot.user?.roleId ||
+        authSnapshot.user?.RoleId ||
+        getStoredAuthValue("roleId") ||
+        "";
       const resolvedLoginType =
-      currentLoginType || (
-      isSuperAdmin(currentRole) ?
-      "super-admin" :
-      isPermissionScope(currentRole) ?
-      "user" :
-      "");
+        currentLoginType || (
+          isSuperAdmin(currentRole) ?
+            "super-admin" :
+            isPermissionScope(currentRole) ?
+              "user" :
+              "");
       const isSuperAdminRole =
-      resolvedLoginType === "super-admin" ? true : resolvedLoginType ? false : isSuperAdmin(currentRole);
+        resolvedLoginType === "super-admin" ? true : resolvedLoginType ? false : isSuperAdmin(currentRole);
       const isAdminRole =
-      resolvedLoginType === "admin" ? true : resolvedLoginType ? false : isAdmin(currentRole);
+        resolvedLoginType === "admin" ? true : resolvedLoginType ? false : isAdmin(currentRole);
       const isUserRole =
-      resolvedLoginType === "user" ||
-      !currentLoginType && !isAdminRole && !isSuperAdminRole && Boolean(currentRole);
+        resolvedLoginType === "user" ||
+        !currentLoginType && !isAdminRole && !isSuperAdminRole && Boolean(currentRole);
 
       if (isAdminRole || isSuperAdminRole) {
 
@@ -427,7 +431,7 @@ export const EmployeePermissionProvider = ({ children }) => {
         const apiModules = Array.isArray(modules) ? modules : [];
         const storedModulesBeforeWrite = getStoredPermissions(currentRole);
         const modulesToPersist =
-        apiModules.length > 0 ? apiModules : storedModulesBeforeWrite;
+          apiModules.length > 0 ? apiModules : storedModulesBeforeWrite;
 
         const snapshot = {
           roleId: currentRoleId || authSnapshot.roleId || "",
@@ -443,9 +447,9 @@ export const EmployeePermissionProvider = ({ children }) => {
 
         const storedPermissions = getStoredPermissions(currentRole);
         const finalAllowedModules =
-        Array.isArray(storedPermissions) && storedPermissions.length > 0 ?
-        storedPermissions :
-        modulesToPersist;
+          Array.isArray(storedPermissions) && storedPermissions.length > 0 ?
+            storedPermissions :
+            modulesToPersist;
 
         return finalAllowedModules;
       } catch (fetchError) {
@@ -463,8 +467,8 @@ export const EmployeePermissionProvider = ({ children }) => {
           getEmployeePermissionErrorMessage(
             fetchError,
             errorStatusCode === 403 ?
-            "You do not have permission to access this resource." :
-            "Unable to load your assigned modules."
+              "You do not have permission to access this resource." :
+              "Unable to load your assigned modules."
           )
         );
 
@@ -476,16 +480,15 @@ export const EmployeePermissionProvider = ({ children }) => {
 
   useEffect(() => {
     if (
-    !token ||
-    resolvedLoginType !== "user" ||
-    hasSyncedPermissionsRef.current ||
-    allowedModules.length > 0)
-    {
+      !token ||
+      resolvedLoginType !== "user" ||
+      hasSyncedPermissionsRef.current ||
+      allowedModules.length > 0) {
       return undefined;
     }
 
     const timer = window.setTimeout(() => {
-      void refreshPermissions({ force: true }).catch(() => {});
+      void refreshPermissions({ force: true }).catch(() => { });
     }, 0);
 
     return () => window.clearTimeout(timer);
@@ -539,50 +542,52 @@ export const EmployeePermissionProvider = ({ children }) => {
       clearPermissionState,
       authenticatedRole: role,
       selectedPermissionFlow:
-      resolvedLoginType === "admin" ?
-      "admin-permission" :
-      resolvedLoginType === "super-admin" ?
-      "superadmin-bypass" :
-      resolvedLoginType === "user" ?
-      "role-permission" :
-      "no-permission-api"
+        resolvedLoginType === "admin" ?
+          "admin-permission" :
+          resolvedLoginType === "super-admin" ?
+            "superadmin-bypass" :
+            resolvedLoginType === "user" ?
+              "role-permission" :
+              "no-permission-api"
     }),
     [
-    allowedModules,
-    canAccessModule,
-    canAddModule,
-    canApproveModule,
-    canAssignModule,
-    canCloseModule,
-    canDeleteModule,
-    canDispatchModule,
-    canDownloadModule,
-    canEditModule,
-    canExportModule,
-    canRejectModule,
-    canViewModule,
-    clearPermissionState,
-    error,
-    errorStatus,
-    getPermissionForModule,
-    isAuthenticated,
-    isLoading,
-    isReady,
-    refreshPermissions,
-    refreshToken,
-    resolvedLoginType,
-    role,
-    status,
-    token,
-    user,
-    userEmail,
-    userId]
+      allowedModules,
+      canAccessModule,
+      canAddModule,
+      canApproveModule,
+      canAssignModule,
+      canCloseModule,
+      canDeleteModule,
+      canDispatchModule,
+      canDownloadModule,
+      canEditModule,
+      canExportModule,
+      canRejectModule,
+      canViewModule,
+      clearPermissionState,
+      error,
+      errorStatus,
+      getPermissionForModule,
+      isAuthenticated,
+      isLoading,
+      isReady,
+      refreshPermissions,
+      refreshToken,
+      resolvedLoginType,
+      role,
+      status,
+      token,
+      user,
+      userEmail,
+      userId]
 
   );
 
   return (
-    <EmployeePermissionContext.Provider value={value}>
-      {children}
+    <EmployeePermissionContext.Provider value={value}>
+
+      {children}
+
     </EmployeePermissionContext.Provider>);
 
 };

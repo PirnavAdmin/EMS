@@ -103,6 +103,7 @@ function Roles() {
         .map((dept) => ({
           id: dept.id ?? dept.Id ?? dept.departmentId ?? "",
           departmentName: dept.departmentName ?? dept.DepartmentName ?? dept.name ?? "",
+          parentDepartmentId: dept.parentDepartmentId ?? dept.ParentDepartmentId ?? null,
           status: dept.status ?? dept.Status ?? "Active",
         }))
         .filter((dept) => dept.id !== "" && dept.departmentName);
@@ -168,10 +169,20 @@ function Roles() {
     };
 
     if (name === "departmentId" && !isEdit) {
-      const matchedDept = departments.find(
-        (dept) => String(dept.id) === String(nextValue)
-      );
-      if (matchedDept?.departmentName?.toLowerCase().includes("logistics")) {
+      const deptMap = new Map(departments.map((d) => [String(d.id), d]));
+      let cursor = deptMap.get(String(nextValue)) || null;
+      const visited = new Set();
+      let isUnderLogistics = false;
+      while (cursor && !visited.has(String(cursor.id))) {
+        visited.add(String(cursor.id));
+        if (String(cursor.departmentName || "").toLowerCase().includes("logistics")) {
+          isUnderLogistics = true;
+          break;
+        }
+        cursor = cursor.parentDepartmentId ? deptMap.get(String(cursor.parentDepartmentId)) || null : null;
+      }
+
+      if (isUnderLogistics) {
         nextForm.suiteType = "Logistics";
       } else if (nextValue && nextForm.suiteType === "Logistics") {
         nextForm.suiteType = "HRMS";
@@ -295,7 +306,13 @@ function Roles() {
 
   const openRolePermissions = (role) => {
     navigate(`/roles/${encodeURIComponent(role.roleName)}`, {
-      state: { roleId: role.roleId, roleName: role.roleName }
+      state: {
+        roleId: role.roleId,
+        roleName: role.roleName,
+        departmentId: role.departmentId ?? null,
+        departmentName: role.departmentName ?? "",
+        suiteType: role.suiteType ?? "HRMS",
+      }
     });
   };
 
@@ -830,11 +847,20 @@ function Roles() {
                 value={rolesForm.departmentId}
                 onChange={handleRolesChange}>
                 <option value="">All / Shared (No specific department)</option>
-                {departments.map((dept) => (
-                  <option key={dept.id} value={String(dept.id)}>
-                    {dept.departmentName}
-                  </option>
-                ))}
+                {departments.map((dept) => {
+                  const parentDept = dept.parentDepartmentId
+                    ? departments.find((d) => String(d.id) === String(dept.parentDepartmentId))
+                    : null;
+                  const deptLabel = parentDept?.departmentName
+                    ? `${parentDept.departmentName} → ${dept.departmentName}`
+                    : dept.departmentName;
+
+                  return (
+                    <option key={dept.id} value={String(dept.id)}>
+                      {deptLabel}
+                    </option>
+                  );
+                })}
               </select>
 
             </div>

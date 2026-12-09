@@ -6,12 +6,14 @@ import "../Employees/EmployeeList.css";
 import "../Employees/ScreenPermissions/ScreenPermissions.css";
 import { TableSkeleton } from "../components/Skeletons";
 import { toastError, toastSuccess } from "../components/common/Toast/toastService";
+import api from "../api/axiosInstance";
+import { API_ENDPOINTS } from "../api/endpoints";
 import {
+  fetchAdminModuleCatalog,
   fetchAdminPermissionsByAdminId,
   getAdminPermissionErrorMessage,
   saveAdminPermissions } from
 "../services/adminPermissionService";
-import { fetchPermissionModules } from "../services/permissionService";
 import { getAuditLogsPermission, updateAuditLogsPermission } from "../services/auditLogsPermissionService";
 import {
   getAdmins,
@@ -39,34 +41,11 @@ const ALL_ACTIONS = [...CORE_ACTIONS, ...EXTENDED_ACTIONS];
 
 const SUITE_META = {
   HRMS: { key: "HRMS", label: "Core HRMS", badgeClass: "suite-hrms" },
-  Shared: { key: "Shared", label: "Shared Self-Service", badgeClass: "suite-shared" },
-  Logistics: { key: "Logistics", label: "Logistics Suite", badgeClass: "suite-logistics" }
+  Logistics: { key: "Logistics", label: "Logistics", badgeClass: "suite-logistics" },
+  Shared: { key: "Shared", label: "Shared", badgeClass: "suite-shared" }
 };
 
-const SUITE_ORDER = ["HRMS", "Shared", "Logistics"];
-
-const SHARED_MODULE_HINTS = new Set([
-  "dashboard",
-  "attendance",
-  "myattendance",
-  "leave",
-  "myleave",
-  "leaves",
-  "payslip",
-  "payslips",
-  "mypayslips",
-  "holidays",
-  "holiday",
-  "notifications",
-  "notification",
-  "mynotifications",
-  "mytickets",
-  "tickets",
-  "agreements",
-  "myagreements",
-  "profile",
-  "myprofile"
-]);
+const SUITE_ORDER = ["HRMS", "Logistics", "Shared"];
 
 const normalizeSuiteValue = (permission = {}) => {
   const rawSuite = String(permission?.suite ?? permission?.Suite ?? "").trim();
@@ -74,16 +53,21 @@ const normalizeSuiteValue = (permission = {}) => {
   const numericModuleId = Number(
     permission?.moduleId ?? permission?.ModuleId ?? permission?.screenId ?? 0
   );
-  const compactName = String(permission?.moduleName ?? permission?.ModuleName ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
 
-  if (normalized === "logistics" || (numericModuleId >= 1001 && numericModuleId <= 1099)) {
+  if (normalized === "logistics") {
     return "Logistics";
   }
 
-  if (normalized === "shared" || normalized === "shared self-service" || SHARED_MODULE_HINTS.has(compactName)) {
+  if (normalized === "shared" || normalized === "shared self-service" || normalized === "shared_self_service") {
     return "Shared";
+  }
+
+  if (normalized === "hrms" || normalized === "core hrms" || normalized === "core_hrms") {
+    return "HRMS";
+  }
+
+  if (numericModuleId >= 1001 && numericModuleId <= 1099) {
+    return "Logistics";
   }
 
   return "HRMS";
@@ -176,9 +160,12 @@ function SuperAdminPermissions() {
   const queryAdminId = normalizeId(searchParams.get("adminId"));
   const queryAdminEmail = normalizeId(searchParams.get("adminEmail"));
 
-  const { isLogisticsEnabled, refreshTenantFeatures } = useTenantFeatures();
+  const { refreshTenantFeatures } = useTenantFeatures();
   const [admins, setAdmins] = useState([]);
   const [selectedAdminId, setSelectedAdminId] = useState(queryAdminId);
+  const [selectedOrgCode, setSelectedOrgCode] = useState("");
+  const [tenantLogisticsEnabled, setTenantLogisticsEnabled] = useState(null);
+  const [togglingTenantLogistics, setTogglingTenantLogistics] = useState(false);
   const [permissions, setPermissions] = useState([]);
   const [moduleCatalog, setModuleCatalog] = useState([]);
   const [activeSuiteTab, setActiveSuiteTab] = useState("ALL");
@@ -224,12 +211,8 @@ function SuperAdminPermissions() {
   }, [queryAdminEmail, selectedAdmin, selectedAdminId]);
 
   const permissionRows = useMemo(() => sortPermissions(permissions), [permissions]);
-  const hasLogisticsRows = useMemo(
-    () => permissionRows.some((permission) => permission.suite === "Logistics"),
-    [permissionRows]
-  );
   const suiteCounts = useMemo(() => {
-    const counts = { ALL: permissionRows.length, HRMS: 0, Shared: 0, Logistics: 0 };
+    const counts = { ALL: permissionRows.length, HRMS: 0, Logistics: 0, Shared: 0 };
     permissionRows.forEach((permission) => {
       const suiteKey = permission.suite || "HRMS";
       counts[suiteKey] = (counts[suiteKey] || 0) + 1;
@@ -238,10 +221,9 @@ function SuperAdminPermissions() {
   }, [permissionRows]);
   const availableSuiteTabs = useMemo(() => {
     const tabs = [{ key: "ALL", label: "All Modules", count: suiteCounts.ALL }];
+    // SuperAdmin always sees all 3 suites (Core HRMS, Logistics, Shared),
+    // even when Logistics is currently disabled for the selected tenant.
     SUITE_ORDER.forEach((suiteKey) => {
-      if (suiteKey === "Logistics" && !isLogisticsEnabled && !hasLogisticsRows) {
-        return;
-      }
       tabs.push({
         key: suiteKey,
         label: SUITE_META[suiteKey]?.label || suiteKey,
@@ -249,7 +231,7 @@ function SuperAdminPermissions() {
       });
     });
     return tabs;
-  }, [hasLogisticsRows, isLogisticsEnabled, suiteCounts]);
+  }, [suiteCounts]);
   const filteredPermissionRows = useMemo(() => {
     if (activeSuiteTab === "ALL") {
       return permissionRows;
@@ -272,6 +254,8 @@ function SuperAdminPermissions() {
 
     if (!normalizedAdminId) {
       setPermissions([]);
+      setSelectedOrgCode("");
+      setTenantLogisticsEnabled(null);
       setAuditLogsPermission(null);
       setSavedAuditLogsPermission(null);
       setAuditLogsPermissionError("");
@@ -299,21 +283,62 @@ function SuperAdminPermissions() {
 
       const returnedPermissions = (Array.isArray(snapshot.permissions) ? snapshot.permissions : [])
         .filter((permission) => !isAuditLogsPermission(permission));
-      const returnedNames = new Set(returnedPermissions.map((item) => normalizeId(item.moduleName ?? item.ModuleName).toLowerCase()));
-      const catalogRows = catalog.filter((module) => !isAuditLogsPermission(module)).map((module) => ({
-        ...module,
-        canView: false,
-        canAdd: false,
-        canEdit: false,
-        canDelete: false,
-        canApprove: false,
-        canReject: false,
-        canAssign: false,
-        canDispatch: false,
-        canClose: false,
-        canExport: false,
-        canDownload: false,
-      })).filter((module) => !returnedNames.has(normalizeId(module.moduleName).toLowerCase()));
+      const resolvedOrgCode =
+        snapshot.organizationCode ||
+        normalizeId(selectedAdmin?.organizationCode ?? selectedAdmin?.OrganizationCode ?? "");
+      setSelectedOrgCode(resolvedOrgCode);
+      if (typeof snapshot.isLogisticsEnabled === "boolean") {
+        setTenantLogisticsEnabled(snapshot.isLogisticsEnabled);
+      } else if (resolvedOrgCode) {
+        try {
+          const orgPermResp = await api.get(API_ENDPOINTS.superAdminPermissions.byOrg(resolvedOrgCode), {
+            skipCache: true
+          });
+          const orgPerms = Array.isArray(orgPermResp?.data?.permissions)
+            ? orgPermResp.data.permissions
+            : [];
+          const logisticsRow = orgPerms.find(
+            (item) => String(item?.moduleKey ?? item?.ModuleKey ?? "").trim().toUpperCase() === "LOGISTICS"
+          );
+          setTenantLogisticsEnabled(Boolean(logisticsRow?.isEnabled ?? logisticsRow?.IsEnabled ?? false));
+        } catch {
+          setTenantLogisticsEnabled(null);
+        }
+      } else {
+        setTenantLogisticsEnabled(null);
+      }
+
+      const returnedIds = new Set(
+        returnedPermissions
+          .map((item) => normalizeModuleId(item))
+          .filter(Boolean)
+      );
+      const returnedNames = new Set(
+        returnedPermissions
+          .map((item) => normalizeId(item.moduleName ?? item.ModuleName).toLowerCase())
+          .filter(Boolean)
+      );
+      const catalogRows = catalog
+        .filter((module) => !isAuditLogsPermission(module))
+        .map((module) => ({
+          ...module,
+          canView: false,
+          canAdd: false,
+          canEdit: false,
+          canDelete: false,
+          canApprove: false,
+          canReject: false,
+          canAssign: false,
+          canDispatch: false,
+          canClose: false,
+          canExport: false,
+          canDownload: false,
+        }))
+        .filter((module) => {
+          const modId = normalizeModuleId(module);
+          const modName = normalizeId(module.moduleName).toLowerCase();
+          return (!modId || !returnedIds.has(modId)) && (!modName || !returnedNames.has(modName));
+        });
       const mappedPermissions = sortPermissions(
         [...returnedPermissions, ...catalogRows].map((permission) => normalizeAdminPermissionRow(permission))
       );
@@ -365,9 +390,9 @@ function SuperAdminPermissions() {
         const adminList = await getAdmins();
         let catalog = [];
         try {
-          catalog = await fetchPermissionModules();
+          catalog = await fetchAdminModuleCatalog();
         } catch {
-          // Permission rows can still be loaded if the module catalog is unavailable.
+          // Permission rows can still be loaded from the AdminPermission endpoint.
         }
 
         if (!isMounted) {
@@ -445,6 +470,35 @@ function SuperAdminPermissions() {
     }
 
     void loadPermissionsForAdmin(selectedAdminId);
+  };
+
+  const handleToggleTenantLogistics = async () => {
+    if (!selectedOrgCode || togglingTenantLogistics) {
+      return;
+    }
+
+    const nextEnabled = !tenantLogisticsEnabled;
+    setTogglingTenantLogistics(true);
+    try {
+      await api.post(API_ENDPOINTS.superAdminPermissions.toggle(selectedOrgCode), {
+        moduleKey: "LOGISTICS",
+        isEnabled: nextEnabled
+      });
+      setTenantLogisticsEnabled(nextEnabled);
+      toastSuccess(
+        `Logistics suite ${nextEnabled ? "enabled" : "disabled"} for organization ${selectedOrgCode}.`
+      );
+      await refreshTenantFeatures({ force: true });
+      if (selectedAdminId) {
+        await loadPermissionsForAdmin(selectedAdminId, { showLoading: false });
+      }
+    } catch (toggleError) {
+      toastError(
+        getAdminPermissionErrorMessage(toggleError, "Unable to update Logistics enablement for tenant.")
+      );
+    } finally {
+      setTogglingTenantLogistics(false);
+    }
   };
 
   const handleFullAccessToggle = (moduleId, enabled) => {
@@ -616,8 +670,8 @@ function SuperAdminPermissions() {
         </div>
       </div>
 
-      <div className="emp-toolbar">
-        <label style={{ display: "flex", alignItems: "center", gap: 12, width: "100%" }}>
+      <div className="emp-toolbar" style={{ flexWrap: "wrap", gap: 14 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 12, flex: "1 1 320px" }}>
           <span style={{ minWidth: 108, fontWeight: 600, color: "var(--text-primary)" }}>
             Select Admin
           </span>
@@ -644,6 +698,44 @@ function SuperAdminPermissions() {
             })}
           </select>
         </label>
+
+        {selectedAdminId && (
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            {selectedOrgCode ? (
+              <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}>
+                Org: <strong>{selectedOrgCode}</strong>
+              </span>
+            ) : null}
+
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>
+                Tenant Logistics Suite:
+              </span>
+              {selectedOrgCode ? (
+                <>
+                  <label className={`permission-switch ${tenantLogisticsEnabled ? "active" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(tenantLogisticsEnabled)}
+                      disabled={isBusy || togglingTenantLogistics}
+                      onChange={handleToggleTenantLogistics}
+                      aria-label={`Toggle Logistics suite for organization ${selectedOrgCode}`}
+                    />
+                    <span className="permission-slider" aria-hidden="true" />
+                  </label>
+                  <span
+                    className={`permission-suite-badge ${tenantLogisticsEnabled ? "suite-shared" : "suite-logistics"}`}>
+                    {tenantLogisticsEnabled ? "Enabled for Tenant" : "Disabled for Tenant"}
+                  </span>
+                </>
+              ) : (
+                <span className="permission-suite-badge suite-logistics">
+                  Org Not Linked
+                </span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {loading ?
@@ -719,12 +811,17 @@ function SuperAdminPermissions() {
                       <div className="permission-module-meta">
                         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                           <span>{permission.moduleName}</span>
+                          {permission.moduleId ? (
+                            <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)" }}>
+                              #{permission.moduleId}
+                            </span>
+                          ) : null}
                           <span className={`permission-suite-badge ${SUITE_META[permission.suite]?.badgeClass || "suite-hrms"}`}>
                             {SUITE_META[permission.suite]?.label || permission.suite}
                           </span>
                         </div>
                         {permission.category ? (
-                          <span className="permission-module-category">{permission.category}</span>
+                          <span className="permission-module-category">Category: {permission.category}</span>
                         ) : null}
                       </div>
                     </td>
@@ -784,8 +881,9 @@ function SuperAdminPermissions() {
                   <td
                 colSpan={displayedActions.length + 2}
                 style={{ textAlign: "center", padding: "24px" }}>
-                
-                    No modules were returned by the permission API.
+                {activeSuiteTab === "Logistics"
+                  ? "No Logistics modules (ModuleId 1001–1014) were returned from the Module catalog API. Verify the Modules table has Suite = 'Logistics' rows in MySQL."
+                  : "No modules were returned by the permission API for this suite."}
                   </td>
                 </tr>
             }

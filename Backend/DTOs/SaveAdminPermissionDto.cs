@@ -1,4 +1,4 @@
-﻿namespace EmployeeManagementSystem.DTOs
+namespace EmployeeManagementSystem.DTOs
 {
     public class SaveAdminPermissionDto
     {

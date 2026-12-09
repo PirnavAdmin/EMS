@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace EmployeeManagementSystem.DTOs
 {
@@ -10,6 +10,7 @@ namespace EmployeeManagementSystem.DTOs
         public string Name { get; set; } = string.Empty;
 
         public string Department { get; set; } = string.Empty;
+        public int? DepartmentId { get; set; }
 
         public string RoleName { get; set; } = string.Empty;
         public int? RoleId { get; set; }

@@ -7,6 +7,7 @@ namespace EmployeeManagementSystem.Interfaces
         Task<string> SavePermissions(SaveAdminPermissionDto dto);
 
         Task<object> GetPermissions(int adminId);
+        Task<object> GetModuleCatalogAsync();
         Task<object> GetAllowedModules(int adminId);
 
         // varsha - Check if Admin has permission to access Audit Logs

@@ -1,13 +1,16 @@
-﻿using ClosedXML.Excel;
+using ClosedXML.Excel;
 using EmployeeManagementSystem.Authorization;
 using EmployeeManagementSystem.Constants;
 using EmployeeManagementSystem.Data;
+using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace EmployeeManagementSystem.Controllers
@@ -29,19 +32,79 @@ namespace EmployeeManagementSystem.Controllers
             _auditLogService = auditLogService; // varsha
         }
 
+        private IQueryable<Department> GetTenantDepartmentsQuery(int? orgId)
+        {
+            var query = _context.Departments.AsNoTracking();
+            if (orgId.HasValue && orgId.Value > 0)
+            {
+                query = query.Where(d => d.OrganizationId == orgId.Value || d.OrganizationId == 0);
+            }
+            return query;
+        }
+
+        private async Task<string?> ValidateParentDepartmentAsync(
+            int? departmentId,
+            int? parentDepartmentId,
+            int? orgId)
+        {
+            if (!parentDepartmentId.HasValue)
+                return null;
+
+            if (departmentId.HasValue && parentDepartmentId.Value == departmentId.Value)
+                return "A department cannot be its own parent.";
+
+            var tenantDepts = await GetTenantDepartmentsQuery(orgId)
+                .Select(d => new { d.Id, d.ParentDepartmentId })
+                .ToListAsync();
+
+            var lookup = tenantDepts.ToDictionary(d => d.Id, d => d.ParentDepartmentId);
+            if (!lookup.ContainsKey(parentDepartmentId.Value))
+                return "Selected parent department does not exist in the current organization.";
+
+            if (departmentId.HasValue)
+            {
+                var visited = new HashSet<int> { departmentId.Value };
+                int? cursor = parentDepartmentId.Value;
+                while (cursor.HasValue)
+                {
+                    if (!visited.Add(cursor.Value))
+                        return "Circular parent-child department hierarchy is not allowed.";
+
+                    cursor = lookup.TryGetValue(cursor.Value, out var nextParentId)
+                        ? nextParentId
+                        : null;
+                }
+            }
+
+            return null;
+        }
+
         // ✅ Create Department
         [Permission(ModuleIds.Departments, PermissionAction.Add)]
         [HttpPost]
         public async Task<IActionResult> Create(DepartmentDto dto)
         {
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, User);
+            int? resolvedOrgId = dto.OrganizationId.HasValue && dto.OrganizationId.Value > 0
+                ? dto.OrganizationId.Value
+                : orgId;
+
+            var validationError = await ValidateParentDepartmentAsync(null, dto.ParentDepartmentId, resolvedOrgId);
+            if (validationError != null)
+            {
+                return BadRequest(new { message = validationError });
+            }
+
             var department = new Department
             {
-                DepartmentName = dto.DepartmentName,
+                OrganizationId = resolvedOrgId ?? 0,
+                DepartmentName = dto.DepartmentName?.Trim(),
                 DepartmentHead = dto.DepartmentHead,
                 Building = dto.Building,
                 Status = dto.Status,
                 MembersCount = dto.MembersCount,
                 Department_Id = dto.Department_Id,
+                ParentDepartmentId = dto.ParentDepartmentId,
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -57,7 +120,7 @@ namespace EmployeeManagementSystem.Controllers
                 newValues: dto,
                 user: User);
 
-            return Ok(new { message = "Department created successfully" });
+            return Ok(new { message = "Department created successfully", data = department });
         }
 
         // ✅ Get All
@@ -65,8 +128,108 @@ namespace EmployeeManagementSystem.Controllers
         [HttpGet]
         public async Task<IActionResult> GetAll()
         {
-            var departments = await _context.Departments.ToListAsync();
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, User);
+            var departments = await GetTenantDepartmentsQuery(orgId)
+                .OrderBy(d => d.ParentDepartmentId.HasValue ? 1 : 0)
+                .ThenBy(d => d.DepartmentName)
+                .ThenBy(d => d.Id)
+                .ToListAsync();
+
             return Ok(departments);
+        }
+
+        // ✅ Get Root (Main) Departments
+        [Permission(ModuleIds.Departments, PermissionAction.View)]
+        [HttpGet("roots")]
+        public async Task<IActionResult> GetRoots()
+        {
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, User);
+            var roots = await GetTenantDepartmentsQuery(orgId)
+                .Where(d => d.ParentDepartmentId == null)
+                .OrderBy(d => d.DepartmentName)
+                .ThenBy(d => d.Id)
+                .ToListAsync();
+
+            return Ok(roots);
+        }
+
+        // ✅ Get Child Sub-Departments
+        [Permission(ModuleIds.Departments, PermissionAction.View)]
+        [HttpGet("children/{parentId}")]
+        public async Task<IActionResult> GetChildren(int parentId)
+        {
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, User);
+            var children = await GetTenantDepartmentsQuery(orgId)
+                .Where(d => d.ParentDepartmentId == parentId)
+                .OrderBy(d => d.DepartmentName)
+                .ThenBy(d => d.Id)
+                .ToListAsync();
+
+            return Ok(children);
+        }
+
+        // ✅ Get Department Tree
+        [Permission(ModuleIds.Departments, PermissionAction.View)]
+        [HttpGet("tree")]
+        public async Task<IActionResult> GetTree()
+        {
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, User);
+            var allDepartments = await GetTenantDepartmentsQuery(orgId)
+                .OrderBy(d => d.DepartmentName)
+                .ThenBy(d => d.Id)
+                .ToListAsync();
+
+            var childrenLookup = allDepartments
+                .Where(d => d.ParentDepartmentId.HasValue)
+                .GroupBy(d => d.ParentDepartmentId!.Value)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            object BuildNode(Department dept, HashSet<int> visited)
+            {
+                if (!visited.Add(dept.Id))
+                {
+                    return new
+                    {
+                        dept.Id,
+                        dept.OrganizationId,
+                        dept.DepartmentName,
+                        dept.DepartmentHead,
+                        dept.MembersCount,
+                        dept.Building,
+                        dept.Status,
+                        dept.Department_Id,
+                        dept.ParentDepartmentId,
+                        dept.CreatedAt,
+                        Children = Array.Empty<object>()
+                    };
+                }
+
+                var childNodes = childrenLookup.TryGetValue(dept.Id, out var kids)
+                    ? kids.Select(child => BuildNode(child, new HashSet<int>(visited))).ToList<object>()
+                    : new List<object>();
+
+                return new
+                {
+                    dept.Id,
+                    dept.OrganizationId,
+                    dept.DepartmentName,
+                    dept.DepartmentHead,
+                    dept.MembersCount,
+                    dept.Building,
+                    dept.Status,
+                    dept.Department_Id,
+                    dept.ParentDepartmentId,
+                    dept.CreatedAt,
+                    Children = childNodes
+                };
+            }
+
+            var rootNodes = allDepartments
+                .Where(d => !d.ParentDepartmentId.HasValue || !allDepartments.Any(p => p.Id == d.ParentDepartmentId.Value))
+                .Select(root => BuildNode(root, new HashSet<int>()))
+                .ToList();
+
+            return Ok(rootNodes);
         }
 
         // ✅ Get By Id
@@ -92,6 +255,21 @@ namespace EmployeeManagementSystem.Controllers
             if (department == null)
                 return NotFound("Department not found");
 
+            var (orgId, _) = await CurrentUserHelper.GetTenantContextAsync(_context, User);
+            int? effectiveOrgId = orgId.HasValue && orgId.Value > 0 ? orgId : department.OrganizationId;
+
+            if (effectiveOrgId.HasValue && effectiveOrgId.Value > 0 &&
+                department.OrganizationId > 0 && department.OrganizationId != effectiveOrgId.Value)
+            {
+                return Forbid();
+            }
+
+            var validationError = await ValidateParentDepartmentAsync(id, dto.ParentDepartmentId, effectiveOrgId);
+            if (validationError != null)
+            {
+                return BadRequest(new { message = validationError });
+            }
+
             // varsha - Capture existing department state before mutation
             var oldValues = new
             {
@@ -99,14 +277,16 @@ namespace EmployeeManagementSystem.Controllers
                 department.DepartmentHead,
                 department.Building,
                 department.Status,
-                department.Department_Id
+                department.Department_Id,
+                department.ParentDepartmentId
             };
 
-            department.DepartmentName = dto.DepartmentName;
+            department.DepartmentName = dto.DepartmentName?.Trim();
             department.DepartmentHead = dto.DepartmentHead;
             department.Building = dto.Building;
             department.Status = dto.Status;
             department.Department_Id = dto.Department_Id;
+            department.ParentDepartmentId = dto.ParentDepartmentId;
 
             await _context.SaveChangesAsync();
 
@@ -120,7 +300,7 @@ namespace EmployeeManagementSystem.Controllers
                 newValues: dto,
                 user: User);
 
-            return Ok(new { message = "Department updated successfully" });
+            return Ok(new { message = "Department updated successfully", data = department });
         }
 
         // ✅ Delete Department
@@ -133,6 +313,18 @@ namespace EmployeeManagementSystem.Controllers
             if (department == null)
                 return NotFound("Department not found");
 
+            var hasChildren = await _context.Departments
+                .AsNoTracking()
+                .AnyAsync(d => d.ParentDepartmentId == id);
+
+            if (hasChildren)
+            {
+                return BadRequest(new
+                {
+                    message = "Cannot delete a main department while it still has sub-departments. Please delete or reassign sub-departments first."
+                });
+            }
+
             // varsha - Capture department state before deletion
             var oldValues = new
             {
@@ -141,7 +333,8 @@ namespace EmployeeManagementSystem.Controllers
                 department.DepartmentHead,
                 department.Building,
                 department.Status,
-                department.Department_Id
+                department.Department_Id,
+                department.ParentDepartmentId
             };
 
             _context.Departments.Remove(department);
