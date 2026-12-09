@@ -802,6 +802,20 @@ body {
   text-decoration: underline;
 }
 
+.dept-parent-readonly-banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-info-soft, rgba(37, 99, 235, 0.08));
+  border: 1px solid var(--border-soft);
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dept-parent-readonly-banner span {
+  color: var(--theme-info-strong, #1d4ed8);
+}
+
 @media (max-width: 640px) {
   .dept-parent-container {
     padding: 14px;
