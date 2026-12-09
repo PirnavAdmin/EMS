@@ -61,6 +61,10 @@ export const TenantFeatureProvider = ({ children }) => {
       );
       const data = response?.data || {};
       const normalized = normalizeFeatureMap(data?.modules ?? data?.Modules ?? {});
+      const topLevelLogistics = data?.logisticsEnabled ?? data?.LogisticsEnabled;
+      if (typeof topLevelLogistics === "boolean" && !("LOGISTICS" in normalized)) {
+        normalized.LOGISTICS = topLevelLogistics;
+      }
       setTenantModules(normalized);
       setOrganizationCode(
         String(data?.organizationCode ?? data?.OrganizationCode ?? "").trim()

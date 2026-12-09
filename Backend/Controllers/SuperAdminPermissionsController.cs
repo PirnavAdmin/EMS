@@ -32,8 +32,9 @@ namespace EmployeeManagementSystem.Controllers
             if (string.IsNullOrWhiteSpace(orgCode))
                 return BadRequest(new { message = "Organization code is required." });
 
+            var normalizedOrgCode = orgCode.Trim();
             var permissions = await _masterDb.OrganizationModulePermissions
-                .Where(p => p.OrganizationCode == orgCode)
+                .Where(p => p.OrganizationCode.ToLower() == normalizedOrgCode.ToLower())
                 .Select(p => new
                 {
                     p.Id,
@@ -46,7 +47,7 @@ namespace EmployeeManagementSystem.Controllers
 
             return Ok(new
             {
-                organizationCode = orgCode,
+                organizationCode = normalizedOrgCode,
                 permissions = permissions
             });
         }
@@ -104,13 +105,50 @@ namespace EmployeeManagementSystem.Controllers
         [HttpGet("tenant-modules")]
         public async Task<IActionResult> GetCurrentTenantModules()
         {
+            var isSuperAdminCaller =
+                User.IsInRole("SuperAdmin") ||
+                User.HasClaim(c => c.Type == "SuperAdminId");
+
             var orgCode = _tenantProvider.GetCurrentOrganizationCode();
 
-            if (string.IsNullOrWhiteSpace(orgCode) || string.Equals(orgCode, "master", StringComparison.OrdinalIgnoreCase))
+            if (!isSuperAdminCaller &&
+                (string.IsNullOrWhiteSpace(orgCode) || string.Equals(orgCode, "master", StringComparison.OrdinalIgnoreCase)))
+            {
+                orgCode = User.FindFirst("OrganizationCode")?.Value?.Trim();
+
+                if (string.IsNullOrWhiteSpace(orgCode))
+                {
+                    var orgIdClaim = User.FindFirst("OrganizationId")?.Value;
+                    if (int.TryParse(orgIdClaim, out var parsedOrgId) && parsedOrgId > 0)
+                    {
+                        orgCode = await _masterDb.Organizations
+                            .AsNoTracking()
+                            .Where(o => o.Id == parsedOrgId && !o.IsDeleted)
+                            .Select(o => o.OrganizationCode)
+                            .FirstOrDefaultAsync();
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(orgCode))
+                {
+                    var adminIdClaim = User.FindFirst("AdminId")?.Value;
+                    if (int.TryParse(adminIdClaim, out var parsedAdminId) && parsedAdminId > 0)
+                    {
+                        orgCode = await (
+                            from a in _masterDb.Admins.AsNoTracking()
+                            join o in _masterDb.Organizations.AsNoTracking() on a.OrganizationId equals o.Id
+                            where a.Id == parsedAdminId && !o.IsDeleted
+                            select o.OrganizationCode
+                        ).FirstOrDefaultAsync();
+                    }
+                }
+            }
+
+            if (isSuperAdminCaller || string.Equals(orgCode, "master", StringComparison.OrdinalIgnoreCase))
             {
                 return Ok(new
                 {
-                    organizationCode = orgCode ?? string.Empty,
+                    organizationCode = orgCode ?? "master",
                     isSuperAdminCatalog = true,
                     coreHrmsEnabled = true,
                     sharedEnabled = true,
@@ -118,6 +156,25 @@ namespace EmployeeManagementSystem.Controllers
                     modules = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
                     {
                         ["HRMS"] = true,
+                        ["LOGISTICS"] = true,
+                        ["SHARED"] = true
+                    }
+                });
+            }
+
+            if (string.IsNullOrWhiteSpace(orgCode))
+            {
+                return Ok(new
+                {
+                    organizationCode = string.Empty,
+                    isSuperAdminCatalog = false,
+                    coreHrmsEnabled = true,
+                    sharedEnabled = true,
+                    logisticsEnabled = false,
+                    modules = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["HRMS"] = true,
+                        ["LOGISTICS"] = false,
                         ["SHARED"] = true
                     }
                 });

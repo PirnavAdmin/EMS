@@ -41,12 +41,16 @@ namespace EmployeeManagementSystem.Services
                 return null;
 
             // 0. SuperAdmin paths or SuperAdmin role -> always route to master database
+            // Note: /api/SuperAdminPermissions/tenant-modules is also called by tenant Admins/Users,
+            // so only route it to "master" when the caller actually authenticates as SuperAdmin.
             var path = httpContext.Request.Path.Value ?? string.Empty;
-            if (path.StartsWith("/api/SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith("/api/superadmin", StringComparison.OrdinalIgnoreCase) ||
+            var isTenantModulesEndpoint = path.StartsWith("/api/SuperAdminPermissions/tenant-modules", StringComparison.OrdinalIgnoreCase);
+            if ((!isTenantModulesEndpoint &&
+                    (path.StartsWith("/api/SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+                     path.StartsWith("/api/superadmin", StringComparison.OrdinalIgnoreCase) ||
+                     path.StartsWith("/api/SuperAdminPermissions", StringComparison.OrdinalIgnoreCase))) ||
                 path.StartsWith("/api/DemoRequests", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith("/api/Settings/landing-page-contact", StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith("/api/SuperAdminPermissions", StringComparison.OrdinalIgnoreCase) ||
                 httpContext.User.IsInRole("SuperAdmin") ||
                 httpContext.User.HasClaim(c => c.Type == "SuperAdminId"))
             {

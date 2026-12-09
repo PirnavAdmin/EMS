@@ -307,7 +307,7 @@ function ScreenPermissions() {
   }, [permissions]);
 
   useEffect(() => {
-    void refreshTenantFeatures();
+    void refreshTenantFeatures({ force: true });
   }, [refreshTenantFeatures]);
 
   const roleEffectiveSuite = useMemo(
@@ -851,6 +851,8 @@ function ScreenPermissions() {
   };
 
   const handleRefresh = () => {
+    void refreshTenantFeatures({ force: true });
+
     if (permissionMode === "user") {
       if (!initialEmployeeId) {
         return;
