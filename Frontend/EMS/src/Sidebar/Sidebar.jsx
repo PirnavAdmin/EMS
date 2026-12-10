@@ -872,6 +872,7 @@ import {
   FaClipboardCheck,
 } from
   "react-icons/fa";
+import { ScanFace } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
 import "./Sidebar.css";
 import pirnavLogo from "../assets/pirnav5.png";
@@ -1155,6 +1156,12 @@ const STATIC_MENUS_AFTER_DROPDOWNS = [
     icon: FaCalendarAlt,
     label: "Attendance",
     permission: "Attendance"
+  },
+  {
+    to: "/face-identity",
+    icon: ScanFace,
+    label: "Face Identity",
+    permission: "Face Identity"
   },
   {
     to: "/user-attendance",

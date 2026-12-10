@@ -12,30 +12,34 @@ import {
   fetchAdminModuleCatalog,
   fetchAdminPermissionsByAdminId,
   getAdminPermissionErrorMessage,
-  saveAdminPermissions } from
-"../services/adminPermissionService";
+  saveAdminPermissions
+} from
+  "../services/adminPermissionService";
 import { getAuditLogsPermission, updateAuditLogsPermission } from "../services/auditLogsPermissionService";
 import {
   getAdmins,
-  getApiErrorMessage } from
-"../services/superAdminService";
+  getApiErrorMessage
+} from
+  "../services/superAdminService";
 import { getStoredToken } from "../utils/authStorage";
+import FaceIdentityPermissionRows from "../components/permissions/FaceIdentityPermissionRows";
+import { buildGroupedPermissionRows } from "../utils/faceIdentityPermissions";
 import { useTenantFeatures } from "../context/TenantFeatureContext";
 
 const CORE_ACTIONS = [
-{ key: "canView", label: "View" },
-{ key: "canAdd", label: "Add" },
-{ key: "canEdit", label: "Edit" },
-{ key: "canDelete", label: "Delete" }];
+  { key: "canView", label: "View" },
+  { key: "canAdd", label: "Add" },
+  { key: "canEdit", label: "Edit" },
+  { key: "canDelete", label: "Delete" }];
 
 const EXTENDED_ACTIONS = [
-{ key: "canApprove", label: "Approve" },
-{ key: "canReject", label: "Reject" },
-{ key: "canAssign", label: "Assign" },
-{ key: "canDispatch", label: "Dispatch" },
-{ key: "canClose", label: "Close" },
-{ key: "canExport", label: "Export" },
-{ key: "canDownload", label: "Download" }];
+  { key: "canApprove", label: "Approve" },
+  { key: "canReject", label: "Reject" },
+  { key: "canAssign", label: "Assign" },
+  { key: "canDispatch", label: "Dispatch" },
+  { key: "canClose", label: "Close" },
+  { key: "canExport", label: "Export" },
+  { key: "canDownload", label: "Download" }];
 
 const ALL_ACTIONS = [...CORE_ACTIONS, ...EXTENDED_ACTIONS];
 
@@ -76,24 +80,24 @@ const normalizeSuiteValue = (permission = {}) => {
 const normalizeId = (value) => String(value ?? "").trim();
 
 const sortPermissions = (permissions = []) =>
-[...permissions].
-filter((permission) => permission?.moduleName).
-sort((left, right) => {
-  const leftOrder = Number(left?.displayOrder ?? left?.DisplayOrder ?? 0);
-  const rightOrder = Number(right?.displayOrder ?? right?.DisplayOrder ?? 0);
-  if (leftOrder > 0 && rightOrder > 0 && leftOrder !== rightOrder) {
-    return leftOrder - rightOrder;
-  }
-  return Number(left.moduleId || 0) - Number(right.moduleId || 0);
-});
+  [...permissions].
+    filter((permission) => permission?.moduleName).
+    sort((left, right) => {
+      const leftOrder = Number(left?.displayOrder ?? left?.DisplayOrder ?? 0);
+      const rightOrder = Number(right?.displayOrder ?? right?.DisplayOrder ?? 0);
+      if (leftOrder > 0 && rightOrder > 0 && leftOrder !== rightOrder) {
+        return leftOrder - rightOrder;
+      }
+      return Number(left.moduleId || 0) - Number(right.moduleId || 0);
+    });
 
 const calculateFullAccess = (permission = {}) =>
-Boolean(
-  permission.canView &&
-  permission.canAdd &&
-  permission.canEdit &&
-  permission.canDelete
-);
+  Boolean(
+    permission.canView &&
+    permission.canAdd &&
+    permission.canEdit &&
+    permission.canDelete
+  );
 
 const normalizeAdminPermissionRow = (permission = {}) => {
   const suite = normalizeSuiteValue(permission);
@@ -132,22 +136,22 @@ const normalizeAdminPermissionRow = (permission = {}) => {
 };
 
 const isAuthFailure = (error) =>
-[401, 403].includes(Number(error?.response?.status)) ||
-error?.code === "ERR_CANCELED";
+  [401, 403].includes(Number(error?.response?.status)) ||
+  error?.code === "ERR_CANCELED";
 
 const permissionKeyLabel = (key) =>
-ALL_ACTIONS.find((action) => action.key === key)?.label || key;
+  ALL_ACTIONS.find((action) => action.key === key)?.label || key;
 
 const normalizeModuleId = (permission) =>
-[
-  permission?.moduleId,
-  permission?.ModuleId,
-  permission?.screenId,
-  permission?.ScreenId,
-  permission?.permissionId,
-  permission?.PermissionId,
-  permission?.moduleName,
-].map(normalizeId).find(Boolean) || "";
+  [
+    permission?.moduleId,
+    permission?.ModuleId,
+    permission?.screenId,
+    permission?.ScreenId,
+    permission?.permissionId,
+    permission?.PermissionId,
+    permission?.moduleName,
+  ].map(normalizeId).find(Boolean) || "";
 
 const isAuditLogsPermission = (permission) =>
   normalizeId(permission?.moduleName ?? permission?.ModuleName)
@@ -190,7 +194,7 @@ function SuperAdminPermissions() {
 
   const selectedAdmin = useMemo(
     () =>
-    admins.find((admin) => normalizeId(admin.adminId) === selectedAdminId) || null,
+      admins.find((admin) => normalizeId(admin.adminId) === selectedAdminId) || null,
     [admins, selectedAdminId]
   );
 
@@ -211,6 +215,10 @@ function SuperAdminPermissions() {
   }, [queryAdminEmail, selectedAdmin, selectedAdminId]);
 
   const permissionRows = useMemo(() => sortPermissions(permissions), [permissions]);
+  const groupedPermissionRows = useMemo(
+    () => buildGroupedPermissionRows(permissionRows),
+    [permissionRows]
+  );
   const suiteCounts = useMemo(() => {
     const counts = { ALL: permissionRows.length, HRMS: 0, Logistics: 0, Shared: 0 };
     permissionRows.forEach((permission) => {
@@ -404,9 +412,9 @@ function SuperAdminPermissions() {
         setAdmins(normalizedAdmins);
 
         const initialAdminId =
-        queryAdminId ||
-        selectedAdminId ||
-        normalizeId(normalizedAdmins[0]?.adminId || "");
+          queryAdminId ||
+          selectedAdminId ||
+          normalizeId(normalizedAdmins[0]?.adminId || "");
 
         if (initialAdminId && initialAdminId !== selectedAdminId) {
           setSelectedAdminId(initialAdminId);
@@ -509,27 +517,27 @@ function SuperAdminPermissions() {
     }
 
     setPermissions((current) =>
-    sortPermissions(
-      current.map((permission) => {
-        const currentModuleId = normalizeId(normalizeModuleId(permission));
+      sortPermissions(
+        current.map((permission) => {
+          const currentModuleId = normalizeId(normalizeModuleId(permission));
 
-        if (currentModuleId !== normalizedModuleId) {
-          return permission;
-        }
+          if (currentModuleId !== normalizedModuleId) {
+            return permission;
+          }
 
-        const currentPermission = normalizeAdminPermissionRow(permission);
-        const allFlagsState = ALL_ACTIONS.reduce((acc, action) => {
-          acc[action.key] = Boolean(enabled);
-          return acc;
-        }, {});
-        const nextPermission = normalizeAdminPermissionRow({
-          ...currentPermission,
-          ...allFlagsState
-        });
+          const currentPermission = normalizeAdminPermissionRow(permission);
+          const allFlagsState = ALL_ACTIONS.reduce((acc, action) => {
+            acc[action.key] = Boolean(enabled);
+            return acc;
+          }, {});
+          const nextPermission = normalizeAdminPermissionRow({
+            ...currentPermission,
+            ...allFlagsState
+          });
 
-        return nextPermission;
-      })
-    )
+          return nextPermission;
+        })
+      )
     );
   };
 
@@ -542,23 +550,59 @@ function SuperAdminPermissions() {
     }
 
     setPermissions((current) =>
-    sortPermissions(
-      current.map((permission) => {
-        const currentModuleId = normalizeId(normalizeModuleId(permission));
+      sortPermissions(
+        current.map((permission) => {
+          const currentModuleId = normalizeId(normalizeModuleId(permission));
 
-        if (currentModuleId !== normalizedModuleId) {
-          return permission;
-        }
+          if (currentModuleId !== normalizedModuleId) {
+            return permission;
+          }
 
-        const currentPermission = normalizeAdminPermissionRow(permission);
-        const nextPermission = normalizeAdminPermissionRow({
-          ...currentPermission,
-          [field]: Boolean(value)
-        });
+          const currentPermission = normalizeAdminPermissionRow(permission);
+          const nextPermission = normalizeAdminPermissionRow({
+            ...currentPermission,
+            [field]: Boolean(value)
+          });
 
-        return nextPermission;
-      })
-    )
+          return nextPermission;
+        })
+      )
+    );
+  };
+
+  const handleGroupPermissionChange = (moduleIds = [], field, value) => {
+    const idSet = new Set(moduleIds.map(normalizeId).filter(Boolean));
+    if (idSet.size === 0) {
+      return;
+    }
+
+    const nextValue = Boolean(value);
+
+    setPermissions((current) =>
+      sortPermissions(
+        current.map((permission) => {
+          const currentModuleId = normalizeId(normalizeModuleId(permission));
+          if (!idSet.has(currentModuleId)) {
+            return permission;
+          }
+
+          const currentPermission = normalizeAdminPermissionRow(permission);
+          if (field === "canAccess") {
+            return normalizeAdminPermissionRow({
+              ...currentPermission,
+              canView: nextValue,
+              canAdd: nextValue,
+              canEdit: nextValue,
+              canDelete: nextValue,
+            });
+          }
+
+          return normalizeAdminPermissionRow({
+            ...currentPermission,
+            [field]: nextValue,
+          });
+        })
+      )
     );
   };
 
@@ -572,7 +616,7 @@ function SuperAdminPermissions() {
 
     try {
       const currentPermissions = sortPermissions(permissionsRef.current).map((permission) =>
-      normalizeAdminPermissionRow(permission)
+        normalizeAdminPermissionRow(permission)
       );
       const comparable = (items) => JSON.stringify(items.map((permission) => ({
         moduleId: normalizeModuleId(permission),
@@ -656,7 +700,7 @@ function SuperAdminPermissions() {
             type="button"
             onClick={handleRefresh}
             disabled={isBusy || !selectedAdminId}>
-            
+
             <FaRedo /> Refresh
           </button>
           <button
@@ -664,7 +708,7 @@ function SuperAdminPermissions() {
             type="button"
             onClick={handleSave}
             disabled={isBusy || !selectedAdminId}>
-            
+
             <FaSave /> Save Permissions
           </button>
         </div>
@@ -680,11 +724,11 @@ function SuperAdminPermissions() {
             value={selectedAdminId}
             onChange={handleAdminChange}
             disabled={isBusy || admins.length === 0}>
-            
+
             <option value="">{admins.length > 0 ? "Select Admin" : "No admins available"}</option>
             {selectedAdminId && !selectedAdminExists ?
-            <option value={selectedAdminId}>{selectedAdminLabel}</option> :
-            null}
+              <option value={selectedAdminId}>{selectedAdminLabel}</option> :
+              null}
             {admins.map((admin) => {
               const adminId = normalizeId(admin.adminId);
               const label = admin.name || admin.email || `Admin ${adminId}`;
@@ -739,16 +783,16 @@ function SuperAdminPermissions() {
       </div>
 
       {loading ?
-      <div style={{ marginBottom: 16, color: "var(--text-secondary)" }}>
+        <div style={{ marginBottom: 16, color: "var(--text-secondary)" }}>
           Loading permissions...
         </div> :
-      null}
+        null}
 
       {error ?
-      <div
-        className="sidebar-status-panel sidebar-status-error"
-        style={{ marginBottom: 20 }}>
-        
+        <div
+          className="sidebar-status-panel sidebar-status-error"
+          style={{ marginBottom: 20 }}>
+
           <div className="sidebar-status-copy">
             <div>
               <div className="sidebar-status-title">Permissions unavailable</div>
@@ -756,12 +800,12 @@ function SuperAdminPermissions() {
             </div>
           </div>
         </div> :
-      null}
+        null}
 
       {auditLogsPermissionError ?
-      <div className="sidebar-status-panel sidebar-status-error" style={{ marginBottom: 20 }}>
-        <div className="sidebar-status-copy"><div><div className="sidebar-status-title">Audit Logs permission unavailable</div><div className="sidebar-status-text">{auditLogsPermissionError}</div></div></div>
-      </div> : null}
+        <div className="sidebar-status-panel sidebar-status-error" style={{ marginBottom: 20 }}>
+          <div className="sidebar-status-copy"><div><div className="sidebar-status-title">Audit Logs permission unavailable</div><div className="sidebar-status-text">{auditLogsPermissionError}</div></div></div>
+        </div> : null}
 
       <div className="permission-suite-bar">
         <div className="permission-suite-tabs" role="tablist" aria-label="Module Suites">
@@ -791,102 +835,117 @@ function SuperAdminPermissions() {
 
       <div className="emp-table-container">
         {loading && !hasPermissions ?
-        <TableSkeleton rows={8} columns={6} /> :
+          <TableSkeleton rows={8} columns={6} /> :
 
-        <table className="emp-table super-admin-table--compact">
+          <table className="emp-table super-admin-table--compact">
             <thead>
               <tr>
                 <th>Module</th>
                 {displayedActions.map((action) =>
-              <th key={action.key}>{action.label}</th>
-              )}
+                  <th key={action.key}>{action.label}</th>
+                )}
                 <th>Full Access</th>
               </tr>
             </thead>
             <tbody>
               {hasPermissions ?
-            filteredPermissionRows.map((permission, rowIndex) =>
-            <tr key={normalizeModuleId(permission) || rowIndex}>
-                    <td>
-                      <div className="permission-module-meta">
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <span>{permission.moduleName}</span>
-                          {permission.moduleId ? (
-                            <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)" }}>
-                              #{permission.moduleId}
-                            </span>
-                          ) : null}
-                          <span className={`permission-suite-badge ${SUITE_META[permission.suite]?.badgeClass || "suite-hrms"}`}>
-                            {SUITE_META[permission.suite]?.label || permission.suite}
-                          </span>
-                        </div>
-                        {permission.category ? (
-                          <span className="permission-module-category">Category: {permission.category}</span>
-                        ) : null}
-                      </div>
-                    </td>
-                    {displayedActions.map((action) =>
-              <td key={action.key}>
-                        <input
-                  type="checkbox"
-                  className="permission-checkbox"
-                  checked={Boolean(permission[action.key])}
-                  disabled={isBusy}
-                  onChange={(event) =>
-                  handlePermissionChange(
-                    normalizeModuleId(permission),
-                    action.key,
-                    event.target.checked
-                  )
+                groupedPermissionRows.map((entry, rowIndex) => {
+                  if (entry.type === "face-identity-group") {
+                    return (
+                      <FaceIdentityPermissionRows
+                        key="face-identity-group"
+                        childrenRows={entry.children}
+                        actions={ACTIONS}
+                        isBusy={isBusy}
+                        onPermissionChange={handlePermissionChange}
+                        onGroupPermissionChange={handleGroupPermissionChange}
+                        resolveModuleId={(permission) => normalizeId(normalizeModuleId(permission))}
+                      />
+                    );
                   }
-                  aria-label={`${permission.moduleName} ${permissionKeyLabel(action.key)}`} />
-                
+
+                  const { permission } = entry;
+                  return (
+                    <tr key={normalizeModuleId(permission) || rowIndex}>
+                      <td>
+                        <div className="permission-module-meta">
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            <span>{permission.moduleName}</span>
+                            {permission.moduleId ? (
+                              <span style={{ fontSize: 11, fontWeight: 700, color: "var(--text-secondary)" }}>
+                                #{permission.moduleId}
+                              </span>
+                            ) : null}
+                            <span className={`permission-suite-badge ${SUITE_META[permission.suite]?.badgeClass || "suite-hrms"}`}>
+                              {SUITE_META[permission.suite]?.label || permission.suite}
+                            </span>
+                          </div>
+                          {permission.category ? (
+                            <span className="permission-module-category">Category: {permission.category}</span>
+                          ) : null}
+                        </div>
                       </td>
-              )}
-                    <td className="permission-access-col">
-                      <label
-                  className={`permission-switch ${
-                  permission.canAccess === true ? "active" : ""}`
-                  }>
-                  
-                        <input
-                    type="checkbox"
-                    checked={Boolean(permission.canAccess)}
-                    disabled={isBusy}
-                    onChange={(event) =>
-                    handlePermissionChange(
-                      normalizeModuleId(permission),
-                      "canAccess",
-                      event.target.checked
-                    )
-                    }
-                    aria-label={`${permission.moduleName} Full Access`} />
-                  
-                        <span className="permission-slider" aria-hidden="true" />
-                      </label>
+                      {displayedActions.map((action) =>
+                        <td key={action.key}>
+                          <input
+                            type="checkbox"
+                            className="permission-checkbox"
+                            checked={Boolean(permission[action.key])}
+                            disabled={isBusy}
+                            onChange={(event) =>
+                              handlePermissionChange(
+                                normalizeModuleId(permission),
+                                action.key,
+                                event.target.checked
+                              )
+                            }
+                            aria-label={`${permission.moduleName} ${permissionKeyLabel(action.key)}`} />
+
+                        </td>
+                      )}
+                      <td className="permission-access-col">
+                        <label
+                          className={`permission-switch ${permission.canAccess === true ? "active" : ""}`
+                          }>
+
+                          <input
+                            type="checkbox"
+                            checked={Boolean(permission.canAccess)}
+                            disabled={isBusy}
+                            onChange={(event) =>
+                              handlePermissionChange(
+                                normalizeModuleId(permission),
+                                "canAccess",
+                                event.target.checked
+                              )
+                            }
+                            aria-label={`${permission.moduleName} Full Access`} />
+
+                          <span className="permission-slider" aria-hidden="true" />
+                        </label>
+                      </td>
+                    </tr>);
+                }) :
+                error ?
+                  <tr>
+                    <td
+                      colSpan={displayedActions.length + 2}
+                      style={{ textAlign: "center", padding: "24px" }}>
+
+                      Unable to load permissions.
+                    </td>
+                  </tr> :
+
+                  <tr>
+                    <td
+                      colSpan={displayedActions.length + 2}
+                      style={{ textAlign: "center", padding: "24px" }}>
+                      {activeSuiteTab === "Logistics"
+                        ? "No Logistics modules (ModuleId 1001–1014) were returned from the Module catalog API. Verify the Modules table has Suite = 'Logistics' rows in MySQL."
+                        : "No modules were returned by the permission API for this suite."}
                     </td>
                   </tr>
-            ) :
-            error ?
-            <tr>
-                  <td
-                colSpan={displayedActions.length + 2}
-                style={{ textAlign: "center", padding: "24px" }}>
-                
-                    Unable to load permissions.
-                  </td>
-                </tr> :
-
-            <tr>
-                  <td
-                colSpan={displayedActions.length + 2}
-                style={{ textAlign: "center", padding: "24px" }}>
-                {activeSuiteTab === "Logistics"
-                  ? "No Logistics modules (ModuleId 1001–1014) were returned from the Module catalog API. Verify the Modules table has Suite = 'Logistics' rows in MySQL."
-                  : "No modules were returned by the permission API for this suite."}
-                  </td>
-                </tr>
-            }
+              }
               {typeof auditLogsPermission === "boolean" && <tr>
                 <td>Audit Logs</td>
                 <td colSpan={displayedActions.length} />

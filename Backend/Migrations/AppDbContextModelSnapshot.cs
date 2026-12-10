@@ -423,6 +423,12 @@ namespace EmployeeManagementSystem.Migrations
                     b.Property<Guid?>("CheckOutVerificationId")
                         .HasColumnType("char(36)");
 
+                    b.Property<Guid?>("CheckInVerificationId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid?>("CheckOutVerificationId")
+                        .HasColumnType("char(36)");
+
                     b.Property<DateTime?>("Check_In")
                         .HasColumnType("datetime(6)");
 
@@ -474,11 +480,54 @@ namespace EmployeeManagementSystem.Migrations
 
                     b.HasIndex("CheckOutVerificationId");
 
+                    b.HasIndex("CheckInVerificationId");
+
+                    b.HasIndex("CheckOutVerificationId");
+
                     b.HasIndex("Employee_Id", "Attendance_Date");
 
                     b.HasIndex("Employee_Id", "Check_Out", "Attendance_Date");
 
+                    b.HasIndex("Employee_Id", "Check_Out", "Attendance_Date");
+
                     b.ToTable("attendance", (string)null);
+                });
+
+            modelBuilder.Entity("EmployeeManagementSystem.Models.Attendance", b =>
+                {
+                    b.HasOne("EmployeeManagementSystem.Models.FaceVerificationSession", null)
+                        .WithMany()
+                        .HasForeignKey("CheckInVerificationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("EmployeeManagementSystem.Models.FaceVerificationSession", null)
+                        .WithMany()
+                        .HasForeignKey("CheckOutVerificationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("EmployeeManagementSystem.Models.EmployeeFaceProfile", b =>
+                {
+                    b.HasOne("EmployeeManagementSystem.Models.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .HasPrincipalKey("Employee_Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Employee");
+                });
+
+            modelBuilder.Entity("EmployeeManagementSystem.Models.FaceVerificationSession", b =>
+                {
+                    b.HasOne("EmployeeManagementSystem.Models.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .HasPrincipalKey("Employee_Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Employee");
                 });
 
             modelBuilder.Entity("EmployeeManagementSystem.Models.Attendance", b =>
@@ -1679,6 +1728,43 @@ namespace EmployeeManagementSystem.Migrations
                         .HasForeignKey("EmployeeBankDetail", "Employee_Id")
                         .HasPrincipalKey("EmployeeManagementSystem.Models.Employee", "Employee_Id")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Employee");
+                });
+
+            modelBuilder.Entity("EmployeeManagementSystem.Models.Attendance", b =>
+                {
+                    b.HasOne("EmployeeManagementSystem.Models.FaceVerificationSession", null)
+                        .WithMany()
+                        .HasForeignKey("CheckInVerificationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("EmployeeManagementSystem.Models.FaceVerificationSession", null)
+                        .WithMany()
+                        .HasForeignKey("CheckOutVerificationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("EmployeeManagementSystem.Models.EmployeeFaceProfile", b =>
+                {
+                    b.HasOne("EmployeeManagementSystem.Models.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .HasPrincipalKey("Employee_Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Employee");
+                });
+
+            modelBuilder.Entity("EmployeeManagementSystem.Models.FaceVerificationSession", b =>
+                {
+                    b.HasOne("EmployeeManagementSystem.Models.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .HasPrincipalKey("Employee_Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Employee");
