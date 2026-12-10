@@ -1,0 +1,473 @@
+/* Shared Logistics Suite styles - matches EMS CSS variables and dark mode */
+.logistics-page {
+  padding: 20px 24px 32px;
+  max-width: 1460px;
+  margin: 0 auto;
+  color: var(--text-body, #334155);
+}
+
+.logistics-shell-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 20px 24px;
+  border-radius: 14px;
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-soft, #e2e8f0);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+  margin-bottom: 18px;
+}
+
+.logistics-shell-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.logistics-shell-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(217, 119, 6, 0.14);
+  color: var(--primary, #d97706);
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.logistics-shell-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--primary, #b45309);
+}
+
+.logistics-shell-title {
+  margin: 2px 0 4px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-strong, #0f172a);
+}
+
+.logistics-shell-subtitle {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-muted, #64748b);
+}
+
+.logistics-shell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.logistics-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--border-soft, #e2e8f0);
+  padding-bottom: 10px;
+}
+
+.logistics-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft, transparent);
+  background: var(--bg-subtle, rgba(148, 163, 184, 0.09));
+  color: var(--text-body, #475569);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.logistics-tab-btn:hover {
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-strong, #0f172a);
+}
+
+.logistics-tab-btn.is-active {
+  background: var(--primary, #0f172a);
+  color: #ffffff;
+  border-color: var(--primary, #0f172a);
+}
+
+.logistics-tab-badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.logistics-card {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-soft, #e2e8f0);
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+  margin-bottom: 18px;
+}
+
+.logistics-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.logistics-card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-strong, #0f172a);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.logistics-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.logistics-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.logistics-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.logistics-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.logistics-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.logistics-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.logistics-field label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-strong, #1e293b);
+}
+
+.logistics-input,
+.logistics-select,
+.logistics-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft, #cbd5e1);
+  background: var(--bg-input, var(--bg-card, #ffffff));
+  color: var(--text-strong, #0f172a);
+  font-size: 13.5px;
+}
+
+.logistics-input:focus,
+.logistics-select:focus,
+.logistics-textarea:focus {
+  outline: none;
+  border-color: var(--primary, #d97706);
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.14);
+}
+
+.logistics-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-strong, #1e293b);
+  cursor: pointer;
+}
+
+.logistics-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft, #cbd5e1);
+  background: var(--bg-card, #ffffff);
+  color: var(--text-strong, #0f172a);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.logistics-btn:hover:not(:disabled) {
+  background: var(--bg-subtle, #f8fafc);
+}
+
+.logistics-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.logistics-btn-primary {
+  background: var(--primary, #d97706);
+  border-color: var(--primary, #d97706);
+  color: #ffffff;
+}
+
+.logistics-btn-primary:hover:not(:disabled) {
+  filter: brightness(0.92);
+  background: var(--primary, #b45309);
+}
+
+.logistics-btn-success {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.logistics-btn-danger {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #ffffff;
+}
+
+.logistics-btn-sm {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.logistics-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.logistics-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft, #cbd5e1);
+  background: var(--bg-card, #ffffff);
+  color: var(--text-body, #475569);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.logistics-chip.is-active {
+  background: var(--primary, #d97706);
+  border-color: var(--primary, #d97706);
+  color: #ffffff;
+}
+
+.logistics-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-soft, #e2e8f0);
+  border-radius: 10px;
+}
+
+.logistics-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.logistics-table th {
+  text-align: left;
+  padding: 10px 12px;
+  background: var(--bg-subtle, rgba(148, 163, 184, 0.08));
+  color: var(--text-muted, #475569);
+  font-weight: 700;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom: 1px solid var(--border-soft, #e2e8f0);
+  white-space: nowrap;
+}
+
+.logistics-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-soft, #f1f5f9);
+  vertical-align: middle;
+}
+
+.logistics-table tbody tr:hover {
+  background: rgba(148, 163, 184, 0.06);
+}
+
+.logistics-table tbody tr.is-selected {
+  background: rgba(217, 119, 6, 0.08);
+}
+
+.logistics-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.logistics-badge-success {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.logistics-badge-warning {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.logistics-badge-danger {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.logistics-badge-info {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.logistics-badge-neutral {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.logistics-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 1200;
+}
+
+.logistics-modal {
+  width: 100%;
+  max-width: 760px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--bg-card, #ffffff);
+  color: var(--text-body, #334155);
+  border-radius: 14px;
+  border: 1px solid var(--border-soft, #e2e8f0);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+}
+
+.logistics-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  justify-content: flex-end;
+  z-index: 1150;
+}
+
+.logistics-drawer {
+  width: min(760px, 100vw);
+  height: 100%;
+  overflow-y: auto;
+  background: var(--bg-card, #ffffff);
+  color: var(--text-body, #334155);
+  border-left: 1px solid var(--border-soft, #e2e8f0);
+  box-shadow: -12px 0 40px rgba(15, 23, 42, 0.18);
+  padding: 20px 24px;
+}
+
+.logistics-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-soft, #e2e8f0);
+}
+
+.logistics-modal-body {
+  padding: 18px 20px;
+}
+
+.logistics-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border-soft, #e2e8f0);
+}
+
+.logistics-alert-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+}
+
+.logistics-alert-banner.is-critical {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.logistics-error-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 1024px) {
+  .logistics-grid-3,
+  .logistics-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .logistics-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}

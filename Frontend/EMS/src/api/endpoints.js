@@ -1,4 +1,5 @@
 import { BASE_URL, SERVER_URL } from "./config";
+import LOGISTICS_API from "../Logistics/api/logisticsEndpoints";
 
 const normalizePath = (path) =>
     String(path)
@@ -845,6 +846,9 @@ export const API = {
         BALANCE: (employeeId) => `/LeaveBalance/balance/${employeeId}`,
         MY_LEAVE_BALANCE: "/LeaveBalance/my-leave-balance",
     },
+
+    // ================= LOGISTICS =================
+    LOGISTICS: LOGISTICS_API,
 };
 
 export const API_ENDPOINTS = {
@@ -1489,6 +1493,7 @@ export const API_ENDPOINTS = {
         byEmployee: API.LEAVE_BALANCE.BALANCE,
         myLeaveBalance: API.LEAVE_BALANCE.MY_LEAVE_BALANCE,
     },
+    logistics: LOGISTICS_API,
 };
 
 export const buildApiUrl = (path) =>

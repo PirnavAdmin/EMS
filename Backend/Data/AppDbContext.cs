@@ -1,4 +1,6 @@
+using EmployeeManagementSystem.Data.Logistics;
 using EmployeeManagementSystem.Models;
+using EmployeeManagementSystem.Models.Logistics;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -281,6 +283,35 @@ namespace EmployeeManagementSystem.Data
         public DbSet<EmployeeFaceProfile> EmployeeFaceProfiles { get; set; }
         public DbSet<FaceVerificationSession> FaceVerificationSessions { get; set; }
         public DbSet<FaceVerificationLog> FaceVerificationLogs { get; set; }
+
+        // Logistics Suite (Group 1 - Stages 1 to 8)
+        public DbSet<LogisticsSettings> LogisticsSettings { get; set; }
+        public DbSet<NumberSequence> LogisticsNumberSequences { get; set; }
+        public DbSet<VehicleType> LogisticsVehicleTypes { get; set; }
+        public DbSet<MaterialCategory> LogisticsMaterialCategories { get; set; }
+        public DbSet<LogisticsCustomer> LogisticsCustomers { get; set; }
+        public DbSet<LogisticsCustomerAddress> LogisticsCustomerAddresses { get; set; }
+        public DbSet<LogisticsLocation> LogisticsLocations { get; set; }
+        public DbSet<LogisticsRoute> LogisticsRoutes { get; set; }
+        public DbSet<LogisticsRouteStop> LogisticsRouteStops { get; set; }
+        public DbSet<RateCard> LogisticsRateCards { get; set; }
+        public DbSet<RateSlab> LogisticsRateSlabs { get; set; }
+        public DbSet<TaxChargeConfig> LogisticsTaxChargeConfigs { get; set; }
+        public DbSet<RateOverrideAudit> LogisticsRateOverrideAudits { get; set; }
+        public DbSet<Vehicle> LogisticsVehicles { get; set; }
+        public DbSet<VehicleDocument> LogisticsVehicleDocuments { get; set; }
+        public DbSet<VehicleMaintenance> LogisticsVehicleMaintenance { get; set; }
+        public DbSet<FuelLog> LogisticsFuelLogs { get; set; }
+        public DbSet<DriverProfile> LogisticsDriverProfiles { get; set; }
+        public DbSet<DriverLicence> LogisticsDriverLicences { get; set; }
+        public DbSet<DriverVehicleAssignment> LogisticsDriverVehicleAssignments { get; set; }
+        public DbSet<DriverDutyLog> LogisticsDriverDutyLogs { get; set; }
+        public DbSet<InspectionChecklistTemplate> LogisticsInspectionTemplates { get; set; }
+        public DbSet<VehicleInspection> LogisticsVehicleInspections { get; set; }
+        public DbSet<LogisticsIncident> LogisticsIncidents { get; set; }
+        public DbSet<InsuranceClaim> LogisticsInsuranceClaims { get; set; }
+        public DbSet<SafetyViolation> LogisticsSafetyViolations { get; set; }
+        public DbSet<LogisticsExpiryAlert> LogisticsExpiryAlerts { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
 
@@ -826,6 +857,35 @@ namespace EmployeeManagementSystem.Data
                         .HasForeignKey(a => a.CheckOutVerificationId)
                         .OnDelete(DeleteBehavior.SetNull);
                 });
+
+                // Logistics Group 1 EF Configurations
+                modelBuilder.ApplyConfiguration(new LogisticsSettingsConfiguration());
+                modelBuilder.ApplyConfiguration(new NumberSequenceConfiguration());
+                modelBuilder.ApplyConfiguration(new VehicleTypeConfiguration());
+                modelBuilder.ApplyConfiguration(new MaterialCategoryConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsCustomerConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsCustomerAddressConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsLocationConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsRouteConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsRouteStopConfiguration());
+                modelBuilder.ApplyConfiguration(new RateCardConfiguration());
+                modelBuilder.ApplyConfiguration(new RateSlabConfiguration());
+                modelBuilder.ApplyConfiguration(new TaxChargeConfigConfiguration());
+                modelBuilder.ApplyConfiguration(new RateOverrideAuditConfiguration());
+                modelBuilder.ApplyConfiguration(new VehicleConfiguration());
+                modelBuilder.ApplyConfiguration(new VehicleDocumentConfiguration());
+                modelBuilder.ApplyConfiguration(new VehicleMaintenanceConfiguration());
+                modelBuilder.ApplyConfiguration(new FuelLogConfiguration());
+                modelBuilder.ApplyConfiguration(new DriverProfileConfiguration());
+                modelBuilder.ApplyConfiguration(new DriverLicenceConfiguration());
+                modelBuilder.ApplyConfiguration(new DriverVehicleAssignmentConfiguration());
+                modelBuilder.ApplyConfiguration(new DriverDutyLogConfiguration());
+                modelBuilder.ApplyConfiguration(new InspectionChecklistTemplateConfiguration());
+                modelBuilder.ApplyConfiguration(new VehicleInspectionConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsIncidentConfiguration());
+                modelBuilder.ApplyConfiguration(new InsuranceClaimConfiguration());
+                modelBuilder.ApplyConfiguration(new SafetyViolationConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsExpiryAlertConfiguration());
 
 
 

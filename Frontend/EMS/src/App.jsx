@@ -1011,6 +1011,11 @@ const AdminOnboardingDetails = lazyRoute("admin-onboarding-details", () => impor
 const Departments = lazyRoute("departments", () => import("./Departments/Departments"));
 const CompanyDetails = lazyRoute("company", () => import("./Company/CompanyDetails"));
 const LogisticsModulePage = lazyRoute("logistics-module", () => import("./Logistics/LogisticsModulePage"));
+const LogisticsSettingsPage = lazyRoute("logistics-settings", () => import("./Logistics/settings/LogisticsSettingsPage"));
+const LogisticsMastersPage = lazyRoute("logistics-masters", () => import("./Logistics/masters/LogisticsMastersPage"));
+const FleetManagementPage = lazyRoute("logistics-fleet", () => import("./Logistics/fleet/FleetManagementPage"));
+const DriverManagementPage = lazyRoute("logistics-drivers", () => import("./Logistics/drivers/DriverManagementPage"));
+const ComplianceManagementPage = lazyRoute("logistics-compliance", () => import("./Logistics/compliance/ComplianceManagementPage"));
 const Projects = lazyRoute("projects", () => import("./Company/Projects"));
 const ProjectDetails = lazyRoute("project-details", () => import("./Company/ProjectDetails"));
 const Holidays = lazyRoute("holidays", () => import("./Company/Holidays"));
@@ -1182,19 +1187,19 @@ const ResignationDetailsRoute = () => {
 
 const LOGISTICS_ROUTE_MODULES = [
   { path: "/logistics/dashboard", moduleId: 1001, moduleName: "Logistics Dashboard", description: "Logistics operations overview, active dispatches, and KPI summary." },
-  { path: "/logistics/orders", moduleId: 1002, moduleName: "Logistics Orders", description: "Create, review, approve, and manage freight and delivery orders." },
-  { path: "/logistics/dispatch", moduleId: 1003, moduleName: "Logistics Dispatch", description: "Assign loads to vehicles and drivers and confirm dispatch releases." },
-  { path: "/logistics/shipments", moduleId: 1004, moduleName: "Logistics Shipments", description: "Manage active shipment manifests, waypoints, and carrier legs." },
-  { path: "/logistics/tracking", moduleId: 1005, moduleName: "Logistics Tracking", description: "Monitor live shipment status updates and milestone events." },
-  { path: "/logistics/fleet", moduleId: 1006, moduleName: "Logistics Fleet", description: "Manage vehicles, maintenance schedules, and fleet availability." },
-  { path: "/logistics/drivers", moduleId: 1007, moduleName: "Logistics Drivers", description: "View driver assignments, licenses, and trip compliance." },
-  { path: "/logistics/routes", moduleId: 1008, moduleName: "Logistics Routes", description: "Plan, optimize, and approve delivery corridors and stops." },
-  { path: "/logistics/warehouse", moduleId: 1009, moduleName: "Logistics Warehouse", description: "Manage warehouse docks, staging lanes, and inbound/outbound operations." },
-  { path: "/logistics/inventory", moduleId: 1010, moduleName: "Logistics Inventory", description: "Track SKU stock levels, transfers, and warehouse reservations." },
-  { path: "/logistics/delivery-proof", moduleId: 1011, moduleName: "Logistics Delivery Proof", description: "Review signatures, photos, and closed Proof of Delivery (POD) records." },
-  { path: "/logistics/billing", moduleId: 1012, moduleName: "Logistics Billing", description: "Manage freight invoicing, charges, approvals, and exports." },
+  { path: "/logistics/masters", moduleId: 1002, moduleName: "Logistics Masters", description: "Configure vehicle types, material categories, customers, locations, routes, and commercial rate cards." },
+  { path: "/logistics/fleet", moduleId: 1003, moduleName: "Fleet Management", description: "Manage vehicles, compliance documents, maintenance schedules, and fuel logs." },
+  { path: "/logistics/drivers", moduleId: 1004, moduleName: "Driver Management", description: "Onboard employee drivers, verify licences, assign vehicles, and log duty hours." },
+  { path: "/logistics/bookings", moduleId: 1005, moduleName: "Booking Management", description: "Create, review, approve, and manage freight and delivery bookings." },
+  { path: "/logistics/dispatch", moduleId: 1006, moduleName: "Dispatch & Trips", description: "Assign loads to eligible vehicles and drivers and confirm trip dispatches." },
+  { path: "/logistics/tracking", moduleId: 1007, moduleName: "Live Tracking", description: "Monitor live trip locations, geofence checkpoints, and milestone events." },
+  { path: "/logistics/driver-app", moduleId: 1008, moduleName: "Driver Mobile App", description: "Driver trip execution, check-in/out, and field delivery proof tools." },
+  { path: "/logistics/warehouse", moduleId: 1009, moduleName: "Warehouse Management", description: "Manage warehouse docks, staging lanes, and inbound/outbound operations." },
+  { path: "/logistics/expenses", moduleId: 1010, moduleName: "Expenses & Settlements", description: "Track trip expenses, advances, and driver settlements." },
+  { path: "/logistics/billing", moduleId: 1011, moduleName: "Freight & Billing", description: "Manage freight invoicing, charges, approvals, and exports." },
+  { path: "/logistics/compliance", moduleId: 1012, moduleName: "Compliance & Safety", description: "Inspection checklists, pre-dispatch inspections, incidents, claims, and safety violations." },
   { path: "/logistics/reports", moduleId: 1013, moduleName: "Logistics Reports", description: "Generate, view, export, and download logistics operational reports." },
-  { path: "/logistics/settings", moduleId: 1014, moduleName: "Logistics Settings", description: "Configure Logistics suite workflows and operational defaults." }
+  { path: "/logistics/settings", moduleId: 1014, moduleName: "Logistics Settings", description: "Configure Logistics compliance rules and operational number sequences." }
 ];
 
 const LogisticsGuardedRoute = ({ moduleId, moduleName, children }) => {
@@ -1837,7 +1842,47 @@ function App() {
                   </AdminSettingsRoute>
                 }
               />
-              {LOGISTICS_ROUTE_MODULES.map((route) => (
+              <Route
+                path="/logistics/masters"
+                element={
+                  <LogisticsGuardedRoute moduleId={1002} moduleName="Logistics Masters">
+                    <LogisticsMastersPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/fleet"
+                element={
+                  <LogisticsGuardedRoute moduleId={1003} moduleName="Fleet Management">
+                    <FleetManagementPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/drivers"
+                element={
+                  <LogisticsGuardedRoute moduleId={1004} moduleName="Driver Management">
+                    <DriverManagementPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/compliance"
+                element={
+                  <LogisticsGuardedRoute moduleId={1012} moduleName="Compliance & Safety">
+                    <ComplianceManagementPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/settings"
+                element={
+                  <LogisticsGuardedRoute moduleId={1014} moduleName="Logistics Settings">
+                    <LogisticsSettingsPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              {LOGISTICS_ROUTE_MODULES.filter((route) => ![1002, 1003, 1004, 1012, 1014].includes(route.moduleId)).map((route) => (
                 <Route
                   key={route.path}
                   path={route.path}

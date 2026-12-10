@@ -37,17 +37,18 @@ namespace EmployeeManagementSystem.Constants
 
         // Logistics Modules (1001-1014)
         public const int LogisticsDashboard = 1001;
-        public const int LogisticsOrders = 1002;
-        public const int LogisticsDispatch = 1003;
-        public const int LogisticsShipments = 1004;
-        public const int LogisticsTracking = 1005;
-        public const int LogisticsFleet = 1006;
-        public const int LogisticsDrivers = 1007;
-        public const int LogisticsRoutes = 1008;
-        public const int LogisticsWarehouse = 1009;
-        public const int LogisticsInventory = 1010;
-        public const int LogisticsDeliveryProof = 1011;
-        public const int LogisticsBilling = 1012;
+        public const int LogisticsMasters = 1002;
+        public const int FleetManagement = 1003;
+        public const int DriverManagement = 1004;
+        public const int BookingManagement = 1005;
+        public const int DispatchAndTrips = 1006;
+        public const int LogisticsDispatch = DispatchAndTrips;
+        public const int LiveTracking = 1007;
+        public const int DriverMobileApp = 1008;
+        public const int WarehouseManagement = 1009;
+        public const int ExpensesAndSettlements = 1010;
+        public const int FreightAndBilling = 1011;
+        public const int ComplianceAndSafety = 1012;
         public const int LogisticsReports = 1013;
         public const int LogisticsSettings = 1014;
     }

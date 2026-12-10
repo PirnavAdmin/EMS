@@ -2,13 +2,16 @@ using Amazon;
 using Amazon.Rekognition;
 using Amazon.S3;
 using EmployeeManagementSystem.Authorization;
+using EmployeeManagementSystem.BackgroundService.Logistics;
 using EmployeeManagementSystem.BackgroundServices;
 using EmployeeManagementSystem.Controllers;
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.HostedServices;
 using EmployeeManagementSystem.Interfaces;
+using EmployeeManagementSystem.Interfaces.Logistics;
 using EmployeeManagementSystem.Services;
+using EmployeeManagementSystem.Services.Logistics;
 using FirebaseAdmin;
 using FirebaseAdmin.Messaging;
 using Google.Apis.Auth.OAuth2;
@@ -364,6 +367,21 @@ builder.Services.AddScoped<
     IAppraisalSalaryService,
     AppraisalSalaryService>();//Vishnu change
 builder.Services.AddScoped<PermissionFilter>();
+
+// ================= LOGISTICS GROUP 1 SERVICES =================
+builder.Services.AddScoped<ILogisticsSettingsService, LogisticsSettingsService>();
+builder.Services.AddScoped<INumberSequenceService, NumberSequenceService>();
+builder.Services.AddScoped<IBasicMastersService, BasicMastersService>();
+builder.Services.AddScoped<IGeofenceService, GeofenceService>();
+builder.Services.AddScoped<ILocationRouteService, LocationRouteService>();
+builder.Services.AddScoped<ICommercialMastersService, CommercialMastersService>();
+builder.Services.AddScoped<IRateCalculationService, RateCalculationService>();
+builder.Services.AddScoped<IFleetService, FleetService>();
+builder.Services.AddScoped<IDriverService, DriverService>();
+builder.Services.AddScoped<IComplianceService, ComplianceService>();
+builder.Services.AddScoped<ILogisticsExpiryAlertService, LogisticsExpiryAlertService>();
+builder.Services.AddScoped<IDispatchEligibilityService, DispatchEligibilityService>();
+builder.Services.AddHostedService<LogisticsExpiryAlertHostedService>();
                               // ================= CORS =================
 
 var configuredCorsOrigins = builder.Configuration
