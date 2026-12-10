@@ -291,18 +291,25 @@ namespace EmployeeManagementSystem.Services
                     .AsNoTracking()
                     .FirstOrDefaultAsync(p => p.AdminId == adminId && p.ModuleId == moduleId);
 
-                bool effectiveAccess = adminPerm.CanAccess || adminPerm.CanView || adminPerm.CanAdd || adminPerm.CanEdit || adminPerm.CanDelete;
-                if (!effectiveAccess)
+                bool adminEffectiveAccess =
+     adminPerm.CanAccess ||
+     adminPerm.CanView ||
+     adminPerm.CanAdd ||
+     adminPerm.CanEdit ||
+     adminPerm.CanDelete;
+
+                if (!adminEffectiveAccess)
                     return false;
 
                 permission = permission.Trim().ToLower();
+
                 return permission switch
                 {
                     "view" => adminPerm.CanView,
                     "add" => adminPerm.CanAdd,
                     "edit" => adminPerm.CanEdit,
                     "delete" => adminPerm.CanDelete,
-                    _ => effectiveAccess
+                    _ => adminEffectiveAccess
                 };
             }
 

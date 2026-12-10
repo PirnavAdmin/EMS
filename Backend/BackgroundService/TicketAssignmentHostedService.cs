@@ -4,7 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EmployeeManagementSystem.HostedServices;
 
-public class TicketAssignmentHostedService : BackgroundService
+using HostedBackgroundService = Microsoft.Extensions.Hosting.BackgroundService;
+public class TicketAssignmentHostedService : HostedBackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<TicketAssignmentHostedService> _logger;

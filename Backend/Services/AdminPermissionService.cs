@@ -21,11 +21,10 @@ namespace EmployeeManagementSystem.Services
         private readonly ITenantProvider _tenantProvider;
 
         public AdminPermissionService(
-            
-            AppDbContext context,
-            IFaceVerificationSchemaInitializer? schemaInitializer = null,
-            MasterDbContext masterDb,
-            ITenantProvider tenantProvider)
+      AppDbContext context,
+      MasterDbContext masterDb,
+      ITenantProvider tenantProvider,
+      IFaceVerificationSchemaInitializer? schemaInitializer = null)
         {
             _context = context;
             _schemaInitializer = schemaInitializer;

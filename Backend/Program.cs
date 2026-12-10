@@ -305,8 +305,8 @@ builder.Services.AddScoped<ITicketService, TicketService>();
 //builder.Services.AddHostedService<TicketAssignmentHostedService>();
 builder.Services.AddScoped<ITicketAssignmentEngine, TicketAssignmentEngine>();
 builder.Services.AddScoped<ITicketOverdueService, TicketOverdueService>();
+builder.Services.AddHostedService<BirthdayEmailService>();
 builder.Services.AddHostedService<TicketOverdueBackgroundService>();
-
 builder.Services.AddScoped<IAgreementService, AgreementService>();
 builder.Services.AddScoped<IAgreementTemplateService, AgreementTemplateService>();
 builder.Services.AddScoped<IAdminAuthorizationService, AdminAuthorizationService>();
@@ -358,7 +358,7 @@ builder.Services.AddScoped<
     IEmployeeSalaryStructureService,
     EmployeeSalaryStructureService>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
-builder.Services.AddHostedService<BirthdayEmailService>();
+//builder.Services.AddHostedService<BirthdayEmailService>();
 builder.Services.AddScoped<
     IFcmNotificationService,
     FcmNotificationService>();
@@ -366,7 +366,7 @@ builder.Services.AddScoped<ITemplateService, TemplateService>();
 builder.Services.AddScoped<
     IAppraisalSalaryService,
     AppraisalSalaryService>();//Vishnu change
-builder.Services.AddScoped<PermissionFilter>();
+//builder.Services.AddScoped<PermissionFilter>();
 
 // ================= LOGISTICS GROUP 1 SERVICES =================
 builder.Services.AddScoped<ILogisticsSettingsService, LogisticsSettingsService>();

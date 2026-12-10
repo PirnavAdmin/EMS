@@ -1,10 +1,11 @@
 ﻿using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.Interfaces;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 
 namespace EmployeeManagementSystem.BackgroundServices
 {
-    public class TicketOverdueBackgroundService : BackgroundService
+    public class TicketOverdueBackgroundService : Microsoft.Extensions.Hosting.BackgroundService
     {
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<TicketOverdueBackgroundService> _logger;

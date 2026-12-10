@@ -688,7 +688,10 @@ namespace EmployeeManagementSystem.Helpers
             {
                 return Task.FromResult<object>(new { AdminId = adminId });
             }
-
+            public Task<object> GetModuleCatalogAsync()
+            {
+                return Task.FromResult<object>(new List<object>());
+            }
             public Task<object> GetAllowedModules(int adminId)
             {
                 return Task.FromResult<object>(new { AdminId = adminId });
