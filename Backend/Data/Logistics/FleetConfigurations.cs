@@ -16,6 +16,8 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.HasMany(x => x.Documents).WithOne(d => d.Vehicle).HasForeignKey(d => d.VehicleId).OnDelete(DeleteBehavior.Cascade);
             builder.HasMany(x => x.MaintenanceRecords).WithOne(m => m.Vehicle).HasForeignKey(m => m.VehicleId).OnDelete(DeleteBehavior.Cascade);
             builder.HasMany(x => x.FuelLogs).WithOne(f => f.Vehicle).HasForeignKey(f => f.VehicleId).OnDelete(DeleteBehavior.Cascade);
+            builder.Property(x => x.ModelYear).HasColumnName("ManufactureYear");
+            builder.Property(x => x.VinChassisNumber).HasColumnName("ChassisNumber");
         }
     }
 
@@ -26,6 +28,7 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.ToTable("logistics_vehicle_documents");
             builder.HasKey(x => x.Id);
             builder.HasIndex(x => new { x.OrganizationId, x.VehicleId, x.ExpiryDate });
+            builder.Property(x => x.OriginalFileName).HasColumnName("FileName");
         }
     }
 
@@ -42,6 +45,10 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.NextServiceDueOdometerKm).HasPrecision(14, 2);
             builder.HasIndex(x => new { x.OrganizationId, x.MaintenanceCode });
             builder.HasIndex(x => new { x.OrganizationId, x.VehicleId, x.Status });
+            builder.Property(x => x.ServiceProvider).HasColumnName("VendorName");
+            builder.Property(x => x.Description).HasColumnName("WorkSummary");
+            builder.Property(x => x.StartDate).HasColumnName("StartedAt");
+            builder.Property(x => x.NextServiceDueOdometerKm).HasColumnName("NextServiceDueKm");
         }
     }
 
@@ -59,6 +66,10 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.DistanceCoveredKm).HasPrecision(14, 2);
             builder.Property(x => x.CalculatedMileageKmPerL).HasPrecision(10, 2);
             builder.HasIndex(x => new { x.OrganizationId, x.VehicleId, x.FuelDate });
+            builder.Property(x => x.FuelStation).HasColumnName("FuelStationName");
+            builder.Property(x => x.QuantityLiters).HasColumnName("Liters");
+            builder.Property(x => x.PricePerLiter).HasColumnName("CostPerLiter");
+            builder.Property(x => x.ReceiptReference).HasColumnName("ReceiptNumber");
         }
     }
 }

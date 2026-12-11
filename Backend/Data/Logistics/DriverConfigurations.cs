@@ -25,6 +25,7 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.ToTable("logistics_driver_licences");
             builder.HasKey(x => x.Id);
             builder.HasIndex(x => new { x.OrganizationId, x.DriverProfileId, x.ExpiryDate });
+            builder.Property(x => x.OriginalFileName).HasColumnName("FileName");
         }
     }
 
@@ -36,6 +37,9 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.HasKey(x => x.Id);
             builder.HasIndex(x => new { x.OrganizationId, x.DriverProfileId, x.Status });
             builder.HasIndex(x => new { x.OrganizationId, x.VehicleId, x.Status });
+            builder.Property(x => x.IsPrimary).HasColumnName("IsPrimaryDriver");
+            builder.Property(x => x.Status).HasColumnName("AssignmentStatus");
+            builder.Property(x => x.Notes).HasColumnName("Remarks");
         }
     }
 
@@ -46,6 +50,10 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.ToTable("logistics_driver_duty_logs");
             builder.HasKey(x => x.Id);
             builder.HasIndex(x => new { x.OrganizationId, x.DriverProfileId, x.Status });
+            builder.Property(x => x.DutyStartAt).HasColumnName("DutyStartUtc");
+            builder.Property(x => x.DutyEndAt).HasColumnName("DutyEndUtc");
+            builder.Property(x => x.ShiftType).HasColumnName("DutyType");
+            builder.Property(x => x.Notes).HasColumnName("Remarks");
         }
     }
 }

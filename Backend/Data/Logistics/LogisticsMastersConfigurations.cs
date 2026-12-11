@@ -16,6 +16,9 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.WidthFt).HasPrecision(8, 2);
             builder.Property(x => x.HeightFt).HasPrecision(8, 2);
             builder.HasIndex(x => new { x.OrganizationId, x.TypeCode });
+            builder.Property(x => x.Name).HasColumnName("TypeName");
+            builder.Property(x => x.CapacityVolumeCbm).HasColumnName("VolumeCbm");
+            builder.Property(x => x.FuelType).HasColumnName("DefaultFuelType");
         }
     }
 
@@ -26,6 +29,9 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.ToTable("logistics_material_categories");
             builder.HasKey(x => x.Id);
             builder.HasIndex(x => new { x.OrganizationId, x.CategoryCode });
+            builder.Property(x => x.Name).HasColumnName("CategoryName");
+            builder.Property(x => x.RequiresTemperatureControl).HasColumnName("RequiresColdChain");
+
         }
     }
 
@@ -41,6 +47,7 @@ namespace EmployeeManagementSystem.Data.Logistics
                 .WithOne(a => a.Customer)
                 .HasForeignKey(a => a.CustomerId)
                 .OnDelete(DeleteBehavior.Cascade);
+
         }
     }
 
@@ -53,6 +60,8 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.Latitude).HasPrecision(10, 7);
             builder.Property(x => x.Longitude).HasPrecision(10, 7);
             builder.HasIndex(x => new { x.OrganizationId, x.CustomerId });
+            builder.Property(x => x.ContactName).HasColumnName("ContactPerson");
+            builder.Property(x => x.PostalCode).HasColumnName("Pincode");
         }
     }
 
@@ -66,6 +75,7 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.Longitude).HasPrecision(10, 7);
             builder.Property(x => x.GeofenceRadiusMeters).HasPrecision(10, 2);
             builder.HasIndex(x => new { x.OrganizationId, x.LocationCode });
+            builder.Property(x => x.PostalCode).HasColumnName("Pincode");
         }
     }
 
@@ -108,6 +118,12 @@ namespace EmployeeManagementSystem.Data.Logistics
                 .WithOne(s => s.RateCard)
                 .HasForeignKey(s => s.RateCardId)
                 .OnDelete(DeleteBehavior.Cascade);
+            builder.Property(x => x.RateCardCode).HasColumnName("RateCode");
+            builder.Property(x => x.RateCardName).HasColumnName("RateName");
+            builder.Property(x => x.PricingModel).HasColumnName("RateType");
+            builder.Property(x => x.BaseRate).HasColumnName("BaseAmount");
+            builder.Property(x => x.MinimumCharge).HasColumnName("MinChargeAmount");
+            builder.Property(x => x.Currency).HasColumnName("CurrencyCode");
         }
     }
 
@@ -122,6 +138,7 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.RatePerUnit).HasPrecision(14, 4);
             builder.Property(x => x.FixedCharge).HasPrecision(14, 2);
             builder.HasIndex(x => new { x.OrganizationId, x.RateCardId });
+            builder.Property(x => x.RatePerUnit).HasColumnName("UnitRate");
         }
     }
 
@@ -133,6 +150,10 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.HasKey(x => x.Id);
             builder.Property(x => x.RateValue).HasPrecision(14, 4);
             builder.HasIndex(x => new { x.OrganizationId, x.Code });
+            builder.Property(x => x.Code).HasColumnName("ChargeCode");
+            builder.Property(x => x.Name).HasColumnName("ChargeName");
+            builder.Property(x => x.ChargeType).HasColumnName("ChargeCategory");
+            builder.Property(x => x.CalculationMode).HasColumnName("CalculationType");
         }
     }
 
@@ -145,6 +166,16 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.QuotedAmount).HasPrecision(14, 2);
             builder.Property(x => x.OverriddenAmount).HasPrecision(14, 2);
             builder.HasIndex(x => new { x.OrganizationId, x.OverriddenAt });
+            builder.Property(x => x.ReferenceType).HasColumnName("ReferenceEntity");
+            builder.Property(x => x.QuotedAmount).HasColumnName("OriginalAmount");
+            builder.Property(x => x.ReferenceType)
+    .HasColumnName("ReferenceEntity");
+
+            builder.Property(x => x.QuotedAmount)
+                .HasColumnName("OriginalAmount");
+
+            builder.Property(x => x.OverriddenBy)
+                .HasColumnName("OverriddenByEmail");
         }
     }
 }
