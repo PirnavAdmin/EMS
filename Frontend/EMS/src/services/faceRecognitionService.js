@@ -160,23 +160,6 @@ export const getAdminFaceProfiles = ({ search = "", status = "All" } = {}) =>
     cacheTTL: 0,
   });
 
-export const getAttendanceFaceOverview = ({
-  date = "",
-  search = "",
-  pageNumber = 1,
-  pageSize = 10,
-} = {}) =>
-  api.get(API_ENDPOINTS.faceRecognition.adminAttendanceOverview, {
-    params: {
-      ...(date ? { date } : {}),
-      ...(search ? { search } : {}),
-      pageNumber,
-      pageSize,
-    },
-    dedupe: false,
-    cacheTTL: 0,
-  });
-
 export const getAdminFaceLogs = ({ employeeId = "", limit = 100 } = {}) =>
   api.get(API_ENDPOINTS.faceRecognition.adminLogs, {
     params: {
@@ -198,13 +181,135 @@ export const setAlternativeAttendance = ({
     reason: reason || null,
   });
 
-export const getFaceIdentitySummary = () =>
-  api.get(API_ENDPOINTS.faceRecognition.faceIdentitySummary, {
-    dedupe: false,
-    cacheTTL: 0,
-  });
+const buildEmployeeFaceRegistrationFormData = ({
+  sessionId,
+  consentAccepted = true,
+  consentVersion = "1.0",
+  blinkVerified,
+  blinkCount,
+  reason,
+  approvedImage,
+}) => {
+  const formData = new FormData();
+  if (sessionId) {
+    formData.append("SessionId", sessionId);
+  }
+  formData.append("ConsentAccepted", String(Boolean(consentAccepted)));
+  formData.append("ConsentVersion", consentVersion);
+  formData.append("BlinkVerified", String(Boolean(blinkVerified)));
+  formData.append("BlinkCount", String(Number(blinkCount || 0)));
+  if (reason) {
+    formData.append("Reason", reason);
+  }
+  if (approvedImage) {
+    formData.append("ApprovedImage", approvedImage, "face-registration-approved.jpg");
+  }
+  return formData;
+};
 
-export const getFaceIdentityRegistrations = ({
+const S3_FACE_BASE_URL = "https://facecapturebucket.s3.ap-south-2.amazonaws.com";
+
+export const resolveFaceImagePath = (rawValue) => {
+  const value = String(rawValue || "").trim();
+  if (!value) {
+    return null;
+  }
+  if (/^(https?:|blob:|data:)/i.test(value) || value.startsWith("/")) {
+    return value;
+  }
+  return `${S3_FACE_BASE_URL}/${value.replace(/^\/+/, "")}`;
+};
+
+const normalizeFaceIdentityDisplayStatus = (profile) => {
+  const rawStatus = String(profile?.status || "Pending").trim().toLowerCase();
+  if (rawStatus === "reregistrationrequired") {
+    return "Needs Re-registration";
+  }
+  if (Boolean(profile?.isRegistered) || rawStatus === "active") {
+    return "Registered";
+  }
+  return "Not Registered";
+};
+
+const mapProfileToFaceIdentityItem = (profile, serialNumber = 1) => {
+  const displayStatus = normalizeFaceIdentityDisplayStatus(profile);
+  const imageUrl = resolveFaceImagePath(
+    profile?.registeredFaceImageUrl || profile?.faceReferenceKey || null
+  );
+  return {
+    serialNumber,
+    employeeId: profile?.employeeId || "",
+    employeeName: profile?.employeeName || profile?.employeeId || "",
+    department: profile?.department || "",
+    roleName: profile?.roleName || "",
+    status: displayStatus,
+    registrationStatus: displayStatus,
+    rawStatus: profile?.status || "Pending",
+    isRegistered: displayStatus === "Registered",
+    hasRegisteredFace: Boolean(imageUrl) || displayStatus === "Registered",
+    registeredFaceImageUrl: imageUrl,
+    registeredAt: profile?.registeredAt || null,
+    registrationDate: profile?.registeredAt || null,
+    lastVerifiedAt: profile?.lastVerifiedAt || null,
+    revokedAt: profile?.revokedAt || null,
+    failureCount: profile?.failureCount ?? 0,
+    allowAlternativeAttendance: Boolean(profile?.allowAlternativeAttendance),
+    consentAcceptedAt: profile?.consentAcceptedAt || null,
+    consentVersion: profile?.consentVersion || null,
+  };
+};
+
+const isMissingEndpointError = (error) => {
+  const status = error?.response?.status;
+  return status === 404 || status === 405;
+};
+
+export const getFaceIdentitySummary = async ({ signal } = {}) => {
+  try {
+    return await api.get(API_ENDPOINTS.faceRecognition.faceIdentitySummary, {
+      ...(signal ? { signal } : {}),
+      dedupe: false,
+      cacheTTL: 0,
+    });
+  } catch (error) {
+    if (!isMissingEndpointError(error)) {
+      throw error;
+    }
+
+    const profilesRes = await getAdminFaceProfiles({ search: "", status: "All" });
+    const rawProfiles = Array.isArray(profilesRes?.data)
+      ? profilesRes.data
+      : Array.isArray(profilesRes?.data?.data)
+        ? profilesRes.data.data
+        : [];
+
+    let registeredFaces = 0;
+    let notRegisteredFaces = 0;
+    let needsReRegistration = 0;
+
+    for (const profile of rawProfiles) {
+      const displayStatus = normalizeFaceIdentityDisplayStatus(profile);
+      if (displayStatus === "Needs Re-registration") {
+        needsReRegistration += 1;
+      } else if (displayStatus === "Registered") {
+        registeredFaces += 1;
+      } else {
+        notRegisteredFaces += 1;
+      }
+    }
+
+    return {
+      data: {
+        totalEmployees: rawProfiles.length,
+        registeredFaces,
+        notRegisteredFaces,
+        needsReRegistration,
+      },
+    };
+  }
+};
+
+export const getFaceIdentityRegistrations = async ({
   search = "",
   employeeId = "",
   employeeName = "",
@@ -212,84 +317,193 @@ export const getFaceIdentityRegistrations = ({
   status = "All",
   pageNumber = 1,
   pageSize = 10,
+  signal,
+} = {}) => {
+  try {
+    return await api.get(API_ENDPOINTS.faceRecognition.faceIdentityRegistrations, {
+      params: {
+        ...(search ? { search } : {}),
+        ...(employeeId ? { employeeId } : {}),
+        ...(employeeName ? { employeeName } : {}),
+        ...(department ? { department } : {}),
+        ...(status ? { status } : {}),
+        pageNumber,
+        pageSize,
+      },
+      ...(signal ? { signal } : {}),
+      dedupe: false,
+      cacheTTL: 0,
+    });
+  } catch (error) {
+    if (!isMissingEndpointError(error)) {
+      throw error;
+    }
+
+    const profilesRes = await getAdminFaceProfiles({ search: "", status: "All" });
+    const rawProfiles = Array.isArray(profilesRes?.data)
+      ? profilesRes.data
+      : Array.isArray(profilesRes?.data?.data)
+        ? profilesRes.data.data
+        : [];
+
+    const mapped = rawProfiles.map((profile, idx) =>
+      mapProfileToFaceIdentityItem(profile, idx + 1)
+    );
+    const departments = Array.from(
+      new Set(mapped.map((item) => String(item.department || "").trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+
+    const searchTerm = String(search || "").trim().toLowerCase();
+    const empIdTerm = String(employeeId || "").trim().toLowerCase();
+    const empNameTerm = String(employeeName || "").trim().toLowerCase();
+    const deptTerm = String(department || "").trim().toLowerCase();
+    const statusTerm = String(status || "All").trim().toLowerCase();
+
+    const filtered = mapped.filter((item) => {
+      if (searchTerm) {
+        const matches =
+          item.employeeId.toLowerCase().includes(searchTerm) ||
+          item.employeeName.toLowerCase().includes(searchTerm) ||
+          item.department.toLowerCase().includes(searchTerm);
+        if (!matches) return false;
+      }
+      if (empIdTerm && !item.employeeId.toLowerCase().includes(empIdTerm)) {
+        return false;
+      }
+      if (empNameTerm && !item.employeeName.toLowerCase().includes(empNameTerm)) {
+        return false;
+      }
+      if (deptTerm && item.department.trim().toLowerCase() !== deptTerm) {
+        return false;
+      }
+      if (statusTerm && statusTerm !== "all" && item.status.toLowerCase() !== statusTerm) {
+        return false;
+      }
+      return true;
+    });
+
+    const safeSize = Math.max(1, Number(pageSize || 10));
+    const totalCount = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(totalCount / safeSize));
+    const safePage = Math.min(Math.max(1, Number(pageNumber || 1)), totalPages);
+    const items = filtered
+      .slice((safePage - 1) * safeSize, safePage * safeSize)
+      .map((item, idx) => ({
+        ...item,
+        serialNumber: (safePage - 1) * safeSize + idx + 1,
+      }));
+
+    return {
+      data: {
+        items,
+        totalCount,
+        pageNumber: safePage,
+        pageSize: safeSize,
+        totalPages,
+        departments,
+      },
+    };
+  }
+};
+
+export const getFaceIdentityDetail = async (employeeId, { signal } = {}) => {
+  try {
+    return await api.get(API_ENDPOINTS.faceRecognition.faceIdentityDetail(employeeId), {
+      ...(signal ? { signal } : {}),
+      dedupe: false,
+      cacheTTL: 0,
+    });
+  } catch (error) {
+    if (!isMissingEndpointError(error)) {
+      throw error;
+    }
+
+    const profilesRes = await getAdminFaceProfiles({ search: employeeId, status: "All" });
+    const rawProfiles = Array.isArray(profilesRes?.data)
+      ? profilesRes.data
+      : Array.isArray(profilesRes?.data?.data)
+        ? profilesRes.data.data
+        : [];
+    const target = rawProfiles.find(
+      (p) => String(p?.employeeId || "").trim().toLowerCase() === String(employeeId || "").trim().toLowerCase()
+    );
+    if (!target) {
+      throw error;
+    }
+    return {
+      data: mapProfileToFaceIdentityItem(target, 1),
+    };
+  }
+};
+
+export const getRegisteredFaceImage = (employeeId, { signal } = {}) =>
+  api.get(API_ENDPOINTS.faceRecognition.faceIdentityImage(employeeId), {
+    ...(signal ? { signal } : {}),
+    dedupe: true,
+    cacheTTL: 0,
+  });
+
+export const getEmployeeFaceHistory = async (employeeId, limit = 30, { signal } = {}) => {
+  try {
+    return await api.get(API_ENDPOINTS.faceRecognition.faceIdentityHistory(employeeId), {
+      params: { limit },
+      ...(signal ? { signal } : {}),
+      dedupe: false,
+      cacheTTL: 0,
+    });
+  } catch (error) {
+    if (!isMissingEndpointError(error)) {
+      throw error;
+    }
+    return getAdminFaceLogs({ employeeId, limit });
+  }
+};
+
+export const registerEmployeeFace = (employeeId, payload = {}) => {
+  const { correlationId, signal, ...fields } = payload;
+  const formData = buildEmployeeFaceRegistrationFormData(fields);
+  return api.post(
+    API_ENDPOINTS.faceRecognition.faceIdentityRegister(employeeId),
+    formData,
+    {
+      ...(signal ? { signal } : {}),
+      ...(correlationId ? { headers: { "X-Correlation-Id": correlationId } } : {}),
+    }
+  );
+};
+
+export const reRegisterEmployeeFace = (employeeId, payload = {}) => {
+  const { correlationId, signal, ...fields } = payload;
+  const formData = buildEmployeeFaceRegistrationFormData(fields);
+  return api.post(
+    API_ENDPOINTS.faceRecognition.faceIdentityReRegister(employeeId),
+    formData,
+    {
+      ...(signal ? { signal } : {}),
+      ...(correlationId ? { headers: { "X-Correlation-Id": correlationId } } : {}),
+    }
+  );
+};
+
+export const getAdminAttendanceFaceOverview = ({
+  date,
+  search = "",
+  department = "",
+  status = "All",
+  pageNumber = 1,
+  pageSize = 20,
+  signal,
 } = {}) =>
-  api.get(API_ENDPOINTS.faceRecognition.faceIdentityRegistrations, {
+  api.get(API_ENDPOINTS.faceRecognition.adminAttendanceOverview, {
     params: {
+      ...(date ? { date } : {}),
       ...(search ? { search } : {}),
-      ...(employeeId ? { employeeId } : {}),
-      ...(employeeName ? { employeeName } : {}),
       ...(department ? { department } : {}),
       ...(status ? { status } : {}),
       pageNumber,
       pageSize,
     },
-    dedupe: false,
-    cacheTTL: 0,
-  });
-
-export const getFaceIdentityDetail = (employeeId) =>
-  api.get(API_ENDPOINTS.faceRecognition.faceIdentityDetail(employeeId), {
-    dedupe: false,
-    cacheTTL: 0,
-  });
-
-export const getRegisteredFaceImage = (employeeId, { signal } = {}) =>
-  api.get(API_ENDPOINTS.faceRecognition.faceIdentityImage(employeeId), {
-    dedupe: true,
-    cacheTTL: 30000,
     ...(signal ? { signal } : {}),
-  });
-
-const submitAdminEmployeeFace = (
-  endpointUrl,
-  {
-    approvedImage,
-    blinkVerified,
-    blinkCount,
-    consentAccepted = true,
-    consentVersion = "v1.0",
-    reason = "",
-    sessionId = "",
-    correlationId = "",
-    signal,
-  } = {}
-) => {
-  const formData = new FormData();
-  formData.append("BlinkVerified", String(Boolean(blinkVerified)));
-  formData.append("BlinkCount", String(Number(blinkCount || 0)));
-  formData.append("ConsentAccepted", String(Boolean(consentAccepted)));
-  formData.append("ConsentVersion", consentVersion || "v1.0");
-  if (reason) {
-    formData.append("Reason", reason);
-  }
-  if (sessionId) {
-    formData.append("SessionId", sessionId);
-  }
-  if (approvedImage) {
-    formData.append("ApprovedImage", approvedImage, "face-registration.jpg");
-  }
-
-  return api.post(endpointUrl, formData, {
-    ...(signal ? { signal } : {}),
-    ...(correlationId ? { headers: { "X-Correlation-Id": correlationId } } : {}),
-  });
-};
-
-export const registerEmployeeFace = (employeeId, options = {}) =>
-  submitAdminEmployeeFace(
-    API_ENDPOINTS.faceRecognition.faceIdentityRegister(employeeId),
-    options
-  );
-
-export const reRegisterEmployeeFace = (employeeId, options = {}) =>
-  submitAdminEmployeeFace(
-    API_ENDPOINTS.faceRecognition.faceIdentityReRegister(employeeId),
-    options
-  );
-
-export const getEmployeeFaceHistory = (employeeId, limit = 50) =>
-  api.get(API_ENDPOINTS.faceRecognition.faceIdentityHistory(employeeId), {
-    params: { limit },
     dedupe: false,
     cacheTTL: 0,
   });
