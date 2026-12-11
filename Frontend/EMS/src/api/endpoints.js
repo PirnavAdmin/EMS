@@ -48,7 +48,7 @@ export const API = {
         SUPER_ADMIN_LOGIN: "/SuperAdmin/login",
         ADMIN_LOGIN: "/Admin/login",
         USER_LOGIN: "/user/login",
-        REGISTER: "/user/register",
+        REGISTER: "/User/register",
         ADMIN: {
             FORGOT_PASSWORD: "/Admin/forgot-password",
             VERIFY_OTP: "/Admin/verify-otp",
