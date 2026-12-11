@@ -432,7 +432,7 @@ function FaceIdentityTable({
               </button>
             )}
 
-          {canManageActions && (
+          {/* {canManageActions && (
             <button
               type="button"
               role="menuitem"
@@ -450,7 +450,7 @@ function FaceIdentityTable({
                   : "Allow Fallback"}
               </span>
             </button>
-          )}
+          )} */}
 
           {(canViewHistory || canManageActions) && (
             <button
