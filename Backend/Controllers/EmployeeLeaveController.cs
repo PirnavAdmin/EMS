@@ -1,32 +1,31 @@
-﻿using DocumentFormat.OpenXml.Spreadsheet;
+using DocumentFormat.OpenXml.Spreadsheet;
 using EmployeeManagementSystem.Authorization;
 using EmployeeManagementSystem.Constants;
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.DTOs;
-using EmployeeManagementSystem.Interfaces; // varsha
+using EmployeeManagementSystem.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using System.Threading.Tasks;
 
-// varsha - EmployeeLeaveController with complete Audit Logging
 [ApiController]
 [Route("api/[controller]")]
 public class EmployeeLeaveController : ControllerBase
 {
     private readonly IEmployeeLeaveService _service;
-    private readonly IAuditLogService _auditLogService; // varsha
-    private readonly AppDbContext _context; // varsha - DB context for capturing pre-update state
+    private readonly IAuditLogService _auditLogService;
+    private readonly AppDbContext _context;
 
     public EmployeeLeaveController(
         IEmployeeLeaveService service,
         IAuditLogService auditLogService,
-        AppDbContext context) // varsha
+        AppDbContext context)
     {
         _service = service;
-        _auditLogService = auditLogService; // varsha
-        _context = context; // varsha
+        _auditLogService = auditLogService;
+        _context = context;
     }
 
     // Employee applies leave
@@ -38,7 +37,6 @@ public class EmployeeLeaveController : ControllerBase
     {
         var result = await _service.ApplyLeave(dto, User);
 
-        // varsha - Audit leave application
         if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
         {
             var empId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "N/A";
@@ -77,7 +75,7 @@ public class EmployeeLeaveController : ControllerBase
 
         var email = User.FindFirst(ClaimTypes.Email)?.Value;
 
-        
+
 
         return await _service.GetAllLeaves(User);
 
@@ -92,7 +90,6 @@ public class EmployeeLeaveController : ControllerBase
         [FromQuery] string status,
         [FromQuery] string? approvalRemark)
     {
-        // varsha - Capture existing leave state before approval/rejection
         var existingLeave = await _context.EmployeeLeaves.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id);
         var oldValues = existingLeave != null ? new
         {
@@ -109,7 +106,6 @@ public class EmployeeLeaveController : ControllerBase
 
         var result = await _service.UpdateStatus(dto, User);
 
-        // varsha - Audit leave approval / rejection with delta
         if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
         {
             await _auditLogService.LogUpdateAsync(
@@ -131,7 +127,6 @@ public class EmployeeLeaveController : ControllerBase
       int id,
       [FromQuery] string status)
     {
-        // varsha - Capture existing leave state before status update
         var existingLeave = await _context.EmployeeLeaves.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id);
         var oldValues = existingLeave != null ? new
         {
@@ -147,7 +142,6 @@ public class EmployeeLeaveController : ControllerBase
 
         var result = await _service.UpdateStatus(dto, User);
 
-        // varsha - Audit leave status modification with delta
         if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
         {
             await _auditLogService.LogUpdateAsync(
@@ -167,7 +161,6 @@ public class EmployeeLeaveController : ControllerBase
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(int id)
     {
-        // varsha - Capture existing leave state before deletion
         var existingLeave = await _context.EmployeeLeaves.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id);
         var oldValues = existingLeave != null ? new
         {
@@ -179,7 +172,6 @@ public class EmployeeLeaveController : ControllerBase
 
         var result = await _service.Delete(id, User);
 
-        // varsha - Audit leave deletion
         if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
         {
             await _auditLogService.LogDeleteAsync(
@@ -200,7 +192,6 @@ public class EmployeeLeaveController : ControllerBase
     {
         var result = await _service.CancelLeave(id, User);
 
-        // varsha - Audit leave cancellation
         if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
         {
             await _auditLogService.LogActionAsync(
@@ -313,7 +304,6 @@ public class EmployeeLeaveController : ControllerBase
     {
         var result = await _service.ApplyWFH(dto, User);
 
-        // varsha - Audit WFH application
         if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
         {
             var empId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "N/A";
@@ -342,6 +332,13 @@ public class EmployeeLeaveController : ControllerBase
 
     }
 
+    // varsha - Retrieve attendance location mismatch records for Admin Leave Management
+    [HttpGet("all-mismatches")] // varsha
+    public async Task<IActionResult> GetAllLocationMismatches() // varsha
+    { // varsha
+        return await _service.GetAllLocationMismatches(User); // varsha
+    } // varsha
+
     //[Authorize]
     //[Permission(ModuleIds.UserLeaveManagement, PermissionAction.View)]
 
@@ -363,7 +360,6 @@ public class EmployeeLeaveController : ControllerBase
      [FromQuery] string status,
      [FromQuery] string? approvalRemark)
     {
-        // varsha - Capture existing WFH state before status update
         var existingWFH = await _context.WorkFromHomeRequests.AsNoTracking().FirstOrDefaultAsync(w => w.Id == id);
         var oldValues = existingWFH != null ? new
         {
@@ -377,7 +373,6 @@ public class EmployeeLeaveController : ControllerBase
             approvalRemark,
             User);
 
-        // varsha - Audit WFH status update (approval / rejection) with delta
         if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
         {
             var newValues = new
@@ -409,7 +404,6 @@ public class EmployeeLeaveController : ControllerBase
 
         var result = await _service.CancelWFH(id, User);
 
-        // varsha - Audit WFH cancellation
         if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
         {
             await _auditLogService.LogActionAsync(

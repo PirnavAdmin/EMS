@@ -36,6 +36,8 @@ namespace EmployeeManagementSystem.DTOs
 
         public string ConfirmPassword { get; set; } = string.Empty;
 
+        public string? OnboardingId { get; set; } // varsha - Optional onboarding id to enforce exact onboarding email match
+
  
         //public int? RoleId { get; set; }
 

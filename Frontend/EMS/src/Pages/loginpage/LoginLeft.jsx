@@ -40,13 +40,14 @@ const resolveLoginType = (value = "", endpoint = "") => {
     .toLowerCase()
     .replace(/[\s_-]+/g, "");
 
+  if (["onboarding", "candidate"].includes(normalized)) return "onboarding";
+
   if (endpoint === API_ENDPOINTS.auth.superAdminLogin) return "super-admin";
   if (endpoint === API_ENDPOINTS.auth.adminLogin) return "admin";
   if (endpoint === API_ENDPOINTS.auth.userLogin) return "user";
 
   if (["superadmin", "superadministrator"].includes(normalized)) return "super-admin";
   if (["admin", "administrator"].includes(normalized)) return "admin";
-  if (["onboarding", "candidate"].includes(normalized)) return "onboarding";
 
   return normalized ? "user" : "";
 };

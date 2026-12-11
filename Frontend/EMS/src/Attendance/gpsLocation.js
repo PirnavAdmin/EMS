@@ -20,11 +20,14 @@ export const GPS_CONFIG = {
   ACCEPTABLE_ACCURACY_M: 300, // <= 300m -> acceptable
   MAX_ATTEMPTS: 2, // Legacy compatibility; kept unchanged
   RETRY_DELAY_MS: 3000, // Legacy compatibility; kept unchanged
-  TIMEOUT_MS: 45000
+  TIMEOUT_MS: 12000
 };
 
-const ACQUISITION_WINDOW_MS = 20000;
-const MIN_READINGS_TARGET = 10;
+const ACQUISITION_WINDOW_MS = 6000;
+const MIN_READINGS_TARGET = 2;
+const MAX_READING_AGE_MS = 60000;
+const GEOLOCATION_MAXIMUM_AGE_MS = 15000;
+const LOCATION_CACHE_TTL_MS = 30000;
 const CLUSTER_DISTANCE_MIN_M = 120;
 const CLUSTER_DISTANCE_MAX_M = 400;
 const FINAL_ACCURACY_WARNING =
@@ -368,6 +371,10 @@ const evaluateReadingAcceptance = (reading, state) => {
     return { accepted: false, reason: "invalid-timestamp" };
   }
 
+  if (Date.now() - reading.timestamp > MAX_READING_AGE_MS) {
+    return { accepted: false, reason: "stale-age" };
+  }
+
   if (reading.latitude === 0 || reading.longitude === 0) {
     return { accepted: false, reason: "zero-coordinate" };
   }
@@ -494,31 +501,27 @@ new Promise((resolve) => {
         lastAcceptedTimestamp = reading.timestamp;
         lastError = null;
 
-        if (acceptedReadings.length === MIN_READINGS_TARGET) {
-
-        }
-
         const currentSelection = selectBestReadingFromReadings(
           acceptedReadings
         );
 
-        if (currentSelection.selectedReading) {
-
+        const best = currentSelection.selectedReading;
+        if (!best) {
+          return;
         }
 
+        // Fast-path: an excellent fix (<= 100m) is safe to accept immediately.
+        if (best.accuracy <= GPS_CONFIG.EXCELLENT_ACCURACY_M) {
+          finish("excellent_fix");
+          return;
+        }
+
+        // Otherwise wait for at least MIN_READINGS_TARGET consistent readings (<= 200m or <= 300m).
         if (
         acceptedReadings.length >= MIN_READINGS_TARGET &&
-        currentSelection.selectedReading &&
-        currentSelection.selectedReading.accuracy <=
-        GPS_CONFIG.ACCEPTABLE_ACCURACY_M)
+        best.accuracy <= GPS_CONFIG.GOOD_ACCURACY_M)
         {
-
-          finish(
-            currentSelection.selectedReading.accuracy <=
-            GPS_CONFIG.EXCELLENT_ACCURACY_M ?
-            "excellent_fix" :
-            "acceptable_fix"
-          );
+          finish("acceptable_fix");
         }
       },
       (error) => {
@@ -538,11 +541,19 @@ new Promise((resolve) => {
             "unsupported" :
             "permission_denied"
           );
+          return;
+        }
+
+        if (
+        (normalizedError.code === 2 || normalizedError.code === 3) &&
+        acceptedReadings.length > 0)
+        {
+          finish("best_available_after_error");
         }
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 0,
+        maximumAge: GEOLOCATION_MAXIMUM_AGE_MS,
         timeout: GPS_CONFIG.TIMEOUT_MS
       }
     );
@@ -631,20 +642,26 @@ export const getGeolocationErrorMessage = (error) => {
  * Throws only for unsupported browsers or unrecoverable permission errors
  * before any usable reading exists.
  */
-export const acquireReliableLocation = async () => {
+let activeLocationPromise = null;
+let cachedLocationResult = null;
+let cachedLocationAt = 0;
+
+export const clearLocationCache = () => {
+  cachedLocationResult = null;
+  cachedLocationAt = 0;
+};
+
+const acquireLiveLocationUncached = async () => {
   const acquisition = await collectReadingsFromWatch();
   const {
     readings,
-    ignoredReadings: ignoredDuringCollection = [],
     lastError,
-    durationMs,
-    stopReason
   } = acquisition;
 
   const attemptsMade = readings.length;
 
   if (!readings.length) {
-    if (lastError?.code === 1 || lastError?.code === "UNSUPPORTED") {
+    if (lastError?.code === 1 || lastError?.code === 2 || lastError?.code === 3 || lastError?.code === "UNSUPPORTED") {
       throw lastError;
     }
 
@@ -657,22 +674,7 @@ export const acquireReliableLocation = async () => {
   const selection = selectBestReadingFromReadings(readings);
   const {
     selectedReading,
-    selectedCluster,
-    ignoredReadings: clusterIgnoredReadings,
-    clusterThresholdMeters,
-    clusters
   } = selection;
-
-  const ignoredOutliers = [
-  ...ignoredDuringCollection,
-  ...clusterIgnoredReadings.map((reading) => ({
-    reason: "cluster-outlier",
-    reading: summarizeReading(reading)
-  }))];
-
-  if (ignoredOutliers.length) {
-
-  }
 
   if (!selectedReading) {
     throw createLocationError(
@@ -683,7 +685,7 @@ export const acquireReliableLocation = async () => {
 
   const { tier, allowed, warning } = classifyAccuracy(selectedReading.accuracy);
 
-  return {
+  const result = {
     latitude: selectedReading.latitude,
     longitude: selectedReading.longitude,
     accuracy: selectedReading.accuracy,
@@ -691,6 +693,51 @@ export const acquireReliableLocation = async () => {
     tier,
     allowed,
     warning,
-    attempts: attemptsMade
+    attempts: attemptsMade,
+    acquisitionDurationMs: acquisition.durationMs
   };
+
+  if (allowed) {
+    cachedLocationResult = result;
+    cachedLocationAt = Date.now();
+  }
+
+  return result;
+};
+
+export const acquireReliableLocation = async ({ useCache = true } = {}) => {
+  if (
+    useCache &&
+    cachedLocationResult &&
+    cachedLocationResult.allowed &&
+    Date.now() - cachedLocationAt <= LOCATION_CACHE_TTL_MS &&
+    Date.now() - cachedLocationResult.timestamp <= MAX_READING_AGE_MS
+  ) {
+    return {
+      ...cachedLocationResult,
+      fromCache: true
+    };
+  }
+
+  if (activeLocationPromise) {
+    return activeLocationPromise;
+  }
+
+  activeLocationPromise = acquireLiveLocationUncached().finally(() => {
+    activeLocationPromise = null;
+  });
+
+  return activeLocationPromise;
+};
+
+export const prefetchReliableLocation = () => {
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.geolocation ||
+    typeof navigator.geolocation.watchPosition !== "function"
+  ) {
+    return Promise.resolve(null);
+  }
+
+  return acquireReliableLocation({ useCache: true }).catch(() => null);
 };

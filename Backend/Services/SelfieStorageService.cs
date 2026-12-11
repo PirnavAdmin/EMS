@@ -1,4 +1,4 @@
-﻿
+
 using Amazon.S3;
 using Amazon.S3.Model;
 using EmployeeManagementSystem.Interfaces;
@@ -82,7 +82,7 @@ namespace EmployeeManagementSystem.Services
 
             using var resizedBitmap = originalBitmap.Resize(
                 new SKImageInfo(targetWidth, targetHeight),
-                SKFilterQuality.Medium);
+                SKFilterQuality.Low);
 
             if (resizedBitmap == null)
                 throw new InvalidOperationException("Selfie resizing failed.");
@@ -127,12 +127,55 @@ namespace EmployeeManagementSystem.Services
                 Key = storageKey,
                 InputStream = compressedStream,
                 ContentType = "image/jpeg",
+                ServerSideEncryptionMethod = ServerSideEncryptionMethod.AES256,
                 AutoCloseStream = false
             };
 
             await _s3Client.PutObjectAsync(request);
 
             return storageKey;
+        }
+
+        public async Task<string> CopyVerifiedSelfieAsync(
+            string sourceStorageKey,
+            int? organizationId,
+            string employeeId,
+            string imageType,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(sourceStorageKey))
+                throw new ArgumentException("Source storage key is required.", nameof(sourceStorageKey));
+
+            var bucketName = _configuration["AWS:S3:BucketName"];
+            if (string.IsNullOrWhiteSpace(bucketName))
+                throw new InvalidOperationException("AWS S3 bucket name is not configured.");
+
+            string safeEmployeeId = string.Concat(
+                employeeId.Where(char.IsLetterOrDigit));
+
+            string safeImageType = imageType?.ToLowerInvariant() switch
+            {
+                "checkinimage" => "checkinimage",
+                "checkoutimage" => "checkoutimage",
+                _ => throw new ArgumentException("Invalid selfie image type.", nameof(imageType))
+            };
+
+            string destinationKey =
+                $"{DateTime.UtcNow:yyyy-MM-dd}/" +
+                $"{safeEmployeeId}/" +
+                $"{safeImageType}-{Guid.NewGuid():N}.jpg";
+
+            var copyRequest = new CopyObjectRequest
+            {
+                SourceBucket = bucketName,
+                SourceKey = sourceStorageKey,
+                DestinationBucket = bucketName,
+                DestinationKey = destinationKey,
+                ServerSideEncryptionMethod = ServerSideEncryptionMethod.AES256
+            };
+
+            await _s3Client.CopyObjectAsync(copyRequest, cancellationToken);
+            return destinationKey;
         }
         public string? GetPresignedUrl(string? storageKey)
         {

@@ -7,6 +7,9 @@ export const getLeaveRequests = (config = {}) =>
 export const getAllLeaveRequests = (config = {}) =>
   api.get(API_ENDPOINTS.leave.all, config);
 
+export const getLeaveMismatchRequests = (config = {}) =>
+  api.get(API_ENDPOINTS.leave.allMismatch, config);
+
 export const getLeaveBalance = (config = {}) =>
   api.get(API_ENDPOINTS.leave.balance, config);
 

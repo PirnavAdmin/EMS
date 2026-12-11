@@ -1,4 +1,4 @@
-﻿namespace EmployeeManagementSystem.Interfaces
+namespace EmployeeManagementSystem.Interfaces
 {
     using System.Security.Claims;
 
@@ -14,5 +14,11 @@
         Task<bool> HasModuleAccessAsync(string employeeId, int moduleId); // varsha
 
         Task<HashSet<string>> GetEmployeesWithModuleAccessAsync(IEnumerable<string> employeeIds, int moduleId); // varsha
+
+        Task<bool> HasModulePermissionByNameAsync(
+            ClaimsPrincipal user,
+            string moduleName,
+            string permission = "view",
+            CancellationToken cancellationToken = default);
     }
 }

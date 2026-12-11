@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import AppMonthPicker from "../components/AppMonthPicker";
 import AttendanceTable from "./AttendanceTable";
+import FaceManagementSection from "./FaceManagementSection";
+import { hasRole, isAdmin, isSuperAdmin } from "../utils/authorization";
 import useDebouncedValue from "../hooks/useDebouncedValue";
 import "./AttendanceTable.css";
 
@@ -92,6 +94,7 @@ const getInitialAttendanceState = (searchString) => {
 function Attendance() {
 
   const location = useLocation();
+  const canManageFaces = isAdmin() || isSuperAdmin() || hasRole("hr", "hradmin");
 
   const [viewMode, setViewMode] = useState(
     () =>
@@ -231,9 +234,15 @@ function Attendance() {
               Monthly
             </option>
 
+            {canManageFaces && (
+              <option value="face-management">
+                Face Recognition
+              </option>
+            )}
+
           </select>
 
-          {viewMode === "daily" && (
+          {(viewMode === "daily" || viewMode === "face-management") && (
             <select
               className="attendance-select"
               value={selectedDate}
@@ -268,56 +277,62 @@ function Attendance() {
 
       </div>
 
-      {/* ================= TOOLBAR ================= */}
+      {/* ================= TOOLBAR & CONTENT ================= */}
 
-      <div className="attendance-toolbar">
+      {viewMode === "face-management" && canManageFaces ? (
+        <FaceManagementSection selectedDate={selectedDate} />
+      ) : (
+        <>
+          <div className="attendance-toolbar">
 
-        <input
-          className="attendance-search"
-          type="text"
-          placeholder="Search by name, email, or ID..."
-          value={search}
-          onChange={(e) =>
-            setSearch(e.target.value)
-          }
-        />
-
-        <div className="attendance-filters">
-
-          {ATTENDANCE_TABS.map((tab) => (
-
-            <button
-              key={tab}
-              className={
-                filter === tab
-                  ? "active"
-                  : ""
+            <input
+              className="attendance-search"
+              type="text"
+              placeholder="Search by name, email, or ID..."
+              value={search}
+              onChange={(e) =>
+                setSearch(e.target.value)
               }
-              onClick={() =>
-                setFilter(tab)
-              }
-            >
-              {tab}
-            </button>
+            />
 
-          ))}
+            <div className="attendance-filters">
 
-        </div>
+              {ATTENDANCE_TABS.map((tab) => (
 
-      </div>
+                <button
+                  key={tab}
+                  className={
+                    filter === tab
+                      ? "active"
+                      : ""
+                  }
+                  onClick={() =>
+                    setFilter(tab)
+                  }
+                >
+                  {tab}
+                </button>
 
-      {/* ================= TABLE ================= */}
+              ))}
 
-      <AttendanceTable
-        viewMode={String(viewMode)
-          .trim()
-          .toLowerCase()}
-        filter={filter}
-        search={debouncedSearch}
-        month={month}
-        year={year}
-        selectedDate={selectedDate}
-      />
+            </div>
+
+          </div>
+
+          {/* ================= TABLE ================= */}
+
+          <AttendanceTable
+            viewMode={String(viewMode)
+              .trim()
+              .toLowerCase()}
+            filter={filter}
+            search={debouncedSearch}
+            month={month}
+            year={year}
+            selectedDate={selectedDate}
+          />
+        </>
+      )}
 
     </div>
   );

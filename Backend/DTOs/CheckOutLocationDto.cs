@@ -15,5 +15,8 @@ namespace EmployeeManagementSystem.DTOs
 
         // Returned by the backend after successful liveness verification
         public string? LivenessVerificationToken { get; set; }
+
+        // Single-use server-issued verification ticket ID
+        public Guid? VerificationId { get; set; }
     }
 }

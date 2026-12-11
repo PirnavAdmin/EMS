@@ -15,10 +15,14 @@ namespace EmployeeManagementSystem.Services
     public class AdminPermissionService : IAdminPermissionService
     {
         private readonly AppDbContext _context;
+        private readonly IFaceVerificationSchemaInitializer? _schemaInitializer;
 
-        public AdminPermissionService(AppDbContext context)
+        public AdminPermissionService(
+            AppDbContext context,
+            IFaceVerificationSchemaInitializer? schemaInitializer = null)
         {
             _context = context;
+            _schemaInitializer = schemaInitializer;
         }
 
         public async Task<string> SavePermissions(SaveAdminPermissionDto dto)
@@ -68,6 +72,11 @@ namespace EmployeeManagementSystem.Services
 
         public async Task<object> GetAllowedModules(int adminId)
         {
+            if (_schemaInitializer != null)
+            {
+                await _schemaInitializer.EnsureSchemaAsync();
+            }
+
             var admin = await _context.Admins
                 .AsNoTracking()
                 .FirstOrDefaultAsync(x => x.Id == adminId);
@@ -109,6 +118,11 @@ namespace EmployeeManagementSystem.Services
 
         public async Task<object> GetPermissions(int adminId)
         {
+            if (_schemaInitializer != null)
+            {
+                await _schemaInitializer.EnsureSchemaAsync();
+            }
+
             // 1. Check Admin exists
             var admin = await _context.Admins
                 .FirstOrDefaultAsync(x => x.Id == adminId);

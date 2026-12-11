@@ -1,4 +1,4 @@
-﻿using EmployeeManagementSystem.Data;
+using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
@@ -111,7 +111,8 @@ namespace EmployeeManagementSystem.Services
                     .AsNoTracking()
                     .FirstOrDefaultAsync(p => p.AdminId == adminId && p.ModuleId == moduleId);
 
-                if (adminPerm == null || !adminPerm.CanAccess)
+                bool effectiveAccess = adminPerm.CanAccess || adminPerm.CanView || adminPerm.CanAdd || adminPerm.CanEdit || adminPerm.CanDelete;
+                if (!effectiveAccess)
                     return false;
 
                 permission = permission.Trim().ToLower();
@@ -121,43 +122,65 @@ namespace EmployeeManagementSystem.Services
                     "add" => adminPerm.CanAdd,
                     "edit" => adminPerm.CanEdit,
                     "delete" => adminPerm.CanDelete,
-                    _ => adminPerm.CanAccess
+                    _ => effectiveAccess
                 };
             }
 
             // 3. Employee Permission Check
-            var email = user.FindFirst(ClaimTypes.Email)?.Value;
+            var employeeIdClaim = user.FindFirst("EmployeeId")?.Value?.Trim();
+            var email = user.FindFirst(ClaimTypes.Email)?.Value?.Trim();
 
-            if (string.IsNullOrWhiteSpace(email))
-                return false;
+            Models.Employee? employee = null;
+            if (!string.IsNullOrWhiteSpace(employeeIdClaim))
+            {
+                employee = await _context.Employees
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(e => e.Employee_Id == employeeIdClaim);
+            }
 
-            var employee = await _context.Employees
-                .FirstOrDefaultAsync(e => e.Email == email);
+            if (employee == null && !string.IsNullOrWhiteSpace(email))
+            {
+                employee = await _context.Employees
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(e => e.Email == email);
+            }
 
             if (employee == null)
                 return false;
 
-            // Get merged permission
-            var rolePermission = await _context.RolePermissions
-                .FirstOrDefaultAsync(x =>
-                    x.RoleId == employee.RoleId &&
-                    x.ModuleId == moduleId);
+            // Get merged permission (user override > tenant role permission > global role permission)
+            Models.RolePermission? rolePermission = null;
+            if (employee.RoleId.HasValue)
+            {
+                var rolePermQuery = _context.RolePermissions
+                    .AsNoTracking()
+                    .Where(x => x.RoleId == employee.RoleId.Value && x.ModuleId == moduleId);
+
+                rolePermission = employee.OrganizationId.HasValue
+                    ? await rolePermQuery
+                        .OrderByDescending(x => x.OrganizationId == employee.OrganizationId.Value)
+                        .FirstOrDefaultAsync(x => x.OrganizationId == employee.OrganizationId.Value || x.OrganizationId == null)
+                    : await rolePermQuery
+                        .FirstOrDefaultAsync(x => x.OrganizationId == null);
+            }
 
             var userPermission = await _context.UserPermissions
-                .FirstOrDefaultAsync(x =>
-                    x.EmployeeId == employee.Employee_Id &&
-                    x.ModuleId == moduleId);
+                .AsNoTracking()
+                .Where(x => x.EmployeeId == employee.Employee_Id && x.ModuleId == moduleId)
+                .OrderByDescending(x => employee.OrganizationId.HasValue && x.OrganizationId == employee.OrganizationId.Value)
+                .FirstOrDefaultAsync();
 
             bool canAccess = userPermission?.CanAccess ?? rolePermission?.CanAccess ?? false;
             bool canView = userPermission?.CanView ?? rolePermission?.CanView ?? false;
             bool canAdd = userPermission?.CanAdd ?? rolePermission?.CanAdd ?? false;
             bool canEdit = userPermission?.CanEdit ?? rolePermission?.CanEdit ?? false;
             bool canDelete = userPermission?.CanDelete ?? rolePermission?.CanDelete ?? false;
+            bool effectiveAccess = canAccess || canView || canAdd || canEdit || canDelete;
 
-            if (!canAccess)
+            if (!effectiveAccess)
                 return false;
 
-            permission = permission.Trim().ToLower();
+            permission = (permission ?? "access").Trim().ToLower();
 
             return permission switch
             {
@@ -165,8 +188,62 @@ namespace EmployeeManagementSystem.Services
                 "add" => canAdd,
                 "edit" => canEdit,
                 "delete" => canDelete,
+                "access" => effectiveAccess,
                 _ => false
             };
+        }
+
+        public async Task<bool> HasModulePermissionByNameAsync(
+            ClaimsPrincipal user,
+            string moduleName,
+            string permission = "view",
+            CancellationToken cancellationToken = default)
+        {
+            if (user?.Identity == null || !user.Identity.IsAuthenticated || string.IsNullOrWhiteSpace(moduleName))
+                return false;
+
+            var roleClaim = user.FindFirst(ClaimTypes.Role)?.Value
+                            ?? user.FindFirst("role")?.Value;
+
+            if (string.Equals(roleClaim, "SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+                user.HasClaim(c => c.Type == "SuperAdminId"))
+            {
+                return true;
+            }
+
+            var normalizedTarget = moduleName.Trim().ToLowerInvariant();
+            if (string.Equals(roleClaim, "Admin", StringComparison.OrdinalIgnoreCase))
+            {
+                var adminIdClaim = user.FindFirst("AdminId")?.Value;
+                if (!int.TryParse(adminIdClaim, out int adminId) || adminId <= 0)
+                    return false;
+
+                var tenantModule = await _context.Modules
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(m => m.ModuleName.Trim().ToLower() == normalizedTarget, cancellationToken);
+                if (tenantModule != null && await HasPermission(user, tenantModule.ModuleId, permission))
+                    return true;
+
+                var masterModule = await _masterDb.Modules
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(m => m.ModuleName.Trim().ToLower() == normalizedTarget, cancellationToken);
+                if (masterModule != null && masterModule.ModuleId != tenantModule?.ModuleId)
+                    return await HasPermission(user, masterModule.ModuleId, permission);
+
+                return false;
+            }
+
+            var module = await _context.Modules
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.ModuleName.Trim().ToLower() == normalizedTarget, cancellationToken)
+                ?? await _masterDb.Modules
+                .AsNoTracking()
+                .FirstOrDefaultAsync(m => m.ModuleName.Trim().ToLower() == normalizedTarget, cancellationToken);
+
+            if (module == null)
+                return false;
+
+            return await HasPermission(user, module.ModuleId, permission);
         }
 
         public async Task<bool> HasModuleAccessAsync(string employeeId, int moduleId) // varsha

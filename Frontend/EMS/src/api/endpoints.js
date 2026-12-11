@@ -196,6 +196,29 @@ export const API = {
             `/Attendance/working-hours/${employeeId}`,
     },
 
+    // ================= FACE RECOGNITION =================
+    FACE_RECOGNITION: {
+        STATUS: "/FaceRecognition/status",
+        CREATE_SESSION: "/FaceRecognition/create-session",
+        COMPLETE_LIVENESS: "/FaceRecognition/complete-liveness",
+        REGISTER: "/FaceRecognition/register",
+        VERIFY: "/FaceRecognition/verify",
+        HISTORY: "/FaceRecognition/history",
+        RE_REGISTER: "/FaceRecognition/re-register",
+        REVOKE: "/FaceRecognition/revoke",
+        ADMIN_PROFILES: "/FaceRecognition/admin/profiles",
+        ADMIN_ATTENDANCE_OVERVIEW: "/FaceRecognition/admin/attendance-overview",
+        ADMIN_LOGS: "/FaceRecognition/admin/logs",
+        ADMIN_ALTERNATIVE_ATTENDANCE: "/FaceRecognition/admin/alternative-attendance",
+        FACE_IDENTITY_SUMMARY: "/FaceRecognition/summary",
+        FACE_IDENTITY_REGISTRATIONS: "/FaceRecognition/registrations",
+        FACE_IDENTITY_DETAIL: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}`,
+        FACE_IDENTITY_IMAGE: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}/image`,
+        FACE_IDENTITY_REGISTER: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}/register`,
+        FACE_IDENTITY_RE_REGISTER: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}/re-register`,
+        FACE_IDENTITY_HISTORY: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}/history`,
+    },
+
     // ================= ADMIN NOTIFICATIONS =================
     ADMIN_NOTIFICATION: {
         LIST: "/admin-notifications",
@@ -360,6 +383,10 @@ export const API = {
         DOWNLOAD: (id) => `/OnboardingDocuments/download/${id}`,
         DELETE: (id) => `/OnboardingDocuments/${id}`,
     },
+    ONBOARDING: {
+        CREATE_CANDIDATE: "/Onboarding/create-candidate",
+        COMPLETE: "/Onboarding/complete",
+    },
     //================== EMPLOYEE AGREEMENTS =================
     AGREEMENTS: {
         UPLOAD: "/Agreement/upload",
@@ -383,6 +410,7 @@ export const API = {
         CREATE: "/EmployeeLeave",
         LIST: "/EmployeeLeave",
         ALL: "/EmployeeLeave/all",
+        ALL_MISMATCH: "/EmployeeLeave/all-mismatches",
         APPROVE: (id) => `/EmployeeLeave/approve-reject/${id}`,
         REVOKE: (id) => `/EmployeeLeave/revoke/${id}`,
         BALANCE: "/EmployeeLeave/balance",
@@ -1018,6 +1046,10 @@ export const API_ENDPOINTS = {
         update: API.ONBOARDING_PERSONAL_INFO.UPDATE,
         delete: API.ONBOARDING_PERSONAL_INFO.DELETE,
     },
+    onboarding: {
+        createCandidate: API.ONBOARDING.CREATE_CANDIDATE,
+        complete: API.ONBOARDING.COMPLETE,
+    },
     onboardingEducation: {
         list: API.ONBOARDING_EDUCATION.LIST,
         create: API.ONBOARDING_EDUCATION.CREATE,
@@ -1115,9 +1147,31 @@ export const API_ENDPOINTS = {
 
         workingHours: API.ATTENDANCE.WORKING_HOURS,
     },
+    faceRecognition: {
+        status: API.FACE_RECOGNITION.STATUS,
+        createSession: API.FACE_RECOGNITION.CREATE_SESSION,
+        completeLiveness: API.FACE_RECOGNITION.COMPLETE_LIVENESS,
+        register: API.FACE_RECOGNITION.REGISTER,
+        verify: API.FACE_RECOGNITION.VERIFY,
+        history: API.FACE_RECOGNITION.HISTORY,
+        reRegister: API.FACE_RECOGNITION.RE_REGISTER,
+        revoke: API.FACE_RECOGNITION.REVOKE,
+        adminProfiles: API.FACE_RECOGNITION.ADMIN_PROFILES,
+        adminAttendanceOverview: API.FACE_RECOGNITION.ADMIN_ATTENDANCE_OVERVIEW,
+        adminLogs: API.FACE_RECOGNITION.ADMIN_LOGS,
+        adminAlternativeAttendance: API.FACE_RECOGNITION.ADMIN_ALTERNATIVE_ATTENDANCE,
+        faceIdentitySummary: API.FACE_RECOGNITION.FACE_IDENTITY_SUMMARY,
+        faceIdentityRegistrations: API.FACE_RECOGNITION.FACE_IDENTITY_REGISTRATIONS,
+        faceIdentityDetail: API.FACE_RECOGNITION.FACE_IDENTITY_DETAIL,
+        faceIdentityImage: API.FACE_RECOGNITION.FACE_IDENTITY_IMAGE,
+        faceIdentityRegister: API.FACE_RECOGNITION.FACE_IDENTITY_REGISTER,
+        faceIdentityReRegister: API.FACE_RECOGNITION.FACE_IDENTITY_RE_REGISTER,
+        faceIdentityHistory: API.FACE_RECOGNITION.FACE_IDENTITY_HISTORY,
+    },
     leave: {
         list: API.LEAVE.LIST,
         all: API.LEAVE.ALL,
+        allMismatch: API.LEAVE.ALL_MISMATCH,
         balance: API.LEAVE.BALANCE,
         byId: API.LEAVE.DELETE,
         updateStatus: API.LEAVE.APPROVE,

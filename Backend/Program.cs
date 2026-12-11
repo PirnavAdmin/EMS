@@ -1,4 +1,4 @@
-﻿using Amazon;
+using Amazon;
 using Amazon.Rekognition;
 using Amazon.S3;
 using EmployeeManagementSystem.Authorization;
@@ -39,6 +39,14 @@ if
 {
     var runner = new EmployeeManagementSystem.Helpers.AuditLogVerificationRunner();
     bool passed = await runner.RunAllTestsAsync();
+    Environment.Exit(passed ? 0 : 1);
+    return;
+}
+
+if (args.Contains("--verify-face"))
+{
+    var faceRunner = new EmployeeManagementSystem.Helpers.FaceRecognitionVerificationRunner();
+    bool passed = faceRunner.RunAllTests();
     Environment.Exit(passed ? 0 : 1);
     return;
 }
@@ -148,6 +156,12 @@ if (string.IsNullOrWhiteSpace(awsRegion))
         "AWS S3 region is not configured in appsettings.json.");
 }
 
+var rekognitionRegion = builder.Configuration["AWS:Rekognition:Region"];
+if (string.IsNullOrWhiteSpace(rekognitionRegion))
+{
+    rekognitionRegion = awsRegion;
+}
+
 builder.Services.AddSingleton<IAmazonS3>(_ =>
 {
     return new AmazonS3Client(
@@ -155,11 +169,23 @@ builder.Services.AddSingleton<IAmazonS3>(_ =>
 });
 builder.Services.AddSingleton<IAmazonRekognition>(
     _ => new AmazonRekognitionClient(
-        RegionEndpoint.APSouth1));
+        RegionEndpoint.GetBySystemName(rekognitionRegion)));
+
+builder.Services.AddHttpClient("AwsSts", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
 
 builder.Services.AddScoped<
     ISelfieStorageService,
     SelfieStorageService>();
+
+builder.Services.AddScoped<IFaceVerificationSchemaInitializer, FaceVerificationSchemaInitializer>();
+builder.Services.AddScoped<IFaceAuditService, FaceAuditService>();
+builder.Services.AddScoped<IFaceMatchingService, FaceMatchingService>();
+builder.Services.AddScoped<IFaceLivenessService, FaceLivenessService>();
+builder.Services.AddScoped<IFaceRegistrationService, FaceRegistrationService>();
+builder.Services.AddScoped<IFaceVerificationService, FaceVerificationService>();
 
 // Protect sender-account SMTP passwords at rest. Configure DataProtection:KeysPath to a persistent, access-restricted volume in production.
 var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
@@ -519,6 +545,16 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         Console.WriteLine($"Master Database connection check error: {ex.Message}");
+    }
+
+    try
+    {
+        var faceSchemaInitializer = scope.ServiceProvider.GetRequiredService<IFaceVerificationSchemaInitializer>();
+        await faceSchemaInitializer.EnsureAllTenantsSchemaAsync();
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Face verification schema sync warning: {ex.Message}");
     }
 }
 app.UseForwardedHeaders(new ForwardedHeadersOptions

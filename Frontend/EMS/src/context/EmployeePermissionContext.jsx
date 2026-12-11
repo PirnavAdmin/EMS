@@ -362,9 +362,9 @@ export const EmployeePermissionProvider = ({ children }) => {
       "user" :
       "");
       const isSuperAdminRole =
-      resolvedLoginType === "super-admin" || isSuperAdmin(currentRole);
+      resolvedLoginType === "super-admin" ? true : resolvedLoginType ? false : isSuperAdmin(currentRole);
       const isAdminRole =
-      resolvedLoginType === "admin" || isAdmin(currentRole);
+      resolvedLoginType === "admin" ? true : resolvedLoginType ? false : isAdmin(currentRole);
       const isUserRole =
       resolvedLoginType === "user" ||
       !currentLoginType && !isAdminRole && !isSuperAdminRole && Boolean(currentRole);

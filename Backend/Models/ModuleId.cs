@@ -1,4 +1,4 @@
-﻿namespace EmployeeManagementSystem.Constants
+namespace EmployeeManagementSystem.Constants
 {
     public static class ModuleIds
     {
@@ -22,6 +22,11 @@
         public const int OfferLetters = 66;
         public const int Reports = 67;
         public const int AuditLogs = 74;
+        public const int FaceIdentity = 81;
+        public const int FaceIdentityViewFaces = 82;
+        public const int FaceIdentityRegister = 83;
+        public const int FaceIdentityReRegister = 84;
+        public const int FaceIdentityHistory = 85;
 
 
         // User Modules

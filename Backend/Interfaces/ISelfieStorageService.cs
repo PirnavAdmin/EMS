@@ -1,4 +1,4 @@
-﻿
+
 using Microsoft.AspNetCore.Http;
 
 namespace EmployeeManagementSystem.Interfaces
@@ -10,6 +10,12 @@ namespace EmployeeManagementSystem.Interfaces
     int? organizationId,
     string employeeId,
     string imageType);
+        Task<string> CopyVerifiedSelfieAsync(
+    string sourceStorageKey,
+    int? organizationId,
+    string employeeId,
+    string imageType,
+    CancellationToken cancellationToken = default);
         Task DeleteAsync(string storageKey);
         string? GetPresignedUrl(string? storageKey);
     }

@@ -186,6 +186,16 @@ namespace EmployeeManagementSystem.Services
                     if (admin.OrganizationId.HasValue && candidate.OrganizationId.HasValue && candidate.OrganizationId.Value != admin.OrganizationId.Value)
                         throw new Exception("You cannot onboard a candidate belonging to another organization.");
 
+                    if (string.IsNullOrWhiteSpace(dto.Email)) // varsha - Default employee email from onboarding record when omitted
+                    { // varsha
+                        dto.Email = candidate.Email; // varsha
+                    } // varsha
+                    else if (!string.IsNullOrWhiteSpace(candidate.Email) && // varsha - Enforce exact email match with onboarding record
+                        !string.Equals(dto.Email.Trim(), candidate.Email.Trim(), StringComparison.OrdinalIgnoreCase)) // varsha
+                    { // varsha
+                        throw new InvalidOperationException("Employee email must match the candidate's onboarding email."); // varsha
+                    } // varsha
+
                     onboardingId = candidate.OnboardingId;
                 }
 
@@ -426,22 +436,35 @@ namespace EmployeeManagementSystem.Services
 
                     if (admin.OrganizationId.HasValue)
                     {
-                        var org = await _masterDb.Organizations.FirstOrDefaultAsync(o => o.Id == admin.OrganizationId.Value);
-                        if (org != null && !string.IsNullOrWhiteSpace(org.OrganizationCode))
-                        {
-                            var existingMu = await _masterDb.MasterUsers.FirstOrDefaultAsync(m => m.Email.ToLower() == employee.Email.ToLower());
-                            if (existingMu == null)
+                        try // varsha - MasterUsers sync is best-effort when master_users table is unavailable
+                        { // varsha
+                            var org = await _masterDb.Organizations.FirstOrDefaultAsync(o => o.Id == admin.OrganizationId.Value);
+                            if (org != null && !string.IsNullOrWhiteSpace(org.OrganizationCode))
                             {
-                                _masterDb.MasterUsers.Add(new MasterUser
+                                var existingMu = await _masterDb.MasterUsers.FirstOrDefaultAsync(m => m.Email.ToLower() == employee.Email.ToLower());
+                                if (existingMu == null)
                                 {
-                                    Email = employee.Email.ToLower(),
-                                    OrganizationCode = org.OrganizationCode,
-                                    Role = role.Name ?? "Employee",
-                                    IsActive = true
-                                });
-                                await _masterDb.SaveChangesAsync();
+                                    _masterDb.MasterUsers.Add(new MasterUser
+                                    {
+                                        Email = employee.Email.ToLower(),
+                                        OrganizationCode = org.OrganizationCode,
+                                        Role = role.Name ?? "Employee",
+                                        IsActive = true
+                                    });
+                                    await _masterDb.SaveChangesAsync();
+                                }
+                                else if (string.Equals(existingMu.Role, "Onboarding", StringComparison.OrdinalIgnoreCase)) // varsha - Update MasterUsers role when onboarding candidate becomes Employee
+                                { // varsha
+                                    existingMu.Role = role.Name ?? "Employee"; // varsha
+                                    existingMu.IsActive = true; // varsha
+                                    await _masterDb.SaveChangesAsync(); // varsha
+                                } // varsha
                             }
-                        }
+                        } // varsha
+                        catch (Exception ex) // varsha
+                        { // varsha
+                            Console.WriteLine($"[EmployeeService] MasterUsers sync skipped: {ex.Message}"); // varsha
+                        } // varsha
                     }
                 }
 
