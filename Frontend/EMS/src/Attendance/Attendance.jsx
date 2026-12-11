@@ -280,7 +280,10 @@ function Attendance() {
       {/* ================= TOOLBAR & CONTENT ================= */}
 
       {viewMode === "face-management" && canManageFaces ? (
-        <FaceManagementSection />
+        <FaceManagementSection
+          selectedDate={selectedDate}
+          onDateChange={setSelectedDate}
+        />
       ) : (
         <>
           <div className="attendance-toolbar">

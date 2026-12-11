@@ -436,14 +436,31 @@
   align-items: center;
 }
 
-.face-mgmt-input,
-.face-mgmt-select {
+.face-mgmt-filters .face-mgmt-input,
+.face-mgmt-filters .face-mgmt-select {
+  width: auto !important;
+  min-width: 150px;
+  min-height: 40px !important;
+  height: 40px;
   padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid var(--attendance-border);
   background: var(--input-bg, var(--attendance-card));
   color: var(--attendance-text);
   font-size: 0.88rem;
+  flex: 0 1 auto;
+}
+
+.face-mgmt-filters .face-mgmt-date-input {
+  width: 165px !important;
+}
+
+.face-mgmt-filters .face-mgmt-search-input {
+  width: 230px !important;
+}
+
+.face-mgmt-filters .face-mgmt-select {
+  padding-right: 34px !important;
 }
 
 .face-mgmt-table-wrap {
@@ -521,6 +538,92 @@
 .face-mgmt-action-btn.danger {
   color: #dc2626;
   border-color: rgba(239, 68, 68, 0.35);
+}
+
+.face-thumb-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.face-thumb-btn,
+.face-thumb-empty {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  border: 1px solid var(--attendance-border);
+  background: var(--attendance-summary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0;
+  color: var(--attendance-muted);
+}
+
+.face-thumb-btn {
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.face-thumb-btn:hover {
+  transform: scale(1.04);
+  border-color: var(--theme-primary);
+}
+
+.face-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.face-thumb-time {
+  font-size: 0.72rem;
+  color: var(--attendance-muted);
+  white-space: nowrap;
+}
+
+.face-thumb-dash {
+  color: var(--attendance-muted);
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+
+.face-mgmt-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--attendance-border);
+  font-size: 0.85rem;
+  color: var(--attendance-muted);
+}
+
+.face-mgmt-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.face-preview-modal-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.face-preview-modal-img {
+  width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  border-radius: 14px;
+  border: 1px solid var(--attendance-border);
+  background: var(--attendance-summary);
 }
 
 @media (max-width: 640px) {

@@ -291,6 +291,11 @@ namespace EmployeeManagementSystem.Services
                     .AsNoTracking()
                     .FirstOrDefaultAsync(p => p.AdminId == adminId && p.ModuleId == moduleId);
 
+                if (adminPerm == null)
+                {
+                    return false;
+                }
+
                 bool adminEffectiveAccess =
      adminPerm.CanAccess ||
      adminPerm.CanView ||

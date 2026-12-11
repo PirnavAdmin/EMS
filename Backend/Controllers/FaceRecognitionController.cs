@@ -1,6 +1,8 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using EmployeeManagementSystem.Authorization;
+using EmployeeManagementSystem.Constants;
 using EmployeeManagementSystem.DTOs;
 using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.Interfaces;
@@ -20,6 +22,7 @@ namespace EmployeeManagementSystem.Controllers
         private readonly IFaceLivenessService _livenessService;
         private readonly IFaceVerificationService _verificationService;
         private readonly IFaceAuditService _faceAuditService;
+        private readonly IPermissionService _permissionService;
         private readonly ILogger<FaceRecognitionController> _logger;
 
         public FaceRecognitionController(
@@ -27,12 +30,14 @@ namespace EmployeeManagementSystem.Controllers
             IFaceLivenessService livenessService,
             IFaceVerificationService verificationService,
             IFaceAuditService faceAuditService,
+            IPermissionService permissionService,
             ILogger<FaceRecognitionController> logger)
         {
             _registrationService = registrationService;
             _livenessService = livenessService;
             _verificationService = verificationService;
             _faceAuditService = faceAuditService;
+            _permissionService = permissionService;
             _logger = logger;
         }
 
@@ -217,6 +222,26 @@ namespace EmployeeManagementSystem.Controllers
             });
         }
 
+        [HttpGet("admin/attendance-overview")]
+        public async Task<IActionResult> GetAdminAttendanceOverview(
+            [FromQuery] AttendanceFaceOverviewQueryDto query,
+            CancellationToken cancellationToken = default)
+        {
+            if (!await HasFaceIdentityAccessAsync(ModuleIds.Attendance, PermissionAction.View))
+            {
+                return Forbid();
+            }
+
+            return await ExecuteSafeAsync(async () =>
+            {
+                var result = await _registrationService.GetAdminAttendanceOverviewAsync(
+                    User,
+                    query ?? new AttendanceFaceOverviewQueryDto(),
+                    cancellationToken);
+                return Ok(result);
+            });
+        }
+
         [HttpGet("admin/logs")]
         public async Task<IActionResult> GetAdminLogs(
             [FromQuery] string? employeeId = null,
@@ -250,6 +275,175 @@ namespace EmployeeManagementSystem.Controllers
                 var result = await _registrationService.SetAlternativeAttendanceAsync(User, request, cancellationToken);
                 return Ok(result);
             });
+        }
+
+        [HttpGet("summary")]
+        public async Task<IActionResult> GetFaceIdentitySummary(CancellationToken cancellationToken = default)
+        {
+            if (!await HasFaceIdentityAccessAsync(ModuleIds.FaceIdentity, PermissionAction.View))
+            {
+                return Forbid();
+            }
+
+            return await ExecuteSafeAsync(async () =>
+            {
+                var summary = await _registrationService.GetFaceIdentitySummaryAsync(User, cancellationToken);
+                return Ok(summary);
+            });
+        }
+
+        [HttpGet("registrations")]
+        public async Task<IActionResult> GetFaceIdentityRegistrations(
+            [FromQuery] FaceIdentityQueryDto query,
+            CancellationToken cancellationToken = default)
+        {
+            if (!await HasFaceIdentityAccessAsync(ModuleIds.FaceIdentity, PermissionAction.View))
+            {
+                return Forbid();
+            }
+
+            return await ExecuteSafeAsync(async () =>
+            {
+                var result = await _registrationService.GetFaceIdentityRegistrationsAsync(
+                    User,
+                    query ?? new FaceIdentityQueryDto(),
+                    cancellationToken);
+                return Ok(result);
+            });
+        }
+
+        [HttpGet("registrations/{employeeId}")]
+        public async Task<IActionResult> GetFaceIdentityDetail(
+            string employeeId,
+            CancellationToken cancellationToken = default)
+        {
+            if (!await HasFaceIdentityAccessAsync(ModuleIds.FaceIdentity, PermissionAction.View))
+            {
+                return Forbid();
+            }
+
+            return await ExecuteSafeAsync(async () =>
+            {
+                var detail = await _registrationService.GetFaceIdentityDetailAsync(User, employeeId, cancellationToken);
+                return Ok(detail);
+            });
+        }
+
+        [HttpGet("registrations/{employeeId}/image")]
+        public async Task<IActionResult> GetRegisteredFaceImage(
+            string employeeId,
+            CancellationToken cancellationToken = default)
+        {
+            if (!await HasFaceIdentityAccessAsync(ModuleIds.FaceIdentityViewFaces, PermissionAction.View))
+            {
+                return Forbid();
+            }
+
+            return await ExecuteSafeAsync(async () =>
+            {
+                var image = await _registrationService.GetRegisteredFaceImageAsync(User, employeeId, cancellationToken);
+                return Ok(image);
+            });
+        }
+
+        [HttpPost("registrations/{employeeId}/register")]
+        [Consumes("multipart/form-data")]
+        public async Task<IActionResult> RegisterEmployeeFace(
+            string employeeId,
+            [FromForm] ReRegisterEmployeeFaceRequest? request,
+            CancellationToken cancellationToken = default)
+        {
+            if (!await HasFaceIdentityAccessAsync(ModuleIds.FaceIdentityRegister, PermissionAction.Add))
+            {
+                return Forbid();
+            }
+
+            if (request == null)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    errorCode = "INVALID_REQUEST",
+                    message = "Face registration payload is required."
+                });
+            }
+
+            return await ExecuteSafeAsync(async () =>
+            {
+                var result = await _registrationService.RegisterOrReRegisterEmployeeAsync(
+                    User,
+                    employeeId,
+                    request,
+                    isReRegistration: false,
+                    cancellationToken);
+                return Ok(result);
+            });
+        }
+
+        [HttpPost("registrations/{employeeId}/re-register")]
+        [Consumes("multipart/form-data")]
+        public async Task<IActionResult> ReRegisterEmployeeFace(
+            string employeeId,
+            [FromForm] ReRegisterEmployeeFaceRequest? request,
+            CancellationToken cancellationToken = default)
+        {
+            if (!await HasFaceIdentityAccessAsync(ModuleIds.FaceIdentityReRegister, PermissionAction.Edit))
+            {
+                return Forbid();
+            }
+
+            if (request == null)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    errorCode = "INVALID_REQUEST",
+                    message = "Face re-registration payload is required."
+                });
+            }
+
+            return await ExecuteSafeAsync(async () =>
+            {
+                var result = await _registrationService.RegisterOrReRegisterEmployeeAsync(
+                    User,
+                    employeeId,
+                    request,
+                    isReRegistration: true,
+                    cancellationToken);
+                return Ok(result);
+            });
+        }
+
+        [HttpGet("registrations/{employeeId}/history")]
+        public async Task<IActionResult> GetEmployeeFaceIdentityHistory(
+            string employeeId,
+            [FromQuery] int limit = 30,
+            CancellationToken cancellationToken = default)
+        {
+            if (!await HasFaceIdentityAccessAsync(ModuleIds.FaceIdentityHistory, PermissionAction.View))
+            {
+                return Forbid();
+            }
+
+            return await ExecuteSafeAsync(async () =>
+            {
+                var logs = await _faceAuditService.GetEmployeeHistoryForIdentityAsync(
+                    User,
+                    employeeId,
+                    limit,
+                    cancellationToken);
+                return Ok(logs);
+            });
+        }
+
+        private async Task<bool> HasFaceIdentityAccessAsync(int moduleId, PermissionAction action)
+        {
+            if (FaceRecognitionContextHelper.IsHrOrAdmin(User))
+            {
+                return true;
+            }
+
+            return await _permissionService.HasPermission(User, moduleId, action.ToString());
         }
 
         private async Task<IActionResult> ExecuteSafeAsync(Func<Task<IActionResult>> action)

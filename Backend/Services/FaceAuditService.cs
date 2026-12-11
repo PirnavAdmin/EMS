@@ -206,5 +206,59 @@ namespace EmployeeManagementSystem.Services
                 CreatedAt = l.CreatedAt
             }).ToList();
         }
+
+        public async Task<IReadOnlyList<FaceVerificationLogDto>> GetEmployeeHistoryForIdentityAsync(
+            ClaimsPrincipal user,
+            string employeeId,
+            int limit = 30,
+            CancellationToken cancellationToken = default)
+        {
+            await _schemaInitializer.EnsureSchemaAsync(cancellationToken);
+
+            var trimmedId = employeeId?.Trim();
+            if (string.IsNullOrWhiteSpace(trimmedId))
+            {
+                throw new FaceVerificationException(400, "EMPLOYEE_ID_REQUIRED", "EmployeeId is required.");
+            }
+
+            var (orgId, adminIds) = await CurrentUserHelper.GetTenantContextAsync(_context, user);
+            var targetEmployee = await CurrentUserHelper
+                .FilterEmployeesByTenant(_context, orgId, adminIds)
+                .AsNoTracking()
+                .Where(e => e.Employee_Id == trimmedId)
+                .Select(e => new { e.Employee_Id, e.Name, e.OrganizationId })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (targetEmployee == null)
+            {
+                throw new FaceVerificationException(404, "EMPLOYEE_NOT_FOUND", "Employee was not found in your organization.");
+            }
+
+            var targetOrgId = targetEmployee.OrganizationId ?? orgId ?? 0;
+            var boundedLimit = Math.Clamp(limit, 1, 200);
+
+            var rows = await _context.FaceVerificationLogs
+                .AsNoTracking()
+                .Where(l => l.EmployeeId == targetEmployee.Employee_Id && (l.OrganizationId == targetOrgId || l.OrganizationId == 0))
+                .OrderByDescending(l => l.CreatedAt)
+                .Take(boundedLimit)
+                .ToListAsync(cancellationToken);
+
+            return rows.Select(l => new FaceVerificationLogDto
+            {
+                Id = l.Id,
+                EmployeeId = l.EmployeeId,
+                EmployeeName = targetEmployee.Name,
+                VerificationSessionId = l.VerificationSessionId,
+                AttendanceType = l.AttendanceType,
+                MatchStatus = l.MatchStatus,
+                MatchScore = l.MatchScore,
+                LivenessStatus = l.LivenessStatus,
+                BlinkStatus = l.BlinkStatus,
+                FailureReason = l.FailureReason,
+                VerifiedAt = l.VerifiedAt,
+                CreatedAt = l.CreatedAt
+            }).ToList();
+        }
     }
 }

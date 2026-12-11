@@ -221,21 +221,6 @@ export const API = {
         FACE_IDENTITY_HISTORY: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}/history`,
     },
 
-    // ================= FACE RECOGNITION =================
-    FACE_RECOGNITION: {
-        STATUS: "/FaceRecognition/status",
-        CREATE_SESSION: "/FaceRecognition/create-session",
-        COMPLETE_LIVENESS: "/FaceRecognition/complete-liveness",
-        REGISTER: "/FaceRecognition/register",
-        VERIFY: "/FaceRecognition/verify",
-        HISTORY: "/FaceRecognition/history",
-        RE_REGISTER: "/FaceRecognition/re-register",
-        REVOKE: "/FaceRecognition/revoke",
-        ADMIN_PROFILES: "/FaceRecognition/admin/profiles",
-        ADMIN_LOGS: "/FaceRecognition/admin/logs",
-        ADMIN_ALTERNATIVE_ATTENDANCE: "/FaceRecognition/admin/alternative-attendance",
-    },
-
     // ================= ADMIN NOTIFICATIONS =================
     ADMIN_NOTIFICATION: {
         LIST: "/admin-notifications",
@@ -1196,19 +1181,6 @@ export const API_ENDPOINTS = {
         faceIdentityRegister: API.FACE_RECOGNITION.FACE_IDENTITY_REGISTER,
         faceIdentityReRegister: API.FACE_RECOGNITION.FACE_IDENTITY_RE_REGISTER,
         faceIdentityHistory: API.FACE_RECOGNITION.FACE_IDENTITY_HISTORY,
-    },
-    faceRecognition: {
-        status: API.FACE_RECOGNITION.STATUS,
-        createSession: API.FACE_RECOGNITION.CREATE_SESSION,
-        completeLiveness: API.FACE_RECOGNITION.COMPLETE_LIVENESS,
-        register: API.FACE_RECOGNITION.REGISTER,
-        verify: API.FACE_RECOGNITION.VERIFY,
-        history: API.FACE_RECOGNITION.HISTORY,
-        reRegister: API.FACE_RECOGNITION.RE_REGISTER,
-        revoke: API.FACE_RECOGNITION.REVOKE,
-        adminProfiles: API.FACE_RECOGNITION.ADMIN_PROFILES,
-        adminLogs: API.FACE_RECOGNITION.ADMIN_LOGS,
-        adminAlternativeAttendance: API.FACE_RECOGNITION.ADMIN_ALTERNATIVE_ATTENDANCE,
     },
     leave: {
         list: API.LEAVE.LIST,

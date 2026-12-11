@@ -324,10 +324,6 @@ function ScreenPermissions() {
   );
 
   const permissionRows = useMemo(() => sortPermissions(permissions), [permissions]);
-  const groupedPermissionRows = useMemo(
-    () => buildGroupedPermissionRows(permissionRows),
-    [permissionRows]
-  );
   const visiblePermissionRows = useMemo(
     () =>
       permissionRows.filter((permission) => {
@@ -1242,23 +1238,22 @@ function ScreenPermissions() {
                   </tr>
                 </thead>
                 <tbody>
-                  {hasPermissions ?
-                    groupedPermissionRows.map((entry, rowIndex) => {
-                      if (entry.type === "face-identity-group") {
-                        return (
-                          <FaceIdentityPermissionRows
-                            key="face-identity-group"
-                            childrenRows={entry.children}
-                            actions={ACTIONS}
-                            isBusy={isBusy}
-                            onPermissionChange={handlePermissionChange}
-                            onGroupPermissionChange={handleGroupPermissionChange}
-                            resolveModuleId={(permission) =>
-                              normalizeId(permission.moduleId ?? permission.ModuleId ?? "")
-                            }
-                          />
-                        );
-                      }
+                  {buildGroupedPermissionRows(section.rows).map((entry, rowIndex) => {
+                    if (entry.type === "face-identity-group") {
+                      return (
+                        <FaceIdentityPermissionRows
+                          key="face-identity-group"
+                          childrenRows={entry.children}
+                          actions={displayedActions}
+                          isBusy={isBusy}
+                          onPermissionChange={handlePermissionChange}
+                          onGroupPermissionChange={handleGroupPermissionChange}
+                          resolveModuleId={(permission) =>
+                            normalizeId(permission.moduleId ?? permission.ModuleId ?? "")
+                          }
+                        />
+                      );
+                    }
 
                       const { permission } = entry;
                       const moduleKey =

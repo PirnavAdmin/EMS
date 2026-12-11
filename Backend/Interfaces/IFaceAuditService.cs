@@ -33,5 +33,11 @@ namespace EmployeeManagementSystem.Interfaces
             string? employeeId = null,
             int limit = 100,
             CancellationToken cancellationToken = default);
+
+        Task<IReadOnlyList<FaceVerificationLogDto>> GetEmployeeHistoryForIdentityAsync(
+            ClaimsPrincipal user,
+            string employeeId,
+            int limit = 30,
+            CancellationToken cancellationToken = default);
     }
 }

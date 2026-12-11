@@ -1,17 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, RefreshCw, ScanFace } from "lucide-react";
+import { Download, Loader2, RefreshCw, ScanFace, Shield, X } from "lucide-react";
 import { toastError, toastSuccess } from "../components/common/Toast/toastService";
 import { usePermissionScope } from "../context/usePermissionScope";
 import { resolveFaceIdentityCapabilities } from "../utils/faceIdentityPermissions";
 import {
+  getAdminFaceLogs,
   getFaceIdentityRegistrations,
   getFaceIdentitySummary,
   getFaceRecognitionErrorMessage,
+  reRegisterFace,
+  revokeFaceProfile,
+  setAlternativeAttendance,
 } from "../services/faceRecognitionService";
+import { formatDateTime } from "../utils/date";
 import FaceIdentitySummary from "./FaceIdentitySummary";
 import FaceIdentityFilters from "./FaceIdentityFilters";
 import FaceIdentityTable from "./FaceIdentityTable";
-import FaceReRegistrationModal from "./FaceReRegistrationModal";
 import FaceIdentityDetails from "./FaceIdentityDetails";
 import "./FaceIdentityList.css";
 
@@ -93,7 +97,10 @@ function FaceIdentityList() {
   const [error, setError] = useState("");
   const [refreshVersion, setRefreshVersion] = useState(0);
 
-  const [modalAction, setModalAction] = useState(null); // { employee, isReRegistration }
+  const [actionModal, setActionModal] = useState(null); // { type: 'reRegister'|'revoke'|'alternative', employee }
+  const [actionReason, setActionReason] = useState("");
+  const [actionSubmitting, setActionSubmitting] = useState(false);
+  const [logsModal, setLogsModal] = useState(null); // { employeeId, employeeName, logs, loading }
   const [detailTarget, setDetailTarget] = useState(null);
   const [detailImageUrl, setDetailImageUrl] = useState("");
 
@@ -167,6 +174,21 @@ function FaceIdentityList() {
     void loadRegistrations();
   }, [loadRegistrations, refreshVersion]);
 
+  useEffect(() => {
+    const handleUpdated = () => setRefreshVersion((prev) => prev + 1);
+    const handleVisible = () => {
+      if (document.visibilityState === "visible") {
+        setRefreshVersion((prev) => prev + 1);
+      }
+    };
+    window.addEventListener("ems:face-identity-updated", handleUpdated);
+    document.addEventListener("visibilitychange", handleVisible);
+    return () => {
+      window.removeEventListener("ems:face-identity-updated", handleUpdated);
+      document.removeEventListener("visibilitychange", handleVisible);
+    };
+  }, []);
+
   const handleFilterChange = (field, value) => {
     setFilters((prev) => ({
       ...prev,
@@ -185,15 +207,85 @@ function FaceIdentityList() {
     setRefreshVersion((prev) => prev + 1);
   };
 
-  const handleRegistrationSuccess = () => {
-    const label =
-      modalAction?.employee?.employeeName ||
-      modalAction?.employee?.employeeId ||
-      "employee";
-    const verb = modalAction?.isReRegistration ? "re-registered" : "registered";
-    toastSuccess(`Face ${verb} successfully for ${label}.`);
-    setModalAction(null);
-    setRefreshVersion((prev) => prev + 1);
+  const openLogsModal = async (employee) => {
+    setLogsModal({
+      employeeId: employee.employeeId,
+      employeeName: employee.employeeName,
+      logs: [],
+      loading: true,
+    });
+
+    try {
+      const res = await getAdminFaceLogs({
+        employeeId: employee.employeeId,
+        limit: 50,
+      });
+      setLogsModal({
+        employeeId: employee.employeeId,
+        employeeName: employee.employeeName,
+        logs: Array.isArray(res?.data) ? res.data : [],
+        loading: false,
+      });
+    } catch (requestError) {
+      toastError(
+        getFaceRecognitionErrorMessage(
+          requestError,
+          "Unable to load verification audit history."
+        )
+      );
+      setLogsModal((prev) => (prev ? { ...prev, loading: false } : null));
+    }
+  };
+
+  const handleConfirmAction = async () => {
+    if (!actionModal?.employee || actionSubmitting) {
+      return;
+    }
+
+    const { type, employee } = actionModal;
+    setActionSubmitting(true);
+
+    try {
+      if (type === "reRegister") {
+        await reRegisterFace({
+          employeeId: employee.employeeId,
+          reason: actionReason.trim(),
+        });
+        toastSuccess(`Re-registration initiated for ${employee.employeeName}.`);
+      } else if (type === "revoke") {
+        await revokeFaceProfile({
+          employeeId: employee.employeeId,
+          reason: actionReason.trim(),
+        });
+        toastSuccess(`Face profile revoked for ${employee.employeeName}.`);
+      } else if (type === "alternative") {
+        const nextAllowed = !employee.allowAlternativeAttendance;
+        await setAlternativeAttendance({
+          employeeId: employee.employeeId,
+          allowAlternativeAttendance: nextAllowed,
+          reason: actionReason.trim(),
+        });
+        toastSuccess(
+          `Alternative attendance ${nextAllowed ? "enabled" : "disabled"} for ${
+            employee.employeeName
+          }.`
+        );
+      }
+
+      setActionModal(null);
+      setActionReason("");
+      window.dispatchEvent(new CustomEvent("ems:face-identity-updated"));
+      setRefreshVersion((prev) => prev + 1);
+    } catch (requestError) {
+      toastError(
+        getFaceRecognitionErrorMessage(
+          requestError,
+          "Failed to update employee face profile."
+        )
+      );
+    } finally {
+      setActionSubmitting(false);
+    }
   };
 
   const handleExportCsv = () => {
@@ -305,24 +397,192 @@ function FaceIdentityList() {
         capabilities={capabilities}
         refreshVersion={refreshVersion}
         onPageChange={setPageNumber}
-        onRegisterClick={(employee) =>
-          setModalAction({ employee, isReRegistration: false })
-        }
-        onReRegisterClick={(employee) =>
-          setModalAction({ employee, isReRegistration: true })
-        }
+        onReRegisterClick={(employee) => {
+          setActionReason("");
+          setActionModal({ type: "reRegister", employee });
+        }}
+        onRevokeClick={(employee) => {
+          setActionReason("");
+          setActionModal({ type: "revoke", employee });
+        }}
+        onToggleAlternativeClick={(employee) => {
+          setActionReason(employee.alternativeAttendanceReason || "");
+          setActionModal({ type: "alternative", employee });
+        }}
+        onAuditHistoryClick={openLogsModal}
         onViewDetailsClick={(row, imageUrl) => {
           setDetailTarget(row);
           setDetailImageUrl(imageUrl || "");
         }}
       />
 
-      <FaceReRegistrationModal
-        employee={modalAction?.employee}
-        isReRegistration={Boolean(modalAction?.isReRegistration)}
-        onSuccess={handleRegistrationSuccess}
-        onClose={() => setModalAction(null)}
-      />
+      {actionModal && (
+        <div
+          className="fi-modal-overlay"
+          role="presentation"
+          onClick={() => !actionSubmitting && setActionModal(null)}
+        >
+          <section
+            className="fi-modal"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <header className="fi-modal-header">
+              <div>
+                <h3>
+                  {actionModal.type === "reRegister"
+                    ? "Initiate Face Re-Registration"
+                    : actionModal.type === "revoke"
+                      ? "Revoke Face Profile"
+                      : actionModal.employee.allowAlternativeAttendance
+                        ? "Disable Alternative Attendance"
+                        : "Enable Alternative Attendance"}
+                </h3>
+                <p className="fi-modal-message" style={{ marginTop: 4 }}>
+                  {actionModal.employee.employeeName} ({actionModal.employee.employeeId})
+                </p>
+              </div>
+              <button
+                type="button"
+                className="fi-modal-close"
+                onClick={() => setActionModal(null)}
+                disabled={actionSubmitting}
+                aria-label="Close action dialog"
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <label
+                htmlFor="fi-action-reason"
+                style={{ fontSize: "0.86rem", fontWeight: 600 }}
+              >
+                Reason / Audit Note
+              </label>
+              <textarea
+                id="fi-action-reason"
+                className="fi-textarea"
+                rows={3}
+                value={actionReason}
+                onChange={(e) => setActionReason(e.target.value)}
+                placeholder="Enter reason for audit log..."
+                disabled={actionSubmitting}
+              />
+            </div>
+
+            <div className="fi-modal-footer">
+              <button
+                type="button"
+                className="fi-btn"
+                onClick={() => setActionModal(null)}
+                disabled={actionSubmitting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={`fi-btn ${
+                  actionModal.type === "revoke" ? "fi-btn-danger" : "fi-btn-primary"
+                }`}
+                onClick={handleConfirmAction}
+                disabled={actionSubmitting}
+              >
+                {actionSubmitting && (
+                  <Loader2 size={15} className="fi-thumb-spin" aria-hidden="true" />
+                )}
+                Confirm
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {logsModal && (
+        <div
+          className="fi-modal-overlay"
+          role="presentation"
+          onClick={() => setLogsModal(null)}
+        >
+          <section
+            className="fi-modal wide"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <header className="fi-modal-header">
+              <div>
+                <h3 style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Shield size={18} aria-hidden="true" />
+                  Verification Audit History
+                </h3>
+                <p className="fi-modal-message" style={{ marginTop: 4 }}>
+                  {logsModal.employeeName} ({logsModal.employeeId})
+                </p>
+              </div>
+              <button
+                type="button"
+                className="fi-modal-close"
+                onClick={() => setLogsModal(null)}
+                aria-label="Close audit history modal"
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            {logsModal.loading ? (
+              <div className="fi-empty-state" style={{ padding: "24px 12px" }}>
+                <Loader2 size={22} className="fi-thumb-spin" aria-hidden="true" />
+                <div style={{ marginTop: 8 }}>Loading audit history...</div>
+              </div>
+            ) : logsModal.logs.length === 0 ? (
+              <div className="fi-empty-state" style={{ padding: "24px 12px" }}>
+                <span>No verification attempts logged yet.</span>
+              </div>
+            ) : (
+              <div className="fi-history-list">
+                <table className="fi-history-table">
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Action</th>
+                      <th>Blink</th>
+                      <th>Liveness</th>
+                      <th>Match</th>
+                      <th>Score</th>
+                      <th>Failure Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {logsModal.logs.map((log) => (
+                      <tr key={log.id || `${log.createdAt}-${log.attendanceType}`}>
+                        <td>{formatDateTime(log.createdAt)}</td>
+                        <td>{log.attendanceType || "—"}</td>
+                        <td>{log.blinkStatus || "—"}</td>
+                        <td>{log.livenessStatus || "—"}</td>
+                        <td>{log.matchStatus || "—"}</td>
+                        <td>
+                          {log.matchScore !== null && log.matchScore !== undefined
+                            ? `${log.matchScore}%`
+                            : "—"}
+                        </td>
+                        <td>{log.failureReason || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="fi-modal-footer">
+              <button type="button" className="fi-btn" onClick={() => setLogsModal(null)}>
+                Close
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       <FaceIdentityDetails
         key={detailTarget?.employeeId || "details-modal"}

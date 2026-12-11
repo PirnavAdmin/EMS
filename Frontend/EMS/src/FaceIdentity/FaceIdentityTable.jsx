@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import {
-  ImageOff,
+  History,
   Loader2,
   RefreshCw,
-  UserRound,
+  UserCheck,
+  UserX,
 } from "lucide-react";
 import { getRegisteredFaceImage } from "../services/faceRecognitionService";
 
@@ -11,6 +12,7 @@ const STATUS_CLASS_MAP = {
   Registered: "registered",
   "Not Registered": "not-registered",
   "Needs Re-registration": "needs-re-registration",
+  Revoked: "revoked",
 };
 
 const formatRegistrationDate = (value) => {
@@ -84,31 +86,11 @@ function RegisteredFaceThumb({
   }, [shouldFetchFallback, fetchKey, employeeId]);
 
   if (!directImageUrl && !canViewFaces) {
-    return (
-      <span
-        className="fi-thumb-box"
-        title="View Registered Faces permission required"
-        aria-label="Face thumbnail restricted"
-      >
-        <span className="fi-thumb-placeholder">
-          <UserRound size={18} aria-hidden="true" />
-        </span>
-      </span>
-    );
+    return <span className="fi-muted-dash">—</span>;
   }
 
   if (!hasRegisteredFace && !directImageUrl) {
-    return (
-      <span
-        className="fi-thumb-box"
-        title="No registered face image"
-        aria-label="No registered face image"
-      >
-        <span className="fi-thumb-placeholder">
-          <UserRound size={18} aria-hidden="true" />
-        </span>
-      </span>
-    );
+    return <span className="fi-muted-dash">—</span>;
   }
 
   if (directImageUrl && failedDirectUrl !== directImageUrl) {
@@ -146,17 +128,7 @@ function RegisteredFaceThumb({
   }
 
   if (isFailed || !resolvedUrl) {
-    return (
-      <span
-        className="fi-thumb-box"
-        title="Registered face image unavailable"
-        aria-label="Registered face image unavailable"
-      >
-        <span className="fi-thumb-placeholder">
-          <ImageOff size={17} aria-hidden="true" />
-        </span>
-      </span>
-    );
+    return <span className="fi-muted-dash">—</span>;
   }
 
   return (
@@ -188,16 +160,20 @@ function FaceIdentityTable({
   capabilities = {},
   refreshVersion = 0,
   onPageChange,
-  onRegisterClick,
   onReRegisterClick,
+  onRevokeClick,
+  onToggleAlternativeClick,
+  onAuditHistoryClick,
   onViewDetailsClick,
 }) {
   const {
+    canViewModule = false,
     canViewFaces = false,
     canRegisterFace = false,
     canReRegister = false,
     canViewHistory = false,
   } = capabilities;
+  const canManageActions = canReRegister || canRegisterFace || canViewModule;
 
   const serialOffset = Math.max(0, (pageNumber - 1) * pageSize);
 
@@ -235,17 +211,15 @@ function FaceIdentityTable({
             ) : (
               items.map((row, index) => {
                 const resolvedStatus =
-                  row.status ||
-                  row.registrationStatus ||
-                  (row.isRegistered ? "Registered" : "Not Registered");
+                  String(row.rawStatus || "").trim().toLowerCase() === "revoked"
+                    ? "Revoked"
+                    : row.status ||
+                      row.registrationStatus ||
+                      (row.isRegistered ? "Registered" : "Not Registered");
                 const statusBadgeClass =
                   STATUS_CLASS_MAP[resolvedStatus] || "not-registered";
                 const resolvedRegistrationDate =
                   row.registeredAt || row.registrationDate || null;
-                const hasExistingProfile =
-                  Boolean(row.isRegistered) ||
-                  Boolean(row.hasRegisteredFace) ||
-                  resolvedStatus === "Needs Re-registration";
                 const canOpenDetails =
                   canViewHistory || canViewFaces || Boolean(row.registeredFaceImageUrl);
 
@@ -288,33 +262,65 @@ function FaceIdentityTable({
                       <span className={`fi-status-badge ${statusBadgeClass}`}>
                         {resolvedStatus}
                       </span>
+                      {row.allowAlternativeAttendance && (
+                        <div className="fi-emp-dept" style={{ marginTop: 4 }}>
+                          Alternative mode
+                        </div>
+                      )}
                     </td>
                     <td>
-                      {hasExistingProfile ? (
-                        canReRegister ? (
+                      <div className="fi-actions-group">
+                        {canManageActions && (
                           <button
                             type="button"
-                            className="fi-btn fi-btn-primary fi-btn-sm"
+                            className="fi-btn fi-btn-sm"
                             onClick={() => onReRegisterClick?.(row)}
+                            title="Initiate re-registration"
                           >
                             <RefreshCw size={14} aria-hidden="true" />
-                            Re-register
+                            Re-Register
                           </button>
-                        ) : (
-                          <span className="fi-muted-dash">—</span>
-                        )
-                      ) : canRegisterFace ? (
-                        <button
-                          type="button"
-                          className="fi-btn fi-btn-primary fi-btn-sm"
-                          onClick={() => onRegisterClick?.(row)}
-                        >
-                          <RefreshCw size={14} aria-hidden="true" />
-                          Register Face
-                        </button>
-                      ) : (
-                        <span className="fi-muted-dash">—</span>
-                      )}
+                        )}
+
+                        {canManageActions &&
+                          String(row.rawStatus || "").trim().toLowerCase() !== "revoked" && (
+                            <button
+                              type="button"
+                              className="fi-btn fi-btn-danger-outline fi-btn-sm"
+                              onClick={() => onRevokeClick?.(row)}
+                              title="Revoke face profile"
+                            >
+                              <UserX size={14} aria-hidden="true" />
+                              Revoke
+                            </button>
+                          )}
+
+                        {canManageActions && (
+                          <button
+                            type="button"
+                            className="fi-btn fi-btn-sm"
+                            onClick={() => onToggleAlternativeClick?.(row)}
+                            title="Toggle alternative attendance fallback"
+                          >
+                            <UserCheck size={14} aria-hidden="true" />
+                            {row.allowAlternativeAttendance
+                              ? "Disable Fallback"
+                              : "Allow Fallback"}
+                          </button>
+                        )}
+
+                        {(canViewHistory || canManageActions) && (
+                          <button
+                            type="button"
+                            className="fi-btn fi-btn-sm"
+                            onClick={() => onAuditHistoryClick?.(row)}
+                            title="Review verification audit history"
+                          >
+                            <History size={14} aria-hidden="true" />
+                            Audit History
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
