@@ -242,7 +242,7 @@ function Attendance() {
 
           </select>
 
-          {viewMode === "daily" && (
+          {(viewMode === "daily" || viewMode === "face-management") && (
             <select
               className="attendance-select"
               value={selectedDate}
@@ -280,10 +280,7 @@ function Attendance() {
       {/* ================= TOOLBAR & CONTENT ================= */}
 
       {viewMode === "face-management" && canManageFaces ? (
-        <FaceManagementSection
-          selectedDate={selectedDate}
-          onDateChange={setSelectedDate}
-        />
+        <FaceManagementSection selectedDate={selectedDate} />
       ) : (
         <>
           <div className="attendance-toolbar">

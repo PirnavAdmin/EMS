@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Loader2, RefreshCw, ScanFace, Shield, X } from "lucide-react";
+import { Download, Loader2, Shield, X } from "lucide-react";
 import { toastError, toastSuccess } from "../components/common/Toast/toastService";
 import { usePermissionScope } from "../context/usePermissionScope";
 import { resolveFaceIdentityCapabilities } from "../utils/faceIdentityPermissions";
@@ -334,12 +334,7 @@ function FaceIdentityList() {
     <div className="fi-page">
       <header className="fi-header">
         <div className="fi-title-block">
-          <h2>
-            <span className="fi-title-icon" aria-hidden="true">
-              <ScanFace size={20} />
-            </span>
-            Face Identity Management
-          </h2>
+          <h2>Face Identity Management</h2>
           <p>
             Manage employee face registrations, view registered face profiles, and
             securely register or re-register face identities.
@@ -355,15 +350,6 @@ function FaceIdentityList() {
           >
             <Download size={15} aria-hidden="true" />
             Export CSV
-          </button>
-          <button
-            type="button"
-            className="fi-btn fi-btn-primary"
-            onClick={handleRefresh}
-            disabled={tableLoading || summaryLoading}
-          >
-            <RefreshCw size={15} aria-hidden="true" />
-            Refresh
           </button>
         </div>
       </header>

@@ -416,8 +416,8 @@
   background: var(--attendance-card);
   border: 1px solid var(--attendance-border);
   border-radius: 18px;
-  padding: 20px;
-  margin-top: 12px;
+  padding: 14px 18px 18px;
+  margin-top: 0;
 }
 
 .face-mgmt-toolbar {
@@ -425,13 +425,24 @@
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 10px 14px;
+  margin-bottom: 10px;
+}
+
+.face-mgmt-heading h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.face-mgmt-heading p {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  color: var(--attendance-muted);
 }
 
 .face-mgmt-filters {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   align-items: center;
 }
@@ -439,24 +450,20 @@
 .face-mgmt-filters .face-mgmt-input,
 .face-mgmt-filters .face-mgmt-select {
   width: auto !important;
-  min-width: 150px;
-  min-height: 40px !important;
-  height: 40px;
-  padding: 8px 12px;
+  min-width: 140px;
+  min-height: 38px !important;
+  height: 38px;
+  padding: 6px 12px;
   border-radius: 10px;
   border: 1px solid var(--attendance-border);
   background: var(--input-bg, var(--attendance-card));
   color: var(--attendance-text);
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   flex: 0 1 auto;
 }
 
-.face-mgmt-filters .face-mgmt-date-input {
-  width: 165px !important;
-}
-
 .face-mgmt-filters .face-mgmt-search-input {
-  width: 230px !important;
+  width: 240px !important;
 }
 
 .face-mgmt-filters .face-mgmt-select {
@@ -475,10 +482,11 @@
 
 .face-mgmt-table th,
 .face-mgmt-table td {
-  padding: 12px 10px;
+  padding: 8px 10px;
   text-align: left;
   border-bottom: 1px solid var(--attendance-border);
   font-size: 0.86rem;
+  vertical-align: middle;
 }
 
 .face-mgmt-table th {
@@ -525,13 +533,19 @@
 }
 
 .face-mgmt-action-btn {
-  padding: 5px 10px;
-  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 13px;
+  border-radius: 10px;
   border: 1px solid var(--attendance-border);
   background: var(--attendance-summary);
   color: var(--attendance-text);
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -549,9 +563,9 @@
 
 .face-thumb-btn,
 .face-thumb-empty {
-  width: 52px;
-  height: 52px;
-  border-radius: 10px;
+  width: 78px;
+  height: 78px;
+  border-radius: 12px;
   border: 1px solid var(--attendance-border);
   background: var(--attendance-summary);
   display: inline-flex;

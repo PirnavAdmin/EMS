@@ -77,9 +77,9 @@ function FaceOverviewThumb({ imageUrl, label, subLabel = "", emptyTitle, onPrevi
   );
 }
 
-function FaceManagementSection({ selectedDate: propSelectedDate, onDateChange }) {
-  const [internalDate, setInternalDate] = useState(getTodayInputDate);
-  const activeDate = propSelectedDate || internalDate;
+function FaceManagementSection({ selectedDate: propSelectedDate }) {
+  const [defaultDate] = useState(getTodayInputDate);
+  const activeDate = propSelectedDate || defaultDate;
 
   const [profiles, setProfiles] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -87,20 +87,20 @@ function FaceManagementSection({ selectedDate: propSelectedDate, onDateChange })
   const [search, setSearch] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
-  const [pageNumber, setPageNumber] = useState(1);
+  const [pagination, setPagination] = useState({ date: activeDate, page: 1 });
+  const pageNumber = pagination.date === activeDate ? pagination.page : 1;
+  const setPageNumber = (nextOrUpdater) => {
+    setPagination((prev) => {
+      const current = prev.date === activeDate ? prev.page : 1;
+      const nextPage =
+        typeof nextOrUpdater === "function" ? nextOrUpdater(current) : nextOrUpdater;
+      return { date: activeDate, page: nextPage };
+    });
+  };
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
   const [previewModal, setPreviewModal] = useState(null); // { employeeName, employeeId, url, label, subLabel }
-
-  const handleDateInputChange = (nextDate) => {
-    setPageNumber(1);
-    if (typeof onDateChange === "function") {
-      onDateChange(nextDate);
-    } else {
-      setInternalDate(nextDate);
-    }
-  };
 
   const fetchProfiles = useCallback(async () => {
     try {
@@ -267,21 +267,14 @@ function FaceManagementSection({ selectedDate: propSelectedDate, onDateChange })
   return (
     <div className="face-mgmt-section">
       <div className="face-mgmt-toolbar">
-        <div>
-          <h3 style={{ margin: 0 }}>Face Recognition Management</h3>
-          <p style={{ margin: "4px 0 0", fontSize: "0.85rem", color: "var(--attendance-muted)" }}>
-            Review daily registered, check-in, and check-out face images, registration status, and verification audits.
+        <div className="face-mgmt-heading">
+          <h3>Face Recognition Management</h3>
+          <p>
+            Review daily registered, check-in, and check-out face images.
           </p>
         </div>
 
         <div className="face-mgmt-filters">
-          <input
-            type="date"
-            className="face-mgmt-input face-mgmt-date-input"
-            aria-label="Select attendance date"
-            value={activeDate}
-            onChange={(e) => handleDateInputChange(e.target.value || getTodayInputDate())}
-          />
           <input
             type="text"
             className="face-mgmt-input face-mgmt-search-input"
@@ -330,8 +323,8 @@ function FaceManagementSection({ selectedDate: propSelectedDate, onDateChange })
             disabled={loading}
             title="Refresh daily overview"
           >
-            <FaRedo style={{ marginRight: 4 }} aria-hidden="true" />
-            Refresh
+            <FaRedo aria-hidden="true" />
+            <span>Refresh</span>
           </button>
         </div>
       </div>
