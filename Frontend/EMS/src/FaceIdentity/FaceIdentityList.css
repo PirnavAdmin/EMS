@@ -276,7 +276,7 @@
 }
 
 .fi-table tbody td {
-  padding: 12px 14px;
+  padding: 10px 14px;
   font-size: 0.88rem;
   color: var(--text-primary, #0f172a);
   border-bottom: 1px solid var(--border-soft, #e2e8f0);
@@ -337,9 +337,9 @@
 
 /* Thumbnail */
 .fi-thumb-box {
-  width: 46px;
-  height: 46px;
-  border-radius: 10px;
+  width: 78px;
+  height: 78px;
+  border-radius: 12px;
   border: 1px solid var(--border-soft, #cbd5e1);
   background: var(--bg-muted, #f1f5f9);
   display: inline-flex;
@@ -349,6 +349,7 @@
   position: relative;
   padding: 0;
   cursor: default;
+  transition: transform 0.15s ease, border-color 0.15s ease;
 }
 
 .fi-thumb-box.clickable {
@@ -356,6 +357,7 @@
 }
 
 .fi-thumb-box.clickable:hover {
+  transform: scale(1.04);
   border-color: var(--theme-info, #0284c7);
 }
 
@@ -536,6 +538,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+  margin-top: 0;
   padding: 14px 16px;
   border-top: 1px solid var(--border-soft, #e2e8f0);
   flex-wrap: wrap;
@@ -772,6 +775,7 @@
 }
 
 @media (max-width: 640px) {
+
   .fi-summary-grid,
   .fi-filters-grid,
   .fi-detail-meta {

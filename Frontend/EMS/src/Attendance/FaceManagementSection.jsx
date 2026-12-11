@@ -6,6 +6,7 @@ import {
   FaTimes,
 } from "react-icons/fa";
 import { toastError } from "@/components/common/Toast/toastService";
+import AppPagination from "../components/AppPagination";
 import { buildServerUrl } from "../api/endpoints";
 import { getTodayAttendance } from "../services/attendanceService";
 import {
@@ -25,7 +26,7 @@ const STATUS_OPTIONS = [
   "Exempt",
 ];
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE_OPTIONS = [5, 10, 20, 50, 100];
 
 const getTodayInputDate = () => {
   const now = new Date();
@@ -88,6 +89,7 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [pagination, setPagination] = useState({ date: activeDate, page: 1 });
+  const [pageSize, setPageSize] = useState(10);
   const pageNumber = pagination.date === activeDate ? pagination.page : 1;
   const setPageNumber = (nextOrUpdater) => {
     setPagination((prev) => {
@@ -98,7 +100,6 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
     });
   };
   const [totalCount, setTotalCount] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
 
   const [previewModal, setPreviewModal] = useState(null); // { employeeName, employeeId, url, label, subLabel }
 
@@ -111,7 +112,7 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
         department: departmentFilter,
         status: statusFilter,
         pageNumber,
-        pageSize: PAGE_SIZE,
+        pageSize,
       });
       const payload = res?.data || {};
       const list = Array.isArray(payload.items)
@@ -121,7 +122,6 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
           : [];
       setProfiles(list);
       setTotalCount(Number(payload.totalCount ?? list.length));
-      setTotalPages(Math.max(1, Number(payload.totalPages ?? 1)));
       if (Array.isArray(payload.departments)) {
         setDepartments(payload.departments);
       }
@@ -204,13 +204,12 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
           });
 
           const nextTotal = filteredRows.length;
-          const nextPages = Math.max(1, Math.ceil(nextTotal / PAGE_SIZE));
+          const nextPages = Math.max(1, Math.ceil(nextTotal / pageSize));
           const safePage = Math.min(Math.max(1, pageNumber), nextPages);
-          const paged = filteredRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+          const paged = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
 
           setProfiles(paged);
           setTotalCount(nextTotal);
-          setTotalPages(nextPages);
           return;
         } catch (fallbackError) {
           toastError(
@@ -221,7 +220,6 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
           );
           setProfiles([]);
           setTotalCount(0);
-          setTotalPages(1);
           return;
         }
       }
@@ -234,11 +232,10 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
       );
       setProfiles([]);
       setTotalCount(0);
-      setTotalPages(1);
     } finally {
       setLoading(false);
     }
-  }, [activeDate, departmentFilter, pageNumber, search, statusFilter]);
+  }, [activeDate, departmentFilter, pageNumber, pageSize, search, statusFilter]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -416,38 +413,19 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
             </table>
           </div>
 
-          <div className="face-mgmt-pagination">
-            <span>
-              Showing{" "}
-              <strong>
-                {totalCount === 0 ? 0 : (pageNumber - 1) * PAGE_SIZE + 1}–
-                {Math.min((pageNumber - 1) * PAGE_SIZE + profiles.length, totalCount)}
-              </strong>{" "}
-              of <strong>{totalCount}</strong> employees ({activeDate})
-            </span>
-
-            <div className="face-mgmt-pagination-controls">
-              <button
-                type="button"
-                className="face-mgmt-action-btn"
-                disabled={loading || pageNumber <= 1}
-                onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
-              >
-                Previous
-              </button>
-              <span>
-                Page <strong>{pageNumber}</strong> of <strong>{totalPages}</strong>
-              </span>
-              <button
-                type="button"
-                className="face-mgmt-action-btn"
-                disabled={loading || pageNumber >= totalPages}
-                onClick={() => setPageNumber((p) => Math.min(totalPages, p + 1))}
-              >
-                Next
-              </button>
-            </div>
-          </div>
+          <AppPagination
+            className="face-mgmt-pagination"
+            totalItems={totalCount}
+            currentPage={pageNumber}
+            pageSize={pageSize}
+            onPageChange={setPageNumber}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPageNumber(1);
+            }}
+            pageSizeOptions={PAGE_SIZE_OPTIONS}
+            itemLabel={`employees (${activeDate})`}
+          />
         </>
       )}
 

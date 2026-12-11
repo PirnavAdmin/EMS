@@ -26,7 +26,7 @@ const DEFAULT_FILTERS = {
   status: "All",
 };
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE_OPTIONS = [5, 10, 20, 50, 100];
 
 const escapeCsvValue = (value) => {
   const text = String(value ?? "");
@@ -86,13 +86,13 @@ function FaceIdentityList() {
     employeeName: "",
   });
   const [pageNumber, setPageNumber] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const [summary, setSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [items, setItems] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
   const [tableLoading, setTableLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -137,13 +137,12 @@ function FaceIdentityList() {
         department: filters.department,
         status: filters.status,
         pageNumber,
-        pageSize: PAGE_SIZE,
+        pageSize,
       });
 
       const payload = response?.data || {};
       setItems(Array.isArray(payload.items) ? payload.items : []);
       setTotalCount(Number(payload.totalCount || 0));
-      setTotalPages(Math.max(1, Number(payload.totalPages || 1)));
       if (Array.isArray(payload.departments)) {
         setDepartments(payload.departments);
       }
@@ -164,6 +163,7 @@ function FaceIdentityList() {
     filters.department,
     filters.status,
     pageNumber,
+    pageSize,
   ]);
 
   useEffect(() => {
@@ -302,7 +302,7 @@ function FaceIdentityList() {
       "Status",
       "Registration Date",
     ];
-    const serialOffset = (pageNumber - 1) * PAGE_SIZE;
+    const serialOffset = (pageNumber - 1) * pageSize;
     const rows = items.map((row, idx) => [
       serialOffset + idx + 1,
       row.employeeId,
@@ -377,12 +377,16 @@ function FaceIdentityList() {
         items={items}
         loading={tableLoading}
         pageNumber={pageNumber}
-        pageSize={PAGE_SIZE}
+        pageSize={pageSize}
+        pageSizeOptions={PAGE_SIZE_OPTIONS}
         totalCount={totalCount}
-        totalPages={totalPages}
         capabilities={capabilities}
         refreshVersion={refreshVersion}
         onPageChange={setPageNumber}
+        onPageSizeChange={(nextPageSize) => {
+          setPageSize(nextPageSize);
+          setPageNumber(1);
+        }}
         onReRegisterClick={(employee) => {
           setActionReason("");
           setActionModal({ type: "reRegister", employee });

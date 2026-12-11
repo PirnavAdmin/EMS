@@ -8,6 +8,7 @@ import {
   UserX,
 } from "lucide-react";
 import { getRegisteredFaceImage } from "../services/faceRecognitionService";
+import AppPagination from "../components/AppPagination";
 
 const STATUS_CLASS_MAP = {
   Registered: "registered",
@@ -156,11 +157,12 @@ function FaceIdentityTable({
   loading = false,
   pageNumber = 1,
   pageSize = 10,
+  pageSizeOptions = [5, 10, 20, 50, 100],
   totalCount = 0,
-  totalPages = 1,
   capabilities = {},
   refreshVersion = 0,
   onPageChange,
+  onPageSizeChange,
   onReRegisterClick,
   onRevokeClick,
   onToggleAlternativeClick,
@@ -387,38 +389,16 @@ function FaceIdentityTable({
         </table>
       </div>
 
-      <div className="fi-table-footer">
-        <span>
-          Showing{" "}
-          <strong>
-            {totalCount === 0 ? 0 : serialOffset + 1}–
-            {Math.min(serialOffset + items.length, totalCount)}
-          </strong>{" "}
-          of <strong>{totalCount}</strong> employees
-        </span>
-
-        <div className="fi-pagination-controls">
-          <button
-            type="button"
-            className="fi-btn fi-btn-sm"
-            disabled={loading || pageNumber <= 1}
-            onClick={() => onPageChange?.(pageNumber - 1)}
-          >
-            Previous
-          </button>
-          <span>
-            Page <strong>{pageNumber}</strong> of <strong>{Math.max(1, totalPages)}</strong>
-          </span>
-          <button
-            type="button"
-            className="fi-btn fi-btn-sm"
-            disabled={loading || pageNumber >= totalPages}
-            onClick={() => onPageChange?.(pageNumber + 1)}
-          >
-            Next
-          </button>
-        </div>
-      </div>
+      <AppPagination
+        className="fi-table-footer"
+        totalItems={totalCount}
+        currentPage={pageNumber}
+        pageSize={pageSize}
+        onPageChange={onPageChange}
+        onPageSizeChange={onPageSizeChange}
+        pageSizeOptions={pageSizeOptions}
+        itemLabel="employees"
+      />
       {hoverTooltip && !openMenu && (
         <div
           className="fi-action-tooltip"
