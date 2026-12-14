@@ -1158,18 +1158,18 @@ const STATIC_MENUS_AFTER_DROPDOWNS = [
     label: "Employee Leave",
     permission: "User Leave Management"
   },
-  {
-    to: "/notifications",
-    icon: FaBell,
-    label: "Notifications",
-    permission: "Notifications"
-  },
-  {
-    to: "/user-notifications",
-    icon: FaBell,
-    label: "My Notifications",
-    permission: "User Notifications"
-  },
+  // {
+  //   to: "/notifications",
+  //   icon: FaBell,
+  //   label: "Notifications",
+  //   permission: "Notifications"
+  // },
+  // {
+  //   to: "/user-notifications",
+  //   icon: FaBell,
+  //   label: "My Notifications",
+  //   permission: "User Notifications"
+  // },
   {
     to: "/settings",
     icon: FaCog,
