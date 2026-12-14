@@ -1011,6 +1011,10 @@ const AdminOnboardingDetails = lazyRoute("admin-onboarding-details", () => impor
 const Departments = lazyRoute("departments", () => import("./Departments/Departments"));
 const CompanyDetails = lazyRoute("company", () => import("./Company/CompanyDetails"));
 const LogisticsModulePage = lazyRoute("logistics-module", () => import("./Logistics/LogisticsModulePage"));
+const FreightBillingPage = lazyRoute("freight-billing", () => import("./Logistics/billing/FreightBillingPage"));
+const ExpensesSettlementsPage = lazyRoute("logistics-expenses-settlements", () => import("./Logistics/expenses/ExpensesSettlementsPage"));
+const LogisticsDashboardPage = lazyRoute("logistics-dashboard", () => import("./Logistics/dashboard/LogisticsDashboardPage"));
+const LogisticsReports = lazyRoute("logistics-reports", () => import("./Logistics/LogisticsReports"));
 const LogisticsSettingsPage = lazyRoute("logistics-settings", () => import("./Logistics/settings/LogisticsSettingsPage"));
 const LogisticsMastersPage = lazyRoute("logistics-masters", () => import("./Logistics/masters/LogisticsMastersPage"));
 const FleetManagementPage = lazyRoute("logistics-fleet", () => import("./Logistics/fleet/FleetManagementPage"));
