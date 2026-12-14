@@ -14,17 +14,22 @@ namespace EmployeeManagementSystem.Services
         private readonly MasterDbContext _masterDb;
         private readonly ITenantProvider _tenantProvider;
         private readonly IHttpContextAccessor _httpContextAccessor;
+        private readonly IFaceVerificationSchemaInitializer? _schemaInitializer;
 
         public RolePermissionService(
+            
             AppDbContext context,
+           
             MasterDbContext masterDb,
             ITenantProvider tenantProvider,
-            IHttpContextAccessor httpContextAccessor)
+            IHttpContextAccessor httpContextAccessor,
+            IFaceVerificationSchemaInitializer? schemaInitializer = null)
         {
             _context = context;
             _masterDb = masterDb;
             _tenantProvider = tenantProvider;
             _httpContextAccessor = httpContextAccessor;
+            _schemaInitializer = schemaInitializer;
         }
 
         private async Task<bool> IsLogisticsEnabledForTenantAsync(int? organizationId)
@@ -324,6 +329,11 @@ namespace EmployeeManagementSystem.Services
        int adminId,
        string roleName)
         {
+            if (_schemaInitializer != null)
+            {
+                await _schemaInitializer.EnsureSchemaAsync();
+            }
+
             // =====================================================
             // 1. VALIDATE ADMIN
             // =====================================================

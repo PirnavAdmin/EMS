@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EmployeeManagementSystem.Services
 {
-    public class BirthdayEmailService : BackgroundService
+    public class BirthdayEmailService : Microsoft.Extensions.Hosting.BackgroundService
     {
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<BirthdayEmailService> _logger;

@@ -23,6 +23,9 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.OdometerKm).HasPrecision(14, 2);
             builder.HasIndex(x => new { x.OrganizationId, x.VehicleId, x.InspectionDate });
             builder.HasIndex(x => new { x.OrganizationId, x.InspectionCode });
+            builder.Property(x => x.ChecklistResultsJson).HasColumnName("ResultsJson");
+            builder.Property(x => x.SignoffAt).HasColumnName("SignedOffAt");
+            builder.Property(x => x.Notes).HasColumnName("Remarks");
         }
     }
 
@@ -34,6 +37,7 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.HasKey(x => x.Id);
             builder.HasIndex(x => new { x.OrganizationId, x.IncidentCode });
             builder.HasIndex(x => new { x.OrganizationId, x.Status });
+            builder.Property(x => x.LocationDescription).HasColumnName("LocationText");
         }
     }
 
@@ -45,7 +49,10 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.HasKey(x => x.Id);
             builder.Property(x => x.ClaimAmount).HasPrecision(14, 2);
             builder.Property(x => x.ApprovedAmount).HasPrecision(14, 2);
+
             builder.HasIndex(x => new { x.OrganizationId, x.ClaimCode });
+            builder.Property(x => x.ClaimDate).HasColumnName("FiledDate");
+            builder.Property(x => x.Notes).HasColumnName("Remarks");
         }
     }
 
@@ -57,6 +64,8 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.HasKey(x => x.Id);
             builder.Property(x => x.PenaltyAmount).HasPrecision(14, 2);
             builder.HasIndex(x => new { x.OrganizationId, x.ViolationCode });
+            builder.Property(x => x.PenaltyAmount).HasColumnName("FineAmount");
+            builder.Property(x => x.DemeritPoints).HasColumnName("PenaltyPoints");
         }
     }
 
@@ -67,6 +76,8 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.ToTable("logistics_expiry_alerts");
             builder.HasKey(x => x.Id);
             builder.HasIndex(x => new { x.OrganizationId, x.EntityType, x.EntityId, x.AlertLevel });
+            builder.Property(x => x.DueDate).HasColumnName("ExpiryDate");
+            builder.Property(x => x.NotifiedAt).HasColumnName("SentAt");
         }
     }
 }

@@ -7,8 +7,7 @@ namespace EmployeeManagementSystem.Services
 {
 
     public class EmployeeExitStatusBackgroundService
-
-        : BackgroundService
+     : Microsoft.Extensions.Hosting.BackgroundService
 
     {
 

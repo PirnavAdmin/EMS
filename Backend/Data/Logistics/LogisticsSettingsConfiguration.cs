@@ -15,6 +15,8 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.DefaultWeightUnit).HasMaxLength(16).IsRequired();
             builder.Property(x => x.DefaultGeofenceRadiusMeters).HasPrecision(10, 2);
             builder.HasIndex(x => x.OrganizationId).IsUnique();
+            builder.Property(x => x.DefaultDistanceUnit).HasColumnName("DistanceUnit");
+            builder.Property(x => x.DefaultWeightUnit).HasColumnName("WeightUnit");
         }
     }
 

@@ -1030,6 +1030,7 @@ const Assets = lazyRoute("assets", () => import("./Masters/Assets"));
 const Clients = lazyRoute("clients", () => import("./Masters/Clients"));
 
 const Attendance = lazyRoute("attendance", () => import("./Attendance/Attendance"));
+const FaceIdentityList = lazyRoute("face-identity", () => import("./FaceIdentity/FaceIdentityList"));
 const UserAttendance = lazyRoute("user-attendance", () => import("./Attendance/UserAttendance"));
 
 const LeaveManagement = lazyRoute("leave-management", () => import("./LeaveManagement/LeaveManagement"));
@@ -1596,6 +1597,16 @@ function App() {
                 element={
                   <PermissionRoute module="Attendance">
                     <Attendance />
+                  </PermissionRoute>
+                }
+              />
+
+              {/* FACE IDENTITY */}
+              <Route
+                path="/face-identity"
+                element={
+                  <PermissionRoute module="Face Identity">
+                    <FaceIdentityList />
                   </PermissionRoute>
                 }
               />

@@ -37,5 +37,36 @@ namespace EmployeeManagementSystem.Interfaces
             ClaimsPrincipal user,
             AdminAlternativeAttendanceRequest request,
             CancellationToken cancellationToken = default);
+
+        Task<FaceIdentitySummaryDto> GetFaceIdentitySummaryAsync(
+            ClaimsPrincipal user,
+            CancellationToken cancellationToken = default);
+
+        Task<FaceIdentityPagedResponseDto> GetFaceIdentityRegistrationsAsync(
+            ClaimsPrincipal user,
+            FaceIdentityQueryDto query,
+            CancellationToken cancellationToken = default);
+
+        Task<FaceIdentityDetailDto> GetFaceIdentityDetailAsync(
+            ClaimsPrincipal user,
+            string employeeId,
+            CancellationToken cancellationToken = default);
+
+        Task<FaceIdentityImageResponseDto> GetRegisteredFaceImageAsync(
+            ClaimsPrincipal user,
+            string employeeId,
+            CancellationToken cancellationToken = default);
+
+        Task<FaceStatusResponseDto> RegisterOrReRegisterEmployeeAsync(
+            ClaimsPrincipal user,
+            string employeeId,
+            ReRegisterEmployeeFaceRequest request,
+            bool isReRegistration,
+            CancellationToken cancellationToken = default);
+
+        Task<AttendanceFaceOverviewPagedDto> GetAdminAttendanceOverviewAsync(
+            ClaimsPrincipal user,
+            AttendanceFaceOverviewQueryDto query,
+            CancellationToken cancellationToken = default);
     }
 }
