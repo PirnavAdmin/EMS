@@ -297,16 +297,23 @@ namespace EmployeeManagementSystem.Services
                 }
 
                 bool adminEffectiveAccess =
-     adminPerm.CanAccess ||
-     adminPerm.CanView ||
-     adminPerm.CanAdd ||
-     adminPerm.CanEdit ||
-     adminPerm.CanDelete;
+                    adminPerm.CanAccess ||
+                    adminPerm.CanView ||
+                    adminPerm.CanAdd ||
+                    adminPerm.CanEdit ||
+                    adminPerm.CanDelete ||
+                    adminPerm.CanApprove ||
+                    adminPerm.CanReject ||
+                    adminPerm.CanAssign ||
+                    adminPerm.CanDispatch ||
+                    adminPerm.CanClose ||
+                    adminPerm.CanExport ||
+                    adminPerm.CanDownload;
 
                 if (!adminEffectiveAccess)
                     return false;
 
-                permission = permission.Trim().ToLower();
+                permission = (permission ?? "access").Trim().ToLower();
 
                 return permission switch
                 {
@@ -314,6 +321,13 @@ namespace EmployeeManagementSystem.Services
                     "add" => adminPerm.CanAdd,
                     "edit" => adminPerm.CanEdit,
                     "delete" => adminPerm.CanDelete,
+                    "approve" => adminPerm.CanApprove,
+                    "reject" => adminPerm.CanReject,
+                    "assign" => adminPerm.CanAssign,
+                    "dispatch" => adminPerm.CanDispatch,
+                    "close" => adminPerm.CanClose,
+                    "export" => adminPerm.CanExport,
+                    "download" => adminPerm.CanDownload,
                     _ => adminEffectiveAccess
                 };
             }
@@ -339,6 +353,12 @@ namespace EmployeeManagementSystem.Services
 
             if (employee == null)
                 return false;
+
+            if (ModuleSuiteHelper.NormalizeModuleSuite(targetModule?.Suite, moduleId) == "Logistics" &&
+                !await IsLogisticsEnabledForTenantAsync(employee.OrganizationId))
+            {
+                return false;
+            }
 
             // Get merged permission (user override > tenant role permission > global role permission)
             Models.RolePermission? rolePermission = null;
@@ -368,22 +388,36 @@ namespace EmployeeManagementSystem.Services
             bool canAdd = userPermission?.CanAdd ?? rolePermission?.CanAdd ?? false;
             bool canEdit = userPermission?.CanEdit ?? rolePermission?.CanEdit ?? false;
             bool canDelete = userPermission?.CanDelete ?? rolePermission?.CanDelete ?? false;
-            bool effectiveAccess = canAccess || canView || canAdd || canEdit || canDelete;
+            bool canApprove = userPermission?.CanApprove ?? rolePermission?.CanApprove ?? false;
+            bool canReject = userPermission?.CanReject ?? rolePermission?.CanReject ?? false;
+            bool canAssign = userPermission?.CanAssign ?? rolePermission?.CanAssign ?? false;
+            bool canDispatch = userPermission?.CanDispatch ?? rolePermission?.CanDispatch ?? false;
+            bool canClose = userPermission?.CanClose ?? rolePermission?.CanClose ?? false;
+            bool canExport = userPermission?.CanExport ?? rolePermission?.CanExport ?? false;
+            bool canDownload = userPermission?.CanDownload ?? rolePermission?.CanDownload ?? false;
+
+            bool effectiveAccess =
+                canAccess || canView || canAdd || canEdit || canDelete ||
+                canApprove || canReject || canAssign || canDispatch || canClose ||
+                canExport || canDownload;
 
             if (!effectiveAccess)
                 return false;
 
-            permission = (permission ?? "access").Trim().ToLower();
-
-            return permission switch
-            {
-                "view" => canView,
-                "add" => canAdd,
-                "edit" => canEdit,
-                "delete" => canDelete,
-                "access" => effectiveAccess,
-                _ => false
-            };
+            return EvaluatePermissionAction(
+                permission ?? "access",
+                effectiveAccess,
+                canView,
+                canAdd,
+                canEdit,
+                canDelete,
+                canApprove,
+                canReject,
+                canAssign,
+                canDispatch,
+                canClose,
+                canExport,
+                canDownload);
         }
 
         public async Task<bool> HasModulePermissionByNameAsync(

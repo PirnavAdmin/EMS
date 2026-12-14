@@ -313,6 +313,33 @@ namespace EmployeeManagementSystem.Data
         public DbSet<SafetyViolation> LogisticsSafetyViolations { get; set; }
         public DbSet<LogisticsExpiryAlert> LogisticsExpiryAlerts { get; set; }
 
+        // Logistics Operations, Billing, Expenses & Settlements (Modules #1001, #1010, #1011, #1013)
+        public DbSet<Transporter> LogisticsTransporters { get; set; }
+        public DbSet<LogisticsBooking> LogisticsBookings { get; set; }
+        public DbSet<LogisticsTrip> LogisticsTrips { get; set; }
+        public DbSet<LogisticsShipment> LogisticsShipments { get; set; }
+        public DbSet<ShipmentStatusHistory> LogisticsShipmentStatusHistories { get; set; }
+        public DbSet<DeliveryRecord> LogisticsDeliveryRecords { get; set; }
+        public DbSet<TripExpense> LogisticsTripExpenses { get; set; }
+        public DbSet<LogisticsInvoice> LogisticsInvoices { get; set; }
+        public DbSet<LogisticsInvoiceItem> LogisticsInvoiceItems { get; set; }
+        public DbSet<LogisticsInvoicePayment> LogisticsInvoicePayments { get; set; }
+        public DbSet<LogisticsInvoiceAdjustment> LogisticsInvoiceAdjustments { get; set; }
+        public DbSet<LogisticsCustomerPayment> LogisticsCustomerPayments { get; set; }
+        public DbSet<LogisticsCustomerPaymentAllocation> LogisticsCustomerPaymentAllocations { get; set; }
+        public DbSet<TransporterSettlement> LogisticsTransporterSettlements { get; set; }
+        public DbSet<LogisticsTransporterPayment> LogisticsTransporterPayments { get; set; }
+        public DbSet<LogisticsTransporterPaymentAllocation> LogisticsTransporterPaymentAllocations { get; set; }
+        public DbSet<LogisticsBillingAuditLog> LogisticsBillingAuditLogs { get; set; }
+        public DbSet<LogisticsExpenseCategory> LogisticsExpenseCategories { get; set; }
+        public DbSet<DriverAdvance> LogisticsDriverAdvances { get; set; }
+        public DbSet<AdvanceAdjustment> LogisticsAdvanceAdjustments { get; set; }
+        public DbSet<DriverSettlement> LogisticsDriverSettlements { get; set; }
+        public DbSet<DriverSettlementDetail> LogisticsDriverSettlementDetails { get; set; }
+        public DbSet<SettlementPayment> LogisticsSettlementPayments { get; set; }
+        public DbSet<ExpenseApprovalHistory> LogisticsExpenseApprovalHistories { get; set; }
+        public DbSet<SettlementApprovalHistory> LogisticsSettlementApprovalHistories { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
 
         {
@@ -886,6 +913,33 @@ namespace EmployeeManagementSystem.Data
                 modelBuilder.ApplyConfiguration(new InsuranceClaimConfiguration());
                 modelBuilder.ApplyConfiguration(new SafetyViolationConfiguration());
                 modelBuilder.ApplyConfiguration(new LogisticsExpiryAlertConfiguration());
+
+                // Logistics Operations, Billing, Expenses & Settlements EF Configurations
+                modelBuilder.ApplyConfiguration(new TransporterConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsBookingConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsTripConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsShipmentConfiguration());
+                modelBuilder.ApplyConfiguration(new ShipmentStatusHistoryConfiguration());
+                modelBuilder.ApplyConfiguration(new DeliveryRecordConfiguration());
+                modelBuilder.ApplyConfiguration(new TripExpenseConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsInvoiceConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsInvoiceItemConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsInvoicePaymentConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsInvoiceAdjustmentConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsCustomerPaymentConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsCustomerPaymentAllocationConfiguration());
+                modelBuilder.ApplyConfiguration(new TransporterSettlementConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsTransporterPaymentConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsTransporterPaymentAllocationConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsBillingAuditLogConfiguration());
+                modelBuilder.ApplyConfiguration(new LogisticsExpenseCategoryConfiguration());
+                modelBuilder.ApplyConfiguration(new DriverAdvanceConfiguration());
+                modelBuilder.ApplyConfiguration(new AdvanceAdjustmentConfiguration());
+                modelBuilder.ApplyConfiguration(new DriverSettlementConfiguration());
+                modelBuilder.ApplyConfiguration(new DriverSettlementDetailConfiguration());
+                modelBuilder.ApplyConfiguration(new SettlementPaymentConfiguration());
+                modelBuilder.ApplyConfiguration(new ExpenseApprovalHistoryConfiguration());
+                modelBuilder.ApplyConfiguration(new SettlementApprovalHistoryConfiguration());
 
 
 

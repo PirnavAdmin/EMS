@@ -2,6 +2,7 @@ using Amazon;
 using Amazon.Rekognition;
 using Amazon.S3;
 using EmployeeManagementSystem.Authorization;
+using EmployeeManagementSystem.Authorization.Logistics;
 using EmployeeManagementSystem.BackgroundService.Logistics;
 using EmployeeManagementSystem.BackgroundServices;
 using EmployeeManagementSystem.Controllers;
@@ -10,6 +11,7 @@ using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.HostedServices;
 using EmployeeManagementSystem.Interfaces;
 using EmployeeManagementSystem.Interfaces.Logistics;
+using EmployeeManagementSystem.Repositories.Logistics;
 using EmployeeManagementSystem.Services;
 using EmployeeManagementSystem.Services.Logistics;
 using FirebaseAdmin;
@@ -382,6 +384,27 @@ builder.Services.AddScoped<IComplianceService, ComplianceService>();
 builder.Services.AddScoped<ILogisticsExpiryAlertService, LogisticsExpiryAlertService>();
 builder.Services.AddScoped<IDispatchEligibilityService, DispatchEligibilityService>();
 builder.Services.AddHostedService<LogisticsExpiryAlertHostedService>();
+
+// Logistics Reports Services (Module #1013)
+builder.Services.AddScoped<ILogisticsReportAccessResolver, LogisticsReportAccessResolver>();
+builder.Services.AddScoped<ILogisticsReportRepository, LogisticsReportRepository>();
+builder.Services.AddScoped<ILogisticsReportService, LogisticsReportService>();
+builder.Services.AddScoped<ILogisticsReportExportService, LogisticsReportExportService>();
+
+// Logistics Freight & Billing Services (Module #1011)
+builder.Services.AddScoped<ILogisticsBillingAccessResolver, LogisticsBillingAccessResolver>();
+builder.Services.AddScoped<ILogisticsBillingService, LogisticsBillingService>();
+builder.Services.AddScoped<ILogisticsBillingExportService, LogisticsBillingExportService>();
+
+// Logistics Expenses & Settlements Services (Module #1010)
+builder.Services.AddScoped<IDriverSettlementRepository, DriverSettlementRepository>();
+builder.Services.AddScoped<ILogisticsExpensesSettlementsService, DriverSettlementService>();
+builder.Services.AddScoped<ILogisticsExpensesExportService, LogisticsExpensesExportService>();
+
+// Logistics Dashboard Services (Module #1001)
+builder.Services.AddScoped<ILogisticsDashboardRepository, LogisticsDashboardRepository>();
+builder.Services.AddScoped<ILogisticsDashboardService, LogisticsDashboardService>();
+builder.Services.AddScoped<ILogisticsDashboardExportService, LogisticsDashboardExportService>();
                               // ================= CORS =================
 
 var configuredCorsOrigins = builder.Configuration
