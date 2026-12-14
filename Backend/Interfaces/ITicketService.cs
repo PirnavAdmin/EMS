@@ -1,4 +1,5 @@
 using EmployeeManagementSystem.DTOs;
+using EmployeeManagementSystem.DTOs.Logistics;
 using EmployeeManagementSystem.Models;
 using Microsoft.AspNetCore.Http;
 using System.Collections.Generic;
@@ -26,5 +27,8 @@ namespace EmployeeManagementSystem.Interfaces
         Task<bool> StopWorkAsync(StopWorkDto dto);
         Task<List<TicketWorkLog>> GetWorkLogsAsync(int ticketId);
         Task<List<TicketResponseDto>> GetTicketsByEmployeeIdAsync(string employeeId);
+        Task<CustomerSupportTicketDto> CreateCustomerTicketAsync(int organizationId, int customerId, string customerName, string customerEmail, CreateCustomerSupportTicketDto dto);
+        Task<List<CustomerSupportTicketDto>> GetCustomerTicketsAsync(int organizationId, int customerId, string? status = null);
+        Task<CustomerSupportTicketDto?> GetCustomerTicketByIdAsync(int organizationId, int customerId, int ticketId);
     }
 }

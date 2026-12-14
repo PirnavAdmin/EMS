@@ -165,6 +165,8 @@ namespace EmployeeManagementSystem.Services.Logistics
                 throw new InvalidOperationException("Draft customer payments cannot be allocated until posted.");
             }
 
+            await using var tx = await BeginTransactionIfSupportedAsync(ct);
+
             if (!string.IsNullOrWhiteSpace(dto.TransactionReference))
             {
                 var txRef = dto.TransactionReference.Trim();
@@ -178,8 +180,6 @@ namespace EmployeeManagementSystem.Services.Logistics
                     throw new InvalidOperationException($"Duplicate transaction reference '{txRef}' has already been recorded.");
                 }
             }
-
-            await using var tx = await BeginTransactionIfSupportedAsync(ct);
 
             var now = DateTime.UtcNow;
             var receiptNo = await GenerateUniqueNumberAsync(
@@ -1181,6 +1181,8 @@ namespace EmployeeManagementSystem.Services.Logistics
                 .AnyAsync(t => t.OrganizationId == access.OrganizationId && t.Id == dto.TransporterId && !t.IsDeleted, ct);
             if (!transporterExists) throw new InvalidOperationException("Transporter not found in this organization.");
 
+            await using var tx = await BeginTransactionIfSupportedAsync(ct);
+
             if (!string.IsNullOrWhiteSpace(dto.TransactionReference))
             {
                 var txRef = dto.TransactionReference.Trim();
@@ -1188,8 +1190,6 @@ namespace EmployeeManagementSystem.Services.Logistics
                     .AnyAsync(p => p.OrganizationId == access.OrganizationId && !p.IsDeleted && p.Status != "REVERSED" && p.TransactionReference == txRef, ct);
                 if (dup) throw new InvalidOperationException($"Duplicate transaction reference '{txRef}' has already been recorded.");
             }
-
-            await using var tx = await BeginTransactionIfSupportedAsync(ct);
 
             var now = DateTime.UtcNow;
             var voucherNumber = await GenerateUniqueNumberAsync(

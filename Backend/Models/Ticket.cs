@@ -63,6 +63,20 @@ namespace EmployeeManagementSystem.Models
         public int DelayMinutes { get; set; }
         public bool IsActive { get; set; } = true;
 
+        [MaxLength(32)]
+        public string Source { get; set; } = "INTERNAL";
+
+        [MaxLength(64)]
+        public string? Category { get; set; }
+
+        public int? CustomerId { get; set; }
+
+        [MaxLength(150)]
+        public string? RequesterName { get; set; }
+
+        [MaxLength(150)]
+        public string? RequesterEmail { get; set; }
+
         [ForeignKey(nameof(ProjectId))]
         public virtual Project? Project { get; set; }
     }

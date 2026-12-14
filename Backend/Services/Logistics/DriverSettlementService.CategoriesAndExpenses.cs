@@ -350,8 +350,6 @@ namespace EmployeeManagementSystem.Services.Logistics
             var paymentMode = NormalizePaymentMode(dto.PaymentMode);
             var paidBy = NormalizePaidBy(dto.PaidBy);
 
-            await EnsureNoDuplicateExpenseReferencesAsync(access.OrganizationId, null, dto.ReferenceNumber, dto.ReceiptNumber, ct);
-
             if (dto.ReceiptDocumentId.HasValue)
             {
                 bool fileExists = await _context.FileStorage.AsNoTracking()
@@ -365,6 +363,8 @@ namespace EmployeeManagementSystem.Services.Logistics
             }
 
             await using var tx = await BeginTransactionIfSupportedAsync(ct);
+
+            await EnsureNoDuplicateExpenseReferencesAsync(access.OrganizationId, null, dto.ReferenceNumber, dto.ReceiptNumber, ct);
 
             var now = DateTime.UtcNow;
             var expenseNumber = await _repository.GenerateUniqueNumberAsync(

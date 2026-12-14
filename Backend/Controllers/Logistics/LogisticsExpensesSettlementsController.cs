@@ -3,6 +3,7 @@ using EmployeeManagementSystem.Authorization.Logistics;
 using EmployeeManagementSystem.Constants;
 using EmployeeManagementSystem.DTOs.Logistics;
 using EmployeeManagementSystem.Interfaces;
+using EmployeeManagementSystem.Interfaces.Logistics;
 using EmployeeManagementSystem.Repositories.Logistics;
 using EmployeeManagementSystem.Services.Logistics;
 using Microsoft.AspNetCore.Authorization;
@@ -19,15 +20,18 @@ namespace EmployeeManagementSystem.Controllers.Logistics
         private readonly ILogisticsExpensesSettlementsService _service;
         private readonly ILogisticsExpensesExportService _exportService;
         private readonly IPermissionService _permissionService;
+        private readonly IPayrollBridgeService _payrollBridgeService;
 
         public LogisticsExpensesSettlementsController(
             ILogisticsExpensesSettlementsService service,
             ILogisticsExpensesExportService exportService,
-            IPermissionService permissionService)
+            IPermissionService permissionService,
+            IPayrollBridgeService payrollBridgeService)
         {
             _service = service;
             _exportService = exportService;
             _permissionService = permissionService;
+            _payrollBridgeService = payrollBridgeService;
         }
 
         // ================= A. DASHBOARD =================
@@ -578,6 +582,28 @@ namespace EmployeeManagementSystem.Controllers.Logistics
                 return BadRequest(new { success = false, message = ex.Message });
             }
         }
+
+        // ================= H. PAYROLL BRIDGE TRANSFERS =================
+
+        [HttpGet("payroll-transfers")]
+        [Permission(ModuleIds.ExpensesAndSettlements, PermissionAction.View)]
+        public async Task<IActionResult> GetPayrollTransfers([FromQuery] string? payrollPeriod = null, [FromQuery] string? employeeId = null, CancellationToken ct = default) =>
+            await ExecuteAsync(async () => Ok(Wrap(await _payrollBridgeService.GetTransferHistoryAsync(User, payrollPeriod, employeeId, ct), "Payroll transfer history retrieved successfully")));
+
+        [HttpPost("payroll-transfers/preview")]
+        [Permission(ModuleIds.ExpensesAndSettlements, PermissionAction.View)]
+        public async Task<IActionResult> PreviewPayrollTransfer([FromBody] PayrollTransferPreviewRequestDto request, CancellationToken ct = default) =>
+            await ExecuteAsync(async () => Ok(Wrap(await _payrollBridgeService.PreviewTransferAsync(User, request, ct), "Payroll transfer preview generated")));
+
+        [HttpPost("payroll-transfers")]
+        [Permission(ModuleIds.ExpensesAndSettlements, PermissionAction.Approve)]
+        public async Task<IActionResult> ExecutePayrollTransfer([FromBody] PayrollTransferRequestDto request, CancellationToken ct = default) =>
+            await ExecuteAsync(async () => Ok(Wrap(await _payrollBridgeService.TransferAsync(User, request, ct), "Payroll transfer processed")));
+
+        [HttpPost("payroll-transfers/{id:int}/retry")]
+        [Permission(ModuleIds.ExpensesAndSettlements, PermissionAction.Approve)]
+        public async Task<IActionResult> RetryPayrollTransfer(int id, CancellationToken ct = default) =>
+            await ExecuteAsync(async () => Ok(Wrap(await _payrollBridgeService.RetryFailedTransferAsync(User, id, ct), "Payroll transfer retried")));
 
         private async Task<IActionResult> ExecuteFileAsync(Func<Task<ExpenseExportResult>> action)
         {

@@ -405,6 +405,21 @@ builder.Services.AddScoped<ILogisticsExpensesExportService, LogisticsExpensesExp
 builder.Services.AddScoped<ILogisticsDashboardRepository, LogisticsDashboardRepository>();
 builder.Services.AddScoped<ILogisticsDashboardService, LogisticsDashboardService>();
 builder.Services.AddScoped<ILogisticsDashboardExportService, LogisticsDashboardExportService>();
+
+// Logistics Payroll Bridge, E-Way Bill & Customer Portal Services
+builder.Services.AddScoped<IPayrollBridgeService, PayrollBridgeService>();
+builder.Services.Configure<EwayBillOptions>(builder.Configuration.GetSection("EwayBill"));
+builder.Services.AddHttpClient("EwayBillGsp");
+builder.Services.AddScoped<IEwayBillProvider>(sp =>
+{
+    var opts = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<EwayBillOptions>>().Value;
+    return string.Equals(opts.Provider, "GSP", StringComparison.OrdinalIgnoreCase)
+        ? ActivatorUtilities.CreateInstance<GspEwayBillProvider>(sp)
+        : new MockEwayBillProvider();
+});
+builder.Services.AddScoped<IEwayBillService, EwayBillService>();
+builder.Services.AddScoped<CustomerIsolationFilter>();
+builder.Services.AddScoped<ICustomerPortalService, CustomerPortalService>();
                               // ================= CORS =================
 
 var configuredCorsOrigins = builder.Configuration

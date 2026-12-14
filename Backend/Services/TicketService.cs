@@ -1,6 +1,7 @@
 using ClosedXML.Excel;
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.DTOs;
+using EmployeeManagementSystem.DTOs.Logistics;
 using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.Interfaces;
 using EmployeeManagementSystem.Models;
@@ -2413,6 +2414,152 @@ EMS Team
 
             throw new Exception(
                 $"Invalid estimated hours '{value}'. Please enter a numeric value.");
+        }
+
+        public async Task<CustomerSupportTicketDto> CreateCustomerTicketAsync(
+            int organizationId,
+            int customerId,
+            string customerName,
+            string customerEmail,
+            CreateCustomerSupportTicketDto dto)
+        {
+            if (organizationId <= 0 || customerId <= 0)
+                throw new UnauthorizedAccessException("Valid organization and customer identity are required.");
+
+            var supportProjectCode = $"PRJ-{organizationId}-SUP";
+            var project = await _context.Projects
+                .FirstOrDefaultAsync(p => p.OrganizationId == organizationId && p.Project_Id == supportProjectCode);
+
+            if (project == null)
+            {
+                project = new Project
+                {
+                    OrganizationId = organizationId,
+                    Project_Name = "Customer Support",
+                    Project_Id = supportProjectCode,
+                    ProjectCode = "SUP",
+                    Status = "Active",
+                    CreatedAt = DateTime.UtcNow
+                };
+                _context.Projects.Add(project);
+                await _context.SaveChangesAsync();
+            }
+
+            var now = DateTime.UtcNow;
+            var ticketNumber = $"SUP-{organizationId}-{now:yyMMddHHmmssfff}";
+            var ticket = new Ticket
+            {
+                OrganizationId = organizationId,
+                ProjectId = project.Id,
+                TicketNumber = ticketNumber,
+                Title = dto.Title.Trim(),
+                Description = dto.Description?.Trim(),
+                Technology = "LogisticsSupport",
+                Module = "CustomerPortal",
+                Priority = string.IsNullOrWhiteSpace(dto.Priority) ? "Medium" : dto.Priority.Trim(),
+                Status = "Pending",
+                AssignedBy = $"CUST:{customerId}",
+                SLAStatus = "Pending",
+                CreatedAt = now,
+                UpdatedAt = now,
+                IsActive = true,
+                Source = "CUSTOMER_PORTAL",
+                Category = string.IsNullOrWhiteSpace(dto.Category) ? "GENERAL" : dto.Category.Trim().ToUpperInvariant(),
+                CustomerId = customerId,
+                RequesterName = customerName,
+                RequesterEmail = customerEmail
+            };
+
+            _context.Tickets.Add(ticket);
+            await _context.SaveChangesAsync();
+
+            _context.TicketHistory.Add(new TicketHistory
+            {
+                TicketId = ticket.Id,
+                Action = "Created",
+                NewStatus = ticket.Status,
+                Remarks = "Raised via Customer Portal",
+                CreatedBy = customerEmail,
+                CreatedAt = now
+            });
+            await _context.SaveChangesAsync();
+
+            return new CustomerSupportTicketDto
+            {
+                Id = ticket.Id,
+                TicketNumber = ticket.TicketNumber,
+                Title = ticket.Title,
+                Description = ticket.Description,
+                Category = ticket.Category,
+                Priority = ticket.Priority,
+                Status = ticket.Status,
+                CreatedAt = ticket.CreatedAt,
+                UpdatedAt = ticket.UpdatedAt
+            };
+        }
+
+        public async Task<List<CustomerSupportTicketDto>> GetCustomerTicketsAsync(
+            int organizationId,
+            int customerId,
+            string? status = null)
+        {
+            var query = _context.Tickets
+                .AsNoTracking()
+                .Where(t =>
+                    t.IsActive &&
+                    t.OrganizationId == organizationId &&
+                    t.CustomerId == customerId &&
+                    t.Source == "CUSTOMER_PORTAL");
+
+            if (!string.IsNullOrWhiteSpace(status))
+            {
+                var st = status.Trim();
+                query = query.Where(t => t.Status == st);
+            }
+
+            return await query
+                .OrderByDescending(t => t.CreatedAt)
+                .Select(t => new CustomerSupportTicketDto
+                {
+                    Id = t.Id,
+                    TicketNumber = t.TicketNumber,
+                    Title = t.Title,
+                    Description = t.Description,
+                    Category = t.Category,
+                    Priority = t.Priority,
+                    Status = t.Status,
+                    CreatedAt = t.CreatedAt,
+                    UpdatedAt = t.UpdatedAt
+                })
+                .ToListAsync();
+        }
+
+        public async Task<CustomerSupportTicketDto?> GetCustomerTicketByIdAsync(
+            int organizationId,
+            int customerId,
+            int ticketId)
+        {
+            return await _context.Tickets
+                .AsNoTracking()
+                .Where(t =>
+                    t.Id == ticketId &&
+                    t.IsActive &&
+                    t.OrganizationId == organizationId &&
+                    t.CustomerId == customerId &&
+                    t.Source == "CUSTOMER_PORTAL")
+                .Select(t => new CustomerSupportTicketDto
+                {
+                    Id = t.Id,
+                    TicketNumber = t.TicketNumber,
+                    Title = t.Title,
+                    Description = t.Description,
+                    Category = t.Category,
+                    Priority = t.Priority,
+                    Status = t.Status,
+                    CreatedAt = t.CreatedAt,
+                    UpdatedAt = t.UpdatedAt
+                })
+                .FirstOrDefaultAsync();
         }
     }
 }

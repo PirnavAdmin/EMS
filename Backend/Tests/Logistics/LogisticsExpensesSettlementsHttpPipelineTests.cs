@@ -456,6 +456,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
             builder.Services.AddScoped<IDriverSettlementRepository, DriverSettlementRepository>();
             builder.Services.AddScoped<ILogisticsExpensesSettlementsService, DriverSettlementService>();
             builder.Services.AddScoped<ILogisticsExpensesExportService, LogisticsExpensesExportService>();
+            builder.Services.AddScoped<IPayrollBridgeService, PayrollBridgeService>();
 
             var app = builder.Build();
             app.UseSwagger();

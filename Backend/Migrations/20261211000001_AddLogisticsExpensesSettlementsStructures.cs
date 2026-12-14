@@ -273,6 +273,29 @@ DROP TABLE IF EXISTS `logistics_driver_settlements`;
 DROP TABLE IF EXISTS `logistics_advance_adjustments`;
 DROP TABLE IF EXISTS `logistics_driver_advances`;
 DROP TABLE IF EXISTS `logistics_expense_categories`;
+
+DROP INDEX `IX_logistics_trip_exp_Org_Drv_Set` ON `logistics_trip_expenses`;
+DROP INDEX `IX_logistics_trip_exp_Org_ActiveSet` ON `logistics_trip_expenses`;
+
+ALTER TABLE `logistics_trip_expenses`
+    DROP COLUMN `ExpenseCategoryId`,
+    DROP COLUMN `Description`,
+    DROP COLUMN `BaseAmount`,
+    DROP COLUMN `TaxAmount`,
+    DROP COLUMN `CurrencyCode`,
+    DROP COLUMN `PaymentMode`,
+    DROP COLUMN `PaidBy`,
+    DROP COLUMN `SettlementStatus`,
+    DROP COLUMN `ActiveSettlementId`,
+    DROP COLUMN `ReferenceNumber`,
+    DROP COLUMN `ReceiptDocumentId`,
+    DROP COLUMN `SubmittedBy`,
+    DROP COLUMN `SubmittedAt`,
+    DROP COLUMN `ApprovedBy`,
+    DROP COLUMN `ApprovedAt`,
+    DROP COLUMN `RejectedBy`,
+    DROP COLUMN `RejectedAt`,
+    DROP COLUMN `RejectionReason`;
 ");
         }
     }

@@ -318,7 +318,7 @@ namespace EmployeeManagementSystem.Data
         public DbSet<LogisticsBooking> LogisticsBookings { get; set; }
         public DbSet<LogisticsTrip> LogisticsTrips { get; set; }
         public DbSet<LogisticsShipment> LogisticsShipments { get; set; }
-        public DbSet<ShipmentStatusHistory> LogisticsShipmentStatusHistories { get; set; }
+        public DbSet<ShipmentStatusHistory> LogisticsShipmentStatusHistory { get; set; }
         public DbSet<DeliveryRecord> LogisticsDeliveryRecords { get; set; }
         public DbSet<TripExpense> LogisticsTripExpenses { get; set; }
         public DbSet<LogisticsInvoice> LogisticsInvoices { get; set; }
@@ -339,6 +339,11 @@ namespace EmployeeManagementSystem.Data
         public DbSet<SettlementPayment> LogisticsSettlementPayments { get; set; }
         public DbSet<ExpenseApprovalHistory> LogisticsExpenseApprovalHistories { get; set; }
         public DbSet<SettlementApprovalHistory> LogisticsSettlementApprovalHistories { get; set; }
+
+        // Logistics Payroll Bridge, E-Way Bill & Customer Portal Entities
+        public DbSet<PayrollTransferLog> LogisticsPayrollTransferLogs { get; set; }
+        public DbSet<EwayBillRecord> LogisticsEwayBills { get; set; }
+        public DbSet<CustomerPortalUser> LogisticsCustomerPortalUsers { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
 
@@ -940,6 +945,9 @@ namespace EmployeeManagementSystem.Data
                 modelBuilder.ApplyConfiguration(new SettlementPaymentConfiguration());
                 modelBuilder.ApplyConfiguration(new ExpenseApprovalHistoryConfiguration());
                 modelBuilder.ApplyConfiguration(new SettlementApprovalHistoryConfiguration());
+                modelBuilder.ApplyConfiguration(new PayrollTransferLogConfiguration());
+                modelBuilder.ApplyConfiguration(new EwayBillRecordConfiguration());
+                modelBuilder.ApplyConfiguration(new CustomerPortalUserConfiguration());
 
 
 

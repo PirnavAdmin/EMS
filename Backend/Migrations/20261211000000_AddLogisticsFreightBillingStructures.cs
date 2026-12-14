@@ -246,6 +246,81 @@ DROP TABLE IF EXISTS `logistics_transporter_payments`;
 DROP TABLE IF EXISTS `logistics_customer_payment_allocations`;
 DROP TABLE IF EXISTS `logistics_customer_payments`;
 DROP TABLE IF EXISTS `logistics_invoice_items`;
+
+DROP INDEX `IX_logistics_inv_adj_Org_Type_Wf` ON `logistics_invoice_adjustments`;
+
+ALTER TABLE `logistics_invoices`
+    DROP COLUMN `BookingId`,
+    DROP COLUMN `TripId`,
+    DROP COLUMN `ShipmentId`,
+    DROP COLUMN `LrNumber`,
+    DROP COLUMN `CustomerPoNumber`,
+    DROP COLUMN `BillingAddress`,
+    DROP COLUMN `CustomerGstin`,
+    DROP COLUMN `CompanyGstin`,
+    DROP COLUMN `PlaceOfSupplyState`,
+    DROP COLUMN `GstSupplyType`,
+    DROP COLUMN `TaxConfigId`,
+    DROP COLUMN `TaxableAmount`,
+    DROP COLUMN `CgstRate`,
+    DROP COLUMN `SgstRate`,
+    DROP COLUMN `IgstRate`,
+    DROP COLUMN `CgstAmount`,
+    DROP COLUMN `SgstAmount`,
+    DROP COLUMN `IgstAmount`,
+    DROP COLUMN `PaidAmount`,
+    DROP COLUMN `OutstandingAmount`,
+    DROP COLUMN `PaymentTermsDays`,
+    DROP COLUMN `SubmittedBy`,
+    DROP COLUMN `SubmittedAt`,
+    DROP COLUMN `ApprovedBy`,
+    DROP COLUMN `ApprovedAt`,
+    DROP COLUMN `RejectedBy`,
+    DROP COLUMN `RejectedAt`,
+    DROP COLUMN `RejectionReason`,
+    DROP COLUMN `PostedAt`,
+    DROP COLUMN `CancelledAt`,
+    DROP COLUMN `CancelledBy`;
+
+ALTER TABLE `logistics_invoice_adjustments`
+    DROP COLUMN `NoteNumber`,
+    DROP COLUMN `CustomerId`,
+    DROP COLUMN `BranchId`,
+    DROP COLUMN `TaxableAmount`,
+    DROP COLUMN `CgstAmount`,
+    DROP COLUMN `SgstAmount`,
+    DROP COLUMN `IgstAmount`,
+    DROP COLUMN `TaxAmount`,
+    DROP COLUMN `TotalAmount`,
+    DROP COLUMN `ApprovalStatus`,
+    DROP COLUMN `Status`,
+    DROP COLUMN `SubmittedBy`,
+    DROP COLUMN `SubmittedAt`,
+    DROP COLUMN `ApprovedBy`,
+    DROP COLUMN `ApprovedAt`,
+    DROP COLUMN `PostedAt`;
+
+ALTER TABLE `logistics_transporter_settlements`
+    DROP COLUMN `ShipmentId`,
+    DROP COLUMN `VehicleId`,
+    DROP COLUMN `DriverProfileId`,
+    DROP COLUMN `VendorBillNumber`,
+    DROP COLUMN `LrNumber`,
+    DROP COLUMN `DueDate`,
+    DROP COLUMN `AdditionalCharges`,
+    DROP COLUMN `TaxAmount`,
+    DROP COLUMN `TotalPayable`,
+    DROP COLUMN `OutstandingAmount`,
+    DROP COLUMN `ApprovalStatus`,
+    DROP COLUMN `SubmittedBy`,
+    DROP COLUMN `SubmittedAt`,
+    DROP COLUMN `ApprovedBy`,
+    DROP COLUMN `ApprovedAt`,
+    DROP COLUMN `RejectedBy`,
+    DROP COLUMN `RejectedAt`,
+    DROP COLUMN `RejectionReason`,
+    DROP COLUMN `PostedAt`,
+    DROP COLUMN `CancelledAt`;
 ");
         }
     }

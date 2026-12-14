@@ -137,7 +137,7 @@ namespace EmployeeManagementSystem.Repositories.Logistics
                     EventDateTime = h.ChangedAt,
                     Actor = h.ChangedBy,
                     BranchId = h.BranchId,
-                    BranchName = h.BranchId.HasValue && branchMap.TryGetValue(h.BranchId.Value, out var bn) ? bn.Name : null,
+                    BranchName = h.BranchId.HasValue ? (branchMap.TryGetValue(h.BranchId.Value, out var bn) ? bn.Name : null) : null,
                     Status = h.NewStatus
                 });
             }
