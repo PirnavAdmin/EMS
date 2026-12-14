@@ -78,6 +78,48 @@
 .ld-export-modal .logistics-modal-body { display: grid; gap: 14px; }
 .ld-denied { margin: 24px; padding: 28px; color: #6c2d2d; }
 
+html[data-theme-mode="dark"] .ld-today,
+html[data-theme-mode="dark"] .ld-heading-title h2,
+html[data-theme-mode="dark"] .ld-chart-card h2,
+html[data-theme-mode="dark"] .ld-overview-item strong,
+html[data-theme-mode="dark"] .ld-kpi strong {
+  color: var(--text-primary, #e8eaed);
+}
+
+html[data-theme-mode="dark"] .ld-refresh-time,
+html[data-theme-mode="dark"] .ld-refresh-mode,
+html[data-theme-mode="dark"] .ld-muted,
+html[data-theme-mode="dark"] .ld-section-heading p,
+html[data-theme-mode="dark"] .ld-kpi-label,
+html[data-theme-mode="dark"] .ld-overview-item span,
+html[data-theme-mode="dark"] .ld-kpi small,
+html[data-theme-mode="dark"] .ld-chart-empty,
+html[data-theme-mode="dark"] .ld-pagination {
+  color: var(--text-secondary, #bdc1c6);
+}
+
+html[data-theme-mode="dark"] .ld-field {
+  color: var(--text-secondary, #bdc1c6);
+}
+
+html[data-theme-mode="dark"] .ld-heading-title > span {
+  background: rgba(45, 212, 191, 0.14);
+  color: var(--theme-info, #2dd4bf);
+}
+
+html[data-theme-mode="dark"] .ld-alert-summary > div {
+  background: var(--theme-surface-alt, #303134);
+  color: var(--text-secondary, #bdc1c6);
+}
+
+html[data-theme-mode="dark"] .ld-alert-summary strong {
+  color: var(--text-primary, #e8eaed);
+}
+
+html[data-theme-mode="dark"] .ld-denied {
+  color: var(--text-primary, #e8eaed);
+}
+
 @media (max-width: 1100px) {
   .ld-filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ld-overview-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
