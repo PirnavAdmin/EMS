@@ -75,7 +75,7 @@ public class EmployeeLeaveController : ControllerBase
 
         var email = User.FindFirst(ClaimTypes.Email)?.Value;
 
-        
+
 
         return await _service.GetAllLeaves(User);
 

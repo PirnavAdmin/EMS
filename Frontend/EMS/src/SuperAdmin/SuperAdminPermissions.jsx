@@ -18,6 +18,8 @@ import {
   getApiErrorMessage } from
 "../services/superAdminService";
 import { getStoredToken } from "../utils/authStorage";
+import FaceIdentityPermissionRows from "../components/permissions/FaceIdentityPermissionRows";
+import { buildGroupedPermissionRows } from "../utils/faceIdentityPermissions";
 
 const ACTIONS = [
 { key: "canView", label: "View" },
@@ -139,6 +141,10 @@ function SuperAdminPermissions() {
   }, [queryAdminEmail, selectedAdmin, selectedAdminId]);
 
   const permissionRows = useMemo(() => sortPermissions(permissions), [permissions]);
+  const groupedPermissionRows = useMemo(
+    () => buildGroupedPermissionRows(permissionRows),
+    [permissionRows]
+  );
   const hasPermissions = permissionRows.length > 0;
   const isBusy = loading || saving;
   const selectedAdminExists = Boolean(
@@ -378,6 +384,42 @@ function SuperAdminPermissions() {
     );
   };
 
+  const handleGroupPermissionChange = (moduleIds = [], field, value) => {
+    const idSet = new Set(moduleIds.map(normalizeId).filter(Boolean));
+    if (idSet.size === 0) {
+      return;
+    }
+
+    const nextValue = Boolean(value);
+
+    setPermissions((current) =>
+      sortPermissions(
+        current.map((permission) => {
+          const currentModuleId = normalizeId(normalizeModuleId(permission));
+          if (!idSet.has(currentModuleId)) {
+            return permission;
+          }
+
+          const currentPermission = normalizeAdminPermissionRow(permission);
+          if (field === "canAccess") {
+            return normalizeAdminPermissionRow({
+              ...currentPermission,
+              canView: nextValue,
+              canAdd: nextValue,
+              canEdit: nextValue,
+              canDelete: nextValue,
+            });
+          }
+
+          return normalizeAdminPermissionRow({
+            ...currentPermission,
+            [field]: nextValue,
+          });
+        })
+      )
+    );
+  };
+
   const handleSave = async () => {
     if (!selectedAdminId) {
       return;
@@ -550,7 +592,23 @@ function SuperAdminPermissions() {
             </thead>
             <tbody>
               {hasPermissions ?
-            permissionRows.map((permission, rowIndex) =>
+            groupedPermissionRows.map((entry, rowIndex) => {
+              if (entry.type === "face-identity-group") {
+                return (
+                  <FaceIdentityPermissionRows
+                    key="face-identity-group"
+                    childrenRows={entry.children}
+                    actions={ACTIONS}
+                    isBusy={isBusy}
+                    onPermissionChange={handlePermissionChange}
+                    onGroupPermissionChange={handleGroupPermissionChange}
+                    resolveModuleId={(permission) => normalizeId(normalizeModuleId(permission))}
+                  />
+                );
+              }
+
+              const { permission } = entry;
+              return (
             <tr key={normalizeModuleId(permission) || rowIndex}>
                     <td>{permission.moduleName}</td>
                     {ACTIONS.map((action) =>
@@ -592,8 +650,8 @@ function SuperAdminPermissions() {
                         <span className="permission-slider" aria-hidden="true" />
                       </label>
                     </td>
-                  </tr>
-            ) :
+                  </tr>);
+            }) :
             error ?
             <tr>
                   <td

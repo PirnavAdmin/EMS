@@ -1,5 +1,4 @@
 let blazeFaceModelPromise = null;
-let activeModelUsers = 0;
 
 const loadScript = (source, errorMessage) =>
   new Promise((resolve, reject) => {
@@ -45,22 +44,10 @@ const getBlazeFaceModel = () => {
 
 export const acquireBlazeFaceModel = async () => {
   const model = await getBlazeFaceModel();
-  activeModelUsers += 1;
-  let released = false;
 
   return {
     model,
-    release: () => {
-      if (released) {
-        return;
-      }
-
-      released = true;
-      activeModelUsers -= 1;
-      if (activeModelUsers === 0) {
-        model.dispose?.();
-        blazeFaceModelPromise = null;
-      }
-    }
+    // Keep the loaded detector warm in memory to avoid multi-second reloads on retries/checkout.
+    release: () => {}
   };
 };

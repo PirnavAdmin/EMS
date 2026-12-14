@@ -18,6 +18,8 @@ import {
 import { fetchRolePermissionsByRoleName } from "../../services/rolePermissionService";
 import { getRoles } from "../../services/roleService";
 import { useAdminPermissions } from "../../context/AdminPermissionContext";
+import FaceIdentityPermissionRows from "../../components/permissions/FaceIdentityPermissionRows";
+import { buildGroupedPermissionRows } from "../../utils/faceIdentityPermissions";
 import "./ScreenPermissions.css";
 
 const ACTIONS = [
@@ -215,6 +217,10 @@ function ScreenPermissions() {
   }, [permissions]);
 
   const permissionRows = useMemo(() => sortPermissions(permissions), [permissions]);
+  const groupedPermissionRows = useMemo(
+    () => buildGroupedPermissionRows(permissionRows),
+    [permissionRows]
+  );
   const hasPermissions = permissionRows.length > 0;
   const currentRoleId = initialRoleId || selectedRole.roleId || "";
   const currentRoleName = getRoleNameValue(selectedRole) || initialRoleName || "";
@@ -618,6 +624,52 @@ function ScreenPermissions() {
     );
   };
 
+  const handleGroupPermissionChange = (moduleIds = [], field, value) => {
+    const idSet = new Set(moduleIds.map(normalizeId).filter(Boolean));
+    if (idSet.size === 0) {
+      return;
+    }
+
+    const nextValue = Boolean(value);
+
+    setPermissions((current) =>
+      sortPermissions(
+        current.map((permission) => {
+          const currentModuleId = normalizeId(permission.moduleId ?? permission.ModuleId ?? "");
+          if (!idSet.has(currentModuleId)) {
+            return permission;
+          }
+
+          const currentPermission = normalizeScreenPermissionRow(permission, {
+            strictAccess: false,
+          });
+
+          if (field === "canAccess") {
+            return normalizeScreenPermissionRow(
+              {
+                ...currentPermission,
+                canAccess: nextValue,
+                canView: nextValue,
+                canAdd: nextValue,
+                canEdit: nextValue,
+                canDelete: nextValue,
+              },
+              { strictAccess: true }
+            );
+          }
+
+          return normalizeScreenPermissionRow(
+            {
+              ...currentPermission,
+              [field]: nextValue,
+            },
+            { strictAccess: false }
+          );
+        })
+      )
+    );
+  };
+
   const handleSelectAll = () => {
 
     setPermissions((current) =>
@@ -916,7 +968,24 @@ function ScreenPermissions() {
               </thead>
               <tbody>
                 {hasPermissions ?
-              permissionRows.map((permission, rowIndex) => {
+              groupedPermissionRows.map((entry, rowIndex) => {
+                if (entry.type === "face-identity-group") {
+                  return (
+                    <FaceIdentityPermissionRows
+                      key="face-identity-group"
+                      childrenRows={entry.children}
+                      actions={ACTIONS}
+                      isBusy={isBusy}
+                      onPermissionChange={handlePermissionChange}
+                      onGroupPermissionChange={handleGroupPermissionChange}
+                      resolveModuleId={(permission) =>
+                        normalizeId(permission.moduleId ?? permission.ModuleId ?? "")
+                      }
+                    />
+                  );
+                }
+
+                const { permission } = entry;
                 const moduleKey =
                 normalizeId(permission.moduleId ?? permission.ModuleId ?? "") ||
                 permission.moduleName ||

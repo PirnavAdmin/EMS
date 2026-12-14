@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 
 using Microsoft.AspNetCore.Mvc;
 
@@ -162,173 +162,174 @@ namespace EmployeeManagementSystem.Controllers
 
                 return BadRequest(new { message = "Invalid request data." });
 
-            using var transaction = await _context.Database.BeginTransactionAsync();
+            var strategy = _context.Database.CreateExecutionStrategy();
 
             try
-
             {
-
-                // 🔹 Employee
-
-                var employee = await _context.Employees
-     .FirstOrDefaultAsync(e => e.Employee_Id == employeeId);
-
-                if (employee != null && dto.Employee != null)
+                await strategy.ExecuteAsync(async () =>
                 {
-                    employee.Name = dto.Employee.Name;
-                    employee.Email = dto.Employee.Email;
-                }
+                    _context.ChangeTracker.Clear();
+                    await using var transaction = await _context.Database.BeginTransactionAsync();
 
-                // 🔹 Personal Info (SAFE UPSERT)
-
-                if (dto.PersonalInfo != null)
-
-                {
-
-                    var personalInfo = await _context.EmployeePersonalInfos
-
-                        .FirstOrDefaultAsync(p => p.Employee_Id == employeeId);
-
-                    if (personalInfo == null)
-
+                    try
                     {
+                        // 🔹 Employee
 
-                        personalInfo = new EmployeePersonalInfo
+                        var employee = await _context.Employees
+             .FirstOrDefaultAsync(e => e.Employee_Id == employeeId);
+
+                        if (employee != null && dto.Employee != null)
+                        {
+                            employee.Name = dto.Employee.Name;
+                            employee.Email = dto.Employee.Email;
+                        }
+
+                        // 🔹 Personal Info (SAFE UPSERT)
+
+                        if (dto.PersonalInfo != null)
 
                         {
 
-                            Employee_Id = employeeId
+                            var personalInfo = await _context.EmployeePersonalInfos
 
-                        };
+                                .FirstOrDefaultAsync(p => p.Employee_Id == employeeId);
 
-                        _context.EmployeePersonalInfos.Add(personalInfo);
+                            if (personalInfo == null)
 
-                    }
+                            {
 
-                    // Always update fields
+                                personalInfo = new EmployeePersonalInfo
 
-                    personalInfo.Location = dto.PersonalInfo.Location;
+                                {
 
-                    personalInfo.DateOfBirth = dto.PersonalInfo.DateOfBirth;
+                                    Employee_Id = employeeId
 
-                }
+                                };
 
-                // 🔹 Bank Details (SAFE UPSERT)
+                                _context.EmployeePersonalInfos.Add(personalInfo);
 
-                if (dto.BankDetails != null)
+                            }
 
-                {
+                            // Always update fields
 
-                    var bankDetails = await _context.EmployeeBankDetails
+                            personalInfo.Location = dto.PersonalInfo.Location;
 
-                        .FirstOrDefaultAsync(b => b.Employee_Id == employeeId);
+                            personalInfo.DateOfBirth = dto.PersonalInfo.DateOfBirth;
 
-                    if (bankDetails == null)
+                        }
 
-                    {
+                        // 🔹 Bank Details (SAFE UPSERT)
 
-                        bankDetails = new EmployeeBankDetail
+                        if (dto.BankDetails != null)
 
                         {
 
-                            Employee_Id = employeeId
+                            var bankDetails = await _context.EmployeeBankDetails
 
-                        };
+                                .FirstOrDefaultAsync(b => b.Employee_Id == employeeId);
 
-                        _context.EmployeeBankDetails.Add(bankDetails);
+                            if (bankDetails == null)
 
+                            {
+
+                                bankDetails = new EmployeeBankDetail
+
+                                {
+
+                                    Employee_Id = employeeId
+
+                                };
+
+                                _context.EmployeeBankDetails.Add(bankDetails);
+
+                            }
+
+                            // Always update
+
+                            bankDetails.Account_Number = dto.BankDetails.Account_Number;
+
+                            bankDetails.IFSC_Code = dto.BankDetails.IFSC_Code;
+
+                        }
+
+                        // 🔹 Education (Replace)
+
+                        var existingEducation = await _context.EmployeeEducations
+
+                            .Where(e => e.Employee_Id == employeeId)
+
+                            .ToListAsync();
+
+                        if (existingEducation.Any())
+
+                            _context.EmployeeEducations.RemoveRange(existingEducation);
+
+                        if (dto.Educations != null && dto.Educations.Any())
+
+                        {
+
+                            foreach (var edu in dto.Educations)
+
+                            {
+
+                                edu.Employee_Id = employeeId;
+
+                                _context.EmployeeEducations.Add(edu);
+
+                            }
+
+                        }
+
+                        // 🔹 Experience (Replace)
+
+                        var existingExperience = await _context.EmployeeExperiences
+
+                            .Where(e => e.Employee_Id == employeeId)
+
+                            .ToListAsync();
+
+                        if (existingExperience.Any())
+
+                            _context.EmployeeExperiences.RemoveRange(existingExperience);
+
+                        if (dto.Experiences != null && dto.Experiences.Any())
+
+                        {
+
+                            foreach (var exp in dto.Experiences)
+
+                            {
+
+                                exp.Employee_Id = employeeId;
+
+                                _context.EmployeeExperiences.Add(exp);
+
+                            }
+
+                        }
+
+                        // ✅ Save everything
+
+                        await _context.SaveChangesAsync();
+
+                        await transaction.CommitAsync();
                     }
-
-                    // Always update
-
-                    bankDetails.Account_Number = dto.BankDetails.Account_Number;
-
-                    bankDetails.IFSC_Code = dto.BankDetails.IFSC_Code;
-
-                }
-
-                // 🔹 Education (Replace)
-
-                var existingEducation = await _context.EmployeeEducations
-
-                    .Where(e => e.Employee_Id == employeeId)
-
-                    .ToListAsync();
-
-                if (existingEducation.Any())
-
-                    _context.EmployeeEducations.RemoveRange(existingEducation);
-
-                if (dto.Educations != null && dto.Educations.Any())
-
-                {
-
-                    foreach (var edu in dto.Educations)
-
+                    catch
                     {
-
-                        edu.Employee_Id = employeeId;
-
-                        _context.EmployeeEducations.Add(edu);
-
+                        await transaction.RollbackAsync();
+                        throw;
                     }
-
-                }
-
-                // 🔹 Experience (Replace)
-
-                var existingExperience = await _context.EmployeeExperiences
-
-                    .Where(e => e.Employee_Id == employeeId)
-
-                    .ToListAsync();
-
-                if (existingExperience.Any())
-
-                    _context.EmployeeExperiences.RemoveRange(existingExperience);
-
-                if (dto.Experiences != null && dto.Experiences.Any())
-
-                {
-
-                    foreach (var exp in dto.Experiences)
-
-                    {
-
-                        exp.Employee_Id = employeeId;
-
-                        _context.EmployeeExperiences.Add(exp);
-
-                    }
-
-                }
-
-                // ✅ Save everything
-
-                await _context.SaveChangesAsync();
-
-                await transaction.CommitAsync();
-
-                return Ok(new { message = "Your details updated successfully." });
-
-            }
-
-            catch (Exception ex)
-
-            {
-
-                await transaction.RollbackAsync();
-
-                return StatusCode(500, new
-
-                {
-
-                    message = "Error updating details",
-
-                    error = ex.Message
-
                 });
 
+                return Ok(new { message = "Your details updated successfully." });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    message = "Error updating details",
+                    error = ex.Message
+                });
             }
 
         }

@@ -40,192 +40,28 @@ namespace EmployeeManagementSystem.Controllers
             _tenantProvider = tenantProvider;
         }
 
-        private async Task EnsureTenantContextByEmailAsync(string email, int? organizationId = null) // varsha - Optional organizationId and org scan fallback for tenant resolution
+        private async Task EnsureTenantContextByEmailAsync(string email)
         {
             if (string.IsNullOrWhiteSpace(email))
                 return;
 
-            string normalizedEmail = email.Trim().ToLowerInvariant(); // varsha
-
             try
             {
                 var masterUser = await _masterDb.MasterUsers
-                    .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
+                    .FirstOrDefaultAsync(u => u.Email.ToLower() == email.Trim().ToLower());
 
                 if (masterUser != null && !string.IsNullOrWhiteSpace(masterUser.OrganizationCode))
                 {
                     _tenantProvider.SetCurrentTenant(masterUser.OrganizationCode);
                     var tenantConnStr = _tenantProvider.GetTenantConnectionString();
                     _context.Database.SetConnectionString(tenantConnStr);
-                    return; // varsha - Tenant resolved from MasterUsers
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[UserController] MasterUsers lookup skipped: {ex.Message}"); // varsha
+                Console.WriteLine($"[UserController] Auto-detect tenant failed: {ex.Message}");
             }
-
-            try // varsha - Fallback to OrganizationId or scanning active organizations when MasterUsers is unavailable
-            { // varsha
-                if (organizationId.HasValue && organizationId.Value > 0) // varsha
-                { // varsha
-                    var org = await _masterDb.Organizations // varsha
-                        .AsNoTracking() // varsha
-                        .FirstOrDefaultAsync(o => o.Id == organizationId.Value && !o.IsDeleted); // varsha
-
-                    if (org != null && !string.IsNullOrWhiteSpace(org.OrganizationCode)) // varsha
-                    { // varsha
-                        _tenantProvider.SetCurrentTenant(org.OrganizationCode); // varsha
-                        var tenantConnStr = _tenantProvider.GetTenantConnectionString(); // varsha
-                        _context.Database.SetConnectionString(tenantConnStr); // varsha
-                        return; // varsha
-                    } // varsha
-                } // varsha
-
-                var currentOrgCode = _tenantProvider.GetCurrentOrganizationCode(); // varsha
-                if (!string.IsNullOrWhiteSpace(currentOrgCode) && !string.Equals(currentOrgCode, "master", StringComparison.OrdinalIgnoreCase)) // varsha
-                { // varsha
-                    return; // varsha
-                } // varsha
-
-                var originalConnStr = _context.Database.GetConnectionString(); // varsha
-                var activeOrgs = await _masterDb.Organizations // varsha
-                    .AsNoTracking() // varsha
-                    .Where(o => !o.IsDeleted && !string.IsNullOrWhiteSpace(o.OrganizationCode) && !string.IsNullOrWhiteSpace(o.DatabaseName)) // varsha
-                    .ToListAsync(); // varsha
-
-                foreach (var org in activeOrgs) // varsha
-                { // varsha
-                    try // varsha
-                    { // varsha
-                        _tenantProvider.SetCurrentTenant(org.OrganizationCode!); // varsha
-                        var tenantConnStr = _tenantProvider.GetTenantConnectionString(); // varsha
-                        if (string.IsNullOrWhiteSpace(tenantConnStr)) continue; // varsha
-
-                        _context.Database.SetConnectionString(tenantConnStr); // varsha
-                        bool matched = await _context.OnboardingCandidates.AsNoTracking().AnyAsync(x => x.Email.ToLower() == normalizedEmail) // varsha
-                                    || await _context.Users.AsNoTracking().AnyAsync(x => x.Email.ToLower() == normalizedEmail) // varsha
-                                    || await _context.Employees.AsNoTracking().AnyAsync(x => x.Email != null && x.Email.ToLower() == normalizedEmail); // varsha
-
-                        if (matched) // varsha
-                        { // varsha
-                            return; // varsha
-                        } // varsha
-                    } // varsha
-                    catch // varsha
-                    { // varsha
-                        // Skip unreachable tenant database // varsha
-                    } // varsha
-                } // varsha
-
-                _tenantProvider.SetCurrentTenant(string.Empty); // varsha
-                if (!string.IsNullOrWhiteSpace(originalConnStr)) // varsha
-                { // varsha
-                    _context.Database.SetConnectionString(originalConnStr); // varsha
-                } // varsha
-            } // varsha
-            catch (Exception ex) // varsha
-            { // varsha
-                Console.WriteLine($"[UserController] Auto-detect tenant fallback failed: {ex.Message}"); // varsha
-            } // varsha
         }
-
-        // varsha - Server-side validation of onboarding existence, completion, email match, and duplicate registration
-        private async Task<(bool IsEligible, string Code, string Message, OnboardingCandidate? Candidate, Employee? Employee)> // varsha
-            ValidateOnboardingEligibilityForRegistrationAsync(string email, int? organizationId = null, string? expectedOnboardingId = null) // varsha
-        { // varsha
-            string trimmedEmail = email.Trim(); // varsha
-            string normalizedEmail = trimmedEmail.ToLowerInvariant(); // varsha
-
-            await EnsureTenantContextByEmailAsync(trimmedEmail, organizationId); // varsha
-
-            var existingUser = await _context.Users // varsha
-                .FirstOrDefaultAsync(x => x.Email.ToLower() == normalizedEmail); // varsha
-
-            var candidate = await _context.OnboardingCandidates // varsha
-                .FirstOrDefaultAsync(x => x.Email.ToLower() == normalizedEmail); // varsha
-
-            if (candidate == null) // varsha
-            { // varsha
-                if (existingUser != null) // varsha
-                { // varsha
-                    return (false, "ALREADY_REGISTERED", "An account with this email is already registered. Please log in.", null, null); // varsha
-                } // varsha
-
-                return (false, "ONBOARDING_NOT_FOUND", "This email was not created through the company onboarding process. Please contact HR/Admin to initiate your onboarding first.", null, null); // varsha
-            } // varsha
-
-            if (existingUser != null) // varsha
-            { // varsha
-                return (false, "ALREADY_REGISTERED", "An account with this onboarding email is already registered. Please log in.", candidate, null); // varsha
-            } // varsha
-
-            if (!string.IsNullOrWhiteSpace(expectedOnboardingId) && // varsha
-                !string.Equals(candidate.OnboardingId.Trim(), expectedOnboardingId.Trim(), StringComparison.OrdinalIgnoreCase)) // varsha
-            { // varsha
-                return (false, "EMAIL_MISMATCH", "Registration email must match the email used during onboarding.", candidate, null); // varsha
-            } // varsha
-
-            var personalInfo = await _context.OnboardingPersonalInfos // varsha
-                .AsNoTracking() // varsha
-                .FirstOrDefaultAsync(p => p.OnboardingId == candidate.OnboardingId); // varsha
-
-            if (personalInfo != null && // varsha
-                !string.IsNullOrWhiteSpace(personalInfo.Email) && // varsha
-                !string.Equals(personalInfo.Email.Trim(), candidate.Email.Trim(), StringComparison.OrdinalIgnoreCase)) // varsha
-            { // varsha
-                return (false, "EMAIL_MISMATCH", "Registration email does not match the email recorded during onboarding.", candidate, null); // varsha
-            } // varsha
-
-            var employee = await _context.Employees // varsha - Allow registration once HR/Admin created the onboarding record; details are completed post-login
-                .FirstOrDefaultAsync(e => e.Email != null && e.Email.ToLower() == normalizedEmail); // varsha
-
-            return (true, "ELIGIBLE", "Onboarding email verified. You may proceed with registration.", candidate, employee); // varsha
-        } // varsha
-
-        // ============================================================
-        // VERIFY REGISTRATION EMAIL (ONBOARDING-BASED FLOW)
-        // ============================================================
-
-        [HttpPost("verify-registration-email")] // varsha - Step 3: Verify company onboarding email and completion status before allowing registration
-        public async Task<IActionResult> VerifyRegistrationEmail([FromBody] VerifyRegistrationEmailDto dto) // varsha
-        { // varsha
-            if (!ModelState.IsValid || dto == null || string.IsNullOrWhiteSpace(dto.Email)) // varsha
-            { // varsha
-                return BadRequest(new // varsha
-                { // varsha
-                    Status = false, // varsha
-                    Eligible = false, // varsha
-                    Code = "INVALID_EMAIL", // varsha
-                    Message = "Please enter a valid company-created email address." // varsha
-                }); // varsha
-            } // varsha
-
-            var eligibility = await ValidateOnboardingEligibilityForRegistrationAsync(dto.Email, dto.OrganizationId); // varsha
-
-            if (!eligibility.IsEligible) // varsha
-            { // varsha
-                return BadRequest(new // varsha
-                { // varsha
-                    Status = false, // varsha
-                    Eligible = false, // varsha
-                    Code = eligibility.Code, // varsha
-                    Message = eligibility.Message // varsha
-                }); // varsha
-            } // varsha
-
-            return Ok(new // varsha
-            { // varsha
-                Status = true, // varsha
-                Eligible = true, // varsha
-                Code = eligibility.Code, // varsha
-                Message = eligibility.Message, // varsha
-                Email = eligibility.Candidate!.Email, // varsha
-                OnboardingId = eligibility.Candidate.OnboardingId, // varsha
-                FullName = eligibility.Candidate.FullName, // varsha
-                OnboardingStatus = eligibility.Candidate.Status // varsha
-            }); // varsha
-        } // varsha
 
         // ============================================================
         // GENERATE ONBOARDING ID
@@ -294,47 +130,91 @@ namespace EmployeeManagementSystem.Controllers
             string email = dto.Email.Trim();
 
             // ========================================================
-            // VERIFY ONBOARDING EXISTENCE, COMPLETION, AND UNIQUENESS
+            // AUTO-DETECT TENANT FROM MASTER DATABASE
             // ========================================================
 
-            var eligibility = await ValidateOnboardingEligibilityForRegistrationAsync( // varsha - Server-side onboarding verification prevents direct API bypass
-                dto.Email, // varsha
-                dto.OrganizationId, // varsha
-                dto.OnboardingId); // varsha
-
-            if (!eligibility.IsEligible) // varsha
-            { // varsha
-                await _auditLogService.LogActionAsync( // varsha
-                    action: "BlockedRegistration", // varsha
-                    module: "UserManagement", // varsha
-                    entityName: "User", // varsha
-                    entityId: dto.Email.Trim(), // varsha
-                    description: $"Blocked registration for {dto.Email.Trim()}: {eligibility.Message}", // varsha
-                    statusCode: 400); // varsha
-
-                return BadRequest(new // varsha
-                { // varsha
-                    Status = false, // varsha
-                    Code = eligibility.Code, // varsha
-                    Message = eligibility.Message // varsha
-                }); // varsha
-            } // varsha
-
-            email = eligibility.Candidate!.Email.Trim(); // varsha - Use exact canonical email from onboarding record
-            var employee = eligibility.Employee; // varsha
+            await EnsureTenantContextByEmailAsync(email);
 
             // ========================================================
-            // FIND ASSIGNED OR DEFAULT EMPLOYEE ROLE
+            // CHECK IF USER ALREADY EXISTS
             // ========================================================
 
-            Role? defaultRole = null; // varsha - Prefer employee's assigned role when Employee record already exists
-            if (employee?.RoleId.HasValue == true) // varsha
-            { // varsha
-                defaultRole = await _context.Roles // varsha
-                    .FirstOrDefaultAsync(r => r.RoleId == employee.RoleId.Value); // varsha
-            } // varsha
+            var existingUser = await _context.Users
+                .FirstOrDefaultAsync(x =>
+                    x.Email.ToLower() == email.ToLower());
 
-            defaultRole ??= await _context.Roles // varsha
+            if (existingUser != null)
+            {
+                return BadRequest(new
+                {
+                    Status = false,
+                    Message = "Email already exists."
+                });
+            }
+
+            // ========================================================
+            // CHECK EMPLOYEE
+            // ========================================================
+
+            var employee = await _context.Employees
+                .FirstOrDefaultAsync(e =>
+                    e.Email.ToLower() == email.ToLower());
+
+            // ========================================================
+            // EMPLOYEE NOT FOUND
+            // CREATE ONBOARDING CANDIDATE
+            // ========================================================
+
+            if (employee == null)
+            {
+                var existingCandidate =
+                    await _context.OnboardingCandidates
+                        .FirstOrDefaultAsync(x =>
+                            x.Email.ToLower() == email.ToLower());
+
+                if (existingCandidate != null)
+                {
+                    return BadRequest(new
+                    {
+                        Status = false,
+                        Message = "Email already registered."
+                    });
+                }
+
+                var onboarding = new OnboardingCandidate
+                {
+                    OnboardingId = await GenerateOnboardingId(),
+
+                    FullName =
+                        $"{dto.FirstName} {dto.LastName}".Trim(),
+
+                    Email = email,
+
+                    // Store BCrypt password
+                    Password =
+                        BCrypt.Net.BCrypt.HashPassword(dto.Password),
+
+                    Status = "Pending"
+                };
+
+                _context.OnboardingCandidates.Add(onboarding);
+
+                await _context.SaveChangesAsync();
+
+                return Ok(new
+                {
+                    Status = true,
+                    Message =
+                        "Registration successful. Your onboarding request has been submitted.",
+                    OnboardingId = onboarding.OnboardingId
+                });
+            }
+
+            // ========================================================
+            // FIND DEFAULT EMPLOYEE ROLE
+            // ========================================================
+
+            var defaultRole = await _context.Roles
                 .FirstOrDefaultAsync(r =>
                     r.Name.ToLower() == "employee");
 
@@ -354,8 +234,8 @@ namespace EmployeeManagementSystem.Controllers
 
             var user = new Register
             {
-                FirstName = dto.FirstName.Trim(), // varsha
-                LastName = dto.LastName.Trim(), // varsha
+                FirstName = dto.FirstName,
+                LastName = dto.LastName,
                 Email = email,
 
                 // Store BCrypt password
@@ -370,38 +250,24 @@ namespace EmployeeManagementSystem.Controllers
             await _context.SaveChangesAsync();
 
             // Sync to MasterUsers if organization is known
-            int? resolvedOrgId = employee?.OrganizationId ?? eligibility.Candidate.OrganizationId; // varsha - Fallback to onboarding candidate OrganizationId
-            if (resolvedOrgId.HasValue) // varsha
+            if (employee.OrganizationId.HasValue)
             {
-                try // varsha - MasterUsers sync is best-effort when master_users table is unavailable
-                { // varsha
-                    var org = await _masterDb.Organizations.FirstOrDefaultAsync(o => o.Id == resolvedOrgId.Value); // varsha
-                    if (org != null && !string.IsNullOrWhiteSpace(org.OrganizationCode))
+                var org = await _masterDb.Organizations.FirstOrDefaultAsync(o => o.Id == employee.OrganizationId.Value);
+                if (org != null && !string.IsNullOrWhiteSpace(org.OrganizationCode))
+                {
+                    var existingMu = await _masterDb.MasterUsers.FirstOrDefaultAsync(m => m.Email.ToLower() == email.ToLower());
+                    if (existingMu == null)
                     {
-                        var existingMu = await _masterDb.MasterUsers.FirstOrDefaultAsync(m => m.Email.ToLower() == email.ToLower());
-                        if (existingMu == null)
+                        _masterDb.MasterUsers.Add(new MasterUser
                         {
-                            _masterDb.MasterUsers.Add(new MasterUser
-                            {
-                                Email = email.ToLower(),
-                                OrganizationCode = org.OrganizationCode,
-                                Role = defaultRole.Name ?? "Employee",
-                                IsActive = true
-                            });
-                            await _masterDb.SaveChangesAsync();
-                        }
-                        else if (string.Equals(existingMu.Role, "Onboarding", StringComparison.OrdinalIgnoreCase)) // varsha - Promote MasterUser role after registration
-                        { // varsha
-                            existingMu.Role = defaultRole.Name ?? "Employee"; // varsha
-                            existingMu.IsActive = true; // varsha
-                            await _masterDb.SaveChangesAsync(); // varsha
-                        } // varsha
+                            Email = email.ToLower(),
+                            OrganizationCode = org.OrganizationCode,
+                            Role = defaultRole.Name ?? "Employee",
+                            IsActive = true
+                        });
+                        await _masterDb.SaveChangesAsync();
                     }
-                } // varsha
-                catch (Exception ex) // varsha
-                { // varsha
-                    Console.WriteLine($"[UserController] MasterUsers sync skipped: {ex.Message}"); // varsha
-                } // varsha
+                }
             }
 
             // ========================================================
@@ -412,21 +278,19 @@ namespace EmployeeManagementSystem.Controllers
       "New User Registered",
       $"{dto.FirstName} {dto.LastName} has registered successfully.");
 
-        //   Audit new user registration
-        await _auditLogService.LogCreateAsync(
-        module: "UserManagement",
-        entityName: "User",
-        entityId: user.Id.ToString(),
-        description: $"User {user.Email} registered successfully with role {defaultRole.Name}.",
-        newValues: new { user.Id, user.FirstName, user.LastName, user.Email, user.RoleId });
+            //   Audit new user registration
+            await _auditLogService.LogCreateAsync(
+            module: "UserManagement",
+            entityName: "User",
+            entityId: user.Id.ToString(),
+            description: $"User {user.Email} registered successfully with role {defaultRole.Name}.",
+            newValues: new { user.Id, user.FirstName, user.LastName, user.Email, user.RoleId });
 
             return Ok(new
             {
                 Status = true,
                 Message = "Registered successfully",
-                RoleAssigned = defaultRole.Name,
-                Email = user.Email, // varsha
-                OnboardingId = eligibility.Candidate.OnboardingId // varsha
+                RoleAssigned = defaultRole.Name
             });
         }
 
@@ -531,14 +395,14 @@ namespace EmployeeManagementSystem.Controllers
 
                     if (candidate == null)
                     {
-                    //  - Audit failed login: user not found
-                    await _auditLogService.LogActionAsync(
-                    action: "FailedLogin",
-        module: "Authentication",
-        entityName: "User",
-        entityId: email,
-        description: $"Failed login attempt for non-existent user: {email}",
-        statusCode: 401);
+                        //  - Audit failed login: user not found
+                        await _auditLogService.LogActionAsync(
+                        action: "FailedLogin",
+            module: "Authentication",
+            entityName: "User",
+            entityId: email,
+            description: $"Failed login attempt for non-existent user: {email}",
+            statusCode: 401);
 
                         return Unauthorized(new
                         {
@@ -592,17 +456,13 @@ namespace EmployeeManagementSystem.Controllers
                     if (string.Equals(
                         candidate.Status,
                         "Approved",
-                        StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals( // varsha - Block onboarding portal login once onboarding is completed
-                        candidate.Status, // varsha
-                        "Completed", // varsha
-                        StringComparison.OrdinalIgnoreCase)) // varsha
+                        StringComparison.OrdinalIgnoreCase))
                     {
                         return Unauthorized(new
                         {
                             Status = false,
                             Message =
-                                "Your onboarding has been completed. Please complete employee registration or login using your employee account." // varsha
+                                "Your onboarding has been completed. Please login using your employee account."
                         });
                     }
 
@@ -691,14 +551,14 @@ namespace EmployeeManagementSystem.Controllers
 
                 if (!passwordValid)
                 {
-                //  - Audit failed login: invalid password
-                await _auditLogService.LogActionAsync(
-                action: "FailedLogin",
-        module: "Authentication",
-        entityName: "User",
-        entityId: email,
-        description: $"Failed login attempt with incorrect password for: {email}",
-        statusCode: 401);
+                    //  - Audit failed login: invalid password
+                    await _auditLogService.LogActionAsync(
+                    action: "FailedLogin",
+            module: "Authentication",
+            entityName: "User",
+            entityId: email,
+            description: $"Failed login attempt with incorrect password for: {email}",
+            statusCode: 401);
 
                     return Unauthorized(new
                     {
@@ -774,33 +634,6 @@ namespace EmployeeManagementSystem.Controllers
 
                 if (employee == null)
                 {
-                    var pendingCandidate = await _context.OnboardingCandidates // varsha - Allow registered onboarding users to log in and open Add Details before Employee creation
-                        .FirstOrDefaultAsync(x => x.Email.ToLower() == email.ToLower()); // varsha
-
-                    if (pendingCandidate != null && // varsha
-                        !string.Equals(pendingCandidate.Status?.Trim(), "Approved", StringComparison.OrdinalIgnoreCase)) // varsha
-                    { // varsha
-                        var onboardingToken = _jwtHelper.GenerateOnboardingToken(pendingCandidate); // varsha
-
-                        await _auditLogService.LogActionAsync( // varsha
-                            action: "Login", // varsha
-                            module: "Authentication", // varsha
-                            entityName: "OnboardingCandidate", // varsha
-                            entityId: pendingCandidate.OnboardingId, // varsha
-                            description: $"Registered user {pendingCandidate.Email} logged in for onboarding details.", // varsha
-                            statusCode: 200); // varsha
-
-                        return Ok(new // varsha
-                        { // varsha
-                            Status = true, // varsha
-                            Message = "Login successful.", // varsha
-                            UserType = "Onboarding", // varsha
-                            token = onboardingToken, // varsha
-                            onboardingId = pendingCandidate.OnboardingId, // varsha
-                            email = pendingCandidate.Email // varsha
-                        }); // varsha
-                    } // varsha
-
                     return Unauthorized(new
                     {
                         Status = false,
@@ -925,14 +758,14 @@ namespace EmployeeManagementSystem.Controllers
                         orgCode
                     );
 
-            //  - Audit successful user login
-            await _auditLogService.LogActionAsync(
-            action: "Login",
-    module: "Authentication",
-    entityName: "Employee",
-    entityId: employee.Employee_Id,
-    description: $"Employee {employee.Email} logged in successfully.",
-    statusCode: 200);
+                //  - Audit successful user login
+                await _auditLogService.LogActionAsync(
+                action: "Login",
+        module: "Authentication",
+        entityName: "Employee",
+        entityId: employee.Employee_Id,
+        description: $"Employee {employee.Email} logged in successfully.",
+        statusCode: 200);
 
 
                 // ====================================================
@@ -1164,30 +997,31 @@ namespace EmployeeManagementSystem.Controllers
 
             await _context.SaveChangesAsync();
 
-        //  - Audit successful password reset
-        await _auditLogService.LogActionAsync(
-        action: "PasswordReset",
-                module: "Authentication",
-                entityName: "User",
-                entityId: user.Id.ToString(),
-                description: $"Password reset completed successfully for user {user.Email}.",
-                statusCode: 200);
+            //  - Audit successful password reset
+            await _auditLogService.LogActionAsync(
+            action: "PasswordReset",
+                    module: "Authentication",
+                    entityName: "User",
+                    entityId: user.Id.ToString(),
+                    description: $"Password reset completed successfully for user {user.Email}.",
+                    statusCode: 200);
 
             return Ok("Password reset successful");
 
         }
 
         // ============================================================
+        // varsha - LOGOUT
         // ============================================================
         [HttpPost("logout")]
         public async Task<IActionResult> Logout()
         {
-        //  - Audit user logout
-        await _auditLogService.LogActionAsync(
-        action: "Logout",
-                module: "Authentication",
-                description: "User logged out successfully.",
-                statusCode: 200);
+            //  - Audit user logout
+            await _auditLogService.LogActionAsync(
+            action: "Logout",
+                    module: "Authentication",
+                    description: "User logged out successfully.",
+                    statusCode: 200);
 
             return Ok(new
             {

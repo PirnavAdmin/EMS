@@ -168,7 +168,8 @@ export const getUserRoleName = () =>
 
 export const isAdmin = (value) => {
   if (value !== undefined) {
-    return normalizeRoleValue(value) === "admin";
+    const normalized = normalizeRoleValue(value);
+    return normalized === "admin" || normalized === "administrator";
   }
 
   const loginType = normalizeRoleValue(getStoredLoginType());
@@ -181,14 +182,18 @@ export const isAdmin = (value) => {
     return false;
   }
 
+  const userRole = getUserRole();
+  const userRoleName = getUserRoleName();
   return (
-    getUserRole() === "admin" ||
-    getUserRoleName() === "admin"
+    userRole === "admin" ||
+    userRole === "administrator" ||
+    userRoleName === "admin" ||
+    userRoleName === "administrator"
   );
 };
 
 export const isSuperAdmin = (value) => {
-  const superAdminRoles = new Set(["superadmin"]);
+  const superAdminRoles = new Set(["superadmin", "superadministrator"]);
 
   if (value !== undefined) {
     return superAdminRoles.has(normalizeRoleValue(value));
@@ -287,6 +292,8 @@ const normalizeModuleName = (value) =>
     .replace(/[^a-z0-9]/g, "");
 
 const MODULE_PERMISSION_ALIASES = new Map([
+  ["userdashboard", "dashboard"],
+  ["admindashboard", "dashboard"],
   ["employeeresignation", "employeeresignation"],
   ["employeeexit", "employeeexit"],
   ["employeeexitmanagement", "employeeexit"],

@@ -54,6 +54,8 @@ namespace EmployeeManagementSystem.Models
         public string? CheckOutSelfieUrl { get; set; }
         public DateTime? CheckOutSelfieCapturedAt { get; set; }
 
+        public Guid? CheckInVerificationId { get; set; }
+        public Guid? CheckOutVerificationId { get; set; }
 
     }
 
