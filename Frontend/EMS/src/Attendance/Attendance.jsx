@@ -94,7 +94,7 @@ const getInitialAttendanceState = (searchString) => {
 function Attendance() {
 
   const location = useLocation();
-  const canManageFaces = hasPermission("Attendance", "View");
+  const canManageFaces = isAdmin() || isSuperAdmin() || hasRole("hr", "hradmin");
 
   const [viewMode, setViewMode] = useState(
     () =>
