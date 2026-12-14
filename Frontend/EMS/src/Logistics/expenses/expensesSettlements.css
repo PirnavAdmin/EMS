@@ -1,0 +1,44 @@
+.es-workspace { margin-top: 1rem; }
+.es-muted { color: #718096; margin: .35rem 0 0; }
+.es-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.es-filter-card { margin: 1rem 0; }
+.es-filter-grid, .es-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .9rem; padding: 1rem 0; }
+.es-filter-grid .logistics-field, .es-form-grid .logistics-field { min-width: 0; }
+.es-field-wide { grid-column: 1 / -1; }
+.es-table { min-width: 1050px; }
+.es-row-actions { display: flex; flex-wrap: wrap; gap: .35rem; min-width: 100px; }
+.es-pagination { display: flex; justify-content: flex-end; align-items: center; gap: .55rem; padding: 1rem 0; }
+.es-error { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1rem; border: 1px solid #f2b7b7; border-radius: 10px; color: #9c2525; background: #fff4f2; margin: .8rem 0; overflow-wrap: anywhere; }
+.es-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 1rem 0; }
+.es-search { max-width: 420px; }
+.es-report-select { min-width: 220px; }
+.es-modal-layer { z-index: 1400; overflow-y: auto; }
+.es-form-modal, .es-detail-modal, .es-preview-modal { width: min(980px, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); overflow: auto; }
+.es-detail-modal { width: min(1080px, calc(100vw - 2rem)); }
+.es-detail-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin: 1rem 0; }
+.es-detail-grid > div { min-width: 0; padding: .75rem; background: #f5f8fa; border-radius: 8px; }
+.es-detail-grid dt { color: #637381; font-size: .8rem; text-transform: capitalize; }
+.es-detail-grid dd { margin: .25rem 0 0; overflow-wrap: anywhere; font-weight: 600; }
+.es-detail-section { margin-top: 1.25rem; }
+.es-detail-list { display: grid; gap: .5rem; }
+.es-detail-list pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: .75rem; background: #f5f8fa; border-radius: 8px; }
+.es-attachment-row { display: flex; align-items: flex-start; gap: .75rem; }
+.es-attachment-row pre { flex: 1; }
+.es-detail-actions { margin: .5rem 0 1rem; }
+.es-denied { margin: 2rem; padding: 2rem; }
+.es-dashboard-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.es-dashboard-grid > .logistics-card { min-width: 0; }
+.es-chart-card { min-height: 320px; }
+.es-balance-card { margin: 1rem 0; padding: 1rem; }
+.es-preview-modal pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 1000px) {
+  .es-filter-grid, .es-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .es-dashboard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .es-filter-grid, .es-form-grid, .es-dashboard-grid, .es-detail-grid { grid-template-columns: 1fr; }
+  .es-toolbar, .es-error { align-items: stretch; flex-direction: column; }
+  .es-search, .es-report-select { max-width: none; width: 100%; }
+  .es-pagination { justify-content: center; flex-wrap: wrap; }
+  .es-attachment-row { flex-direction: column; }
+}
