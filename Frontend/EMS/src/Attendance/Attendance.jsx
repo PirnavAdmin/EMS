@@ -94,7 +94,7 @@ const getInitialAttendanceState = (searchString) => {
 function Attendance() {
 
   const location = useLocation();
-  const canManageFaces = isAdmin() || isSuperAdmin() || hasRole("hr", "hradmin");
+  const canManageFaces = hasPermission("Attendance", "View");
 
   const [viewMode, setViewMode] = useState(
     () =>
@@ -128,7 +128,7 @@ function Attendance() {
       today.getMonth() + 1
     ).padStart(2, "0")}-${String(
       today.getDate()
-      ).padStart(2, "0")}`;
+    ).padStart(2, "0")}`;
   });
 
   const dailyDateOptions = useMemo(() => {

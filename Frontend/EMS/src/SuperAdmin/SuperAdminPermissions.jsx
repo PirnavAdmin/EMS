@@ -855,7 +855,7 @@ function SuperAdminPermissions() {
                       <FaceIdentityPermissionRows
                         key="face-identity-group"
                         childrenRows={entry.children}
-                        actions={ACTIONS}
+                        actions={displayedActions}
                         isBusy={isBusy}
                         onPermissionChange={handlePermissionChange}
                         onGroupPermissionChange={handleGroupPermissionChange}
