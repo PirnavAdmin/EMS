@@ -790,6 +790,38 @@
     font-size: 20px;
   }
 }
+
+/* The executive dark theme uses a separate data-theme value; support both theme attributes. */
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-empty-state,
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-filter,
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-card {
+  background: #202b34 !important;
+  border-color: #465b6b !important;
+  color: #e6edf3 !important;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-empty-state h3,
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-title-text,
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-filter {
+  color: #e6edf3 !important;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-empty-state p,
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-content p {
+  color: #bdc8d2 !important;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-filter.active {
+  background: #0788c5 !important;
+  color: #ffffff !important;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .mark-read-btn:disabled {
+  background: #303b45 !important;
+  border: 1px solid #526575 !important;
+  color: #e0e8ef !important;
+  opacity: 1 !important;
+}
 /* ==========================================
    ORIGINAL PEOPLEHRSYNC BLUE THEME
 ========================================== */
@@ -1019,4 +1051,35 @@
     padding: 9px 8px;
     font-size: 12px;
   }
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-empty-state,
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-filter,
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-card {
+  background: #202b34 !important;
+  border-color: #465b6b !important;
+  color: #e6edf3 !important;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-empty-state h3,
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-title-text,
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-filter {
+  color: #e6edf3 !important;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-empty-state p,
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-content p {
+  color: #bdc8d2 !important;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .notification-filter.active {
+  background: #0788c5 !important;
+  color: #ffffff !important;
+}
+
+html:is([data-theme-mode="dark"], [data-theme="dark-executive"]) body .notifications-container .mark-read-btn:disabled {
+  background: #303b45 !important;
+  border: 1px solid #526575 !important;
+  color: #e0e8ef !important;
+  opacity: 1 !important;
 }
