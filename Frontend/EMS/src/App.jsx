@@ -1011,6 +1011,10 @@ const AdminOnboardingDetails = lazyRoute("admin-onboarding-details", () => impor
 const Departments = lazyRoute("departments", () => import("./Departments/Departments"));
 const CompanyDetails = lazyRoute("company", () => import("./Company/CompanyDetails"));
 const LogisticsModulePage = lazyRoute("logistics-module", () => import("./Logistics/LogisticsModulePage"));
+const FreightBillingPage = lazyRoute("freight-billing", () => import("./Logistics/billing/FreightBillingPage"));
+const ExpensesSettlementsPage = lazyRoute("logistics-expenses-settlements", () => import("./Logistics/expenses/ExpensesSettlementsPage"));
+const LogisticsDashboardPage = lazyRoute("logistics-dashboard", () => import("./Logistics/dashboard/LogisticsDashboardPage"));
+const LogisticsReports = lazyRoute("logistics-reports", () => import("./Logistics/LogisticsReports"));
 const LogisticsSettingsPage = lazyRoute("logistics-settings", () => import("./Logistics/settings/LogisticsSettingsPage"));
 const LogisticsMastersPage = lazyRoute("logistics-masters", () => import("./Logistics/masters/LogisticsMastersPage"));
 const FleetManagementPage = lazyRoute("logistics-fleet", () => import("./Logistics/fleet/FleetManagementPage"));
@@ -1862,6 +1866,14 @@ function App() {
                 }
               />
               <Route
+                path="/logistics/dashboard"
+                element={
+                  <LogisticsGuardedRoute moduleId={1001} moduleName="Logistics Dashboard">
+                    <LogisticsDashboardPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
                 path="/logistics/fleet"
                 element={
                   <LogisticsGuardedRoute moduleId={1003} moduleName="Fleet Management">
@@ -1893,7 +1905,31 @@ function App() {
                   </LogisticsGuardedRoute>
                 }
               />
-              {LOGISTICS_ROUTE_MODULES.filter((route) => ![1002, 1003, 1004, 1012, 1014].includes(route.moduleId)).map((route) => (
+              <Route
+                path="/logistics/reports"
+                element={
+                  <LogisticsGuardedRoute moduleId={1013} moduleName="Logistics Reports">
+                    <LogisticsReports />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/billing"
+                element={
+                  <LogisticsGuardedRoute moduleId={1011} moduleName="Freight & Billing">
+                    <FreightBillingPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/expenses"
+                element={
+                  <LogisticsGuardedRoute moduleId={1010} moduleName="Expenses & Settlements">
+                    <ExpensesSettlementsPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              {LOGISTICS_ROUTE_MODULES.filter((route) => ![1001, 1002, 1003, 1004, 1010, 1011, 1012, 1013, 1014].includes(route.moduleId)).map((route) => (
                 <Route
                   key={route.path}
                   path={route.path}
