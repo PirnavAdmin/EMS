@@ -180,11 +180,9 @@ function LocationsTab({ items, branches, perms, onReload }) {
                 </div>
                 <div className="logistics-field"><label>City</label><input className="logistics-input" value={form.city || ""} onChange={(e) => setForm({ ...form, city: e.target.value })} /></div>
                 <div className="logistics-field"><label>Geofence Radius (m)</label><input type="number" min={10} className="logistics-input" value={form.geofenceRadiusMeters} onChange={(e) => setForm({ ...form, geofenceRadiusMeters: e.target.value })} /></div>
+                <div className="logistics-field" style={{ justifyContent: "flex-end" }}><label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(form.isActive)} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Active</label></div>
                 <div className="logistics-field"><label>Latitude</label><input type="number" step="0.000001" className="logistics-input" value={form.latitude} onChange={(e) => setForm({ ...form, latitude: e.target.value })} /></div>
                 <div className="logistics-field"><label>Longitude</label><input type="number" step="0.000001" className="logistics-input" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} /></div>
-              </div>
-              <div style={{ marginTop: "12px" }}>
-                <label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(form.isActive)} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Active</label>
               </div>
             </div>
             <div className="logistics-modal-footer">

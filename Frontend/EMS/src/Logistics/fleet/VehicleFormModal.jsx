@@ -118,11 +118,9 @@ function VehicleFormModal({ open, editing, vehicleTypes, locations, onClose, onS
             <div className="logistics-field"><label>Model</label><input className="logistics-input" value={form.model || ""} onChange={(e) => setForm({ ...form, model: e.target.value })} /></div>
             <div className="logistics-field"><label>Manufacture Year</label><input type="number" className="logistics-input" value={form.modelYear} onChange={(e) => setForm({ ...form, modelYear: e.target.value })} /></div>
             <div className="logistics-field"><label>Odometer (KM)</label><input type="number" step="0.1" className="logistics-input" value={form.odometerKm} onChange={(e) => setForm({ ...form, odometerKm: e.target.value })} /></div>
+            <div className="logistics-field" style={{ justifyContent: "flex-end" }}><label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(form.isActive)} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Active Vehicle</label></div>
             <div className="logistics-field"><label>Chassis / VIN #</label><input className="logistics-input" value={form.vinChassisNumber || ""} onChange={(e) => setForm({ ...form, vinChassisNumber: e.target.value })} /></div>
             <div className="logistics-field"><label>Engine #</label><input className="logistics-input" value={form.engineNumber || ""} onChange={(e) => setForm({ ...form, engineNumber: e.target.value })} /></div>
-          </div>
-          <div style={{ marginTop: "12px" }}>
-            <label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(form.isActive)} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Active Vehicle</label>
           </div>
         </div>
         <div className="logistics-modal-footer">

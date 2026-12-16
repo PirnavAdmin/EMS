@@ -5,24 +5,32 @@ import { isSuperAdmin } from "../../utils/authorization";
 
 export const useLogisticsPermissions = (moduleId, moduleName) => {
   const {
-    allowedModules = [],
+    allowedModules: rawAllowedModules = [],
     getPermissionForModule,
     authenticatedRole,
+    loadingPermissions = false,
+    isReady = true,
   } = usePermissionScope();
-  const { isLogisticsEnabled, loadingTenantFeatures } = useTenantFeatures();
+  const { isLogisticsEnabled, loadingTenantFeatures = false } = useTenantFeatures();
   const superAdmin = isSuperAdmin(authenticatedRole);
 
   return useMemo(() => {
+    const permissionsLoading = !superAdmin && (Boolean(loadingPermissions) || Boolean(loadingTenantFeatures));
+
     if (superAdmin) {
       return {
         isSuperAdminUser: true,
         isLogisticsEnabled: true,
         loadingTenantFeatures,
+        loadingPermissions: false,
+        isReady: true,
         canAccess: true,
         canView: true,
         canAdd: true,
         canEdit: true,
         canDelete: true,
+        canUpload: true,
+        canSubmit: true,
         canApprove: true,
         canReject: true,
         canAssign: true,
@@ -38,6 +46,8 @@ export const useLogisticsPermissions = (moduleId, moduleName) => {
           canAdd: true,
           canEdit: true,
           canDelete: true,
+          canUpload: true,
+          canSubmit: true,
           canApprove: true,
           canReject: true,
           canAssign: true,
@@ -49,6 +59,7 @@ export const useLogisticsPermissions = (moduleId, moduleName) => {
       };
     }
 
+    const allowedModules = Array.isArray(rawAllowedModules) ? rawAllowedModules : [];
     const byId = allowedModules.find(
       (item) => Number(item?.moduleId ?? item?.ModuleId ?? 0) === Number(moduleId)
     );
@@ -58,11 +69,15 @@ export const useLogisticsPermissions = (moduleId, moduleName) => {
       isSuperAdminUser: false,
       isLogisticsEnabled: Boolean(isLogisticsEnabled),
       loadingTenantFeatures,
+      loadingPermissions: permissionsLoading,
+      isReady: Boolean(isReady),
       canAccess: Boolean(permission?.canAccess || permission?.canView),
       canView: Boolean(permission?.canView || permission?.canAccess),
       canAdd: Boolean(permission?.canAdd),
       canEdit: Boolean(permission?.canEdit),
       canDelete: Boolean(permission?.canDelete),
+      canUpload: Boolean(permission?.canUpload ?? permission?.canAdd),
+      canSubmit: Boolean(permission?.canSubmit ?? permission?.canAdd),
       canApprove: Boolean(permission?.canApprove),
       canReject: Boolean(permission?.canReject),
       canAssign: Boolean(permission?.canAssign),
@@ -73,9 +88,11 @@ export const useLogisticsPermissions = (moduleId, moduleName) => {
       permission,
     };
   }, [
-    allowedModules,
+    rawAllowedModules,
     getPermissionForModule,
     isLogisticsEnabled,
+    isReady,
+    loadingPermissions,
     loadingTenantFeatures,
     moduleId,
     moduleName,

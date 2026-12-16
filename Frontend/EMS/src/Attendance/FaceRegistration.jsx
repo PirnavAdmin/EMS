@@ -16,8 +16,6 @@ import { createAttendancePerfSession } from "./attendancePerformance";
 import { BLINK_INSTRUCTIONS } from "./BlinkDetector";
 import {
   getFaceRecognitionErrorMessage,
-  reRegisterEmployeeFace,
-  registerEmployeeFace,
   registerFace,
 } from "../services/faceRecognitionService";
 import "./FaceRecognition.css";
@@ -45,13 +43,7 @@ const getCameraErrorMessage = (error) => {
   return "Unable to access camera. Please check camera permissions and retry.";
 };
 
-function FaceRegistration({
-  isReRegistration = false,
-  targetEmployee = null,
-  reason = "",
-  onSuccess,
-  onCancel,
-}) {
+function FaceRegistration({ isReRegistration = false, onSuccess, onCancel }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const blinkSessionRef = useRef(null);
@@ -59,19 +51,6 @@ function FaceRegistration({
   const submittingRef = useRef(false);
   const abortControllerRef = useRef(null);
   const perfSessionRef = useRef(null);
-  const registrationTargetRef = useRef({
-    employeeId: targetEmployee?.employeeId || "",
-    isReRegistration,
-    reason,
-  });
-
-  useEffect(() => {
-    registrationTargetRef.current = {
-      employeeId: targetEmployee?.employeeId || "",
-      isReRegistration,
-      reason,
-    };
-  }, [targetEmployee?.employeeId, isReRegistration, reason]);
 
   const [stage, setStage] = useState("consent"); // consent | blink | submitting | success | error
   const [consentAccepted, setConsentAccepted] = useState(false);
@@ -262,32 +241,21 @@ function FaceRegistration({
       abortControllerRef.current = controller;
 
       try {
-        const targetMeta = registrationTargetRef.current;
-        const targetEmployeeId = targetMeta.employeeId.trim();
-        const requestPayload = {
-          consentAccepted: true,
-          consentVersion: "1.0",
-          blinkVerified: true,
-          blinkCount: Math.max(2, count),
-          approvedImage: capturedBlob,
-          correlationId: perfSession.correlationId,
-          signal: controller.signal,
-          ...(targetMeta.reason ? { reason: targetMeta.reason } : {}),
-        };
-
-        const response = await perfSession.timeAsync("SelfieUploadMs", () => {
-          if (targetEmployeeId) {
-            return targetMeta.isReRegistration
-              ? reRegisterEmployeeFace(targetEmployeeId, requestPayload)
-              : registerEmployeeFace(targetEmployeeId, requestPayload);
-          }
-          return registerFace(requestPayload);
-        });
+        const response = await perfSession.timeAsync("SelfieUploadMs", () =>
+          registerFace({
+            consentAccepted: true,
+            consentVersion: "1.0",
+            blinkVerified: true,
+            blinkCount: Math.max(2, count),
+            approvedImage: capturedBlob,
+            correlationId: perfSession.correlationId,
+            signal: controller.signal,
+          })
+        );
 
         setStatusMessage(
           response?.data?.message || "Face registration completed successfully."
         );
-        window.dispatchEvent(new CustomEvent("ems:face-identity-updated"));
         setStage("success");
         perfSession.finalize("success");
       } catch (error) {
@@ -349,9 +317,8 @@ function FaceRegistration({
               {isReRegistration ? "Face Re-Registration" : "Employee Face Registration"}
             </h2>
             <p>
-              {targetEmployee?.employeeId
-                ? `Capture live face verification for ${targetEmployee.employeeName || targetEmployee.employeeId} (${targetEmployee.employeeId}).`
-                : "Register your live face reference once for fast, secure attendance check-in and check-out."}
+              Register your live face reference once for fast, secure attendance check-in
+              and check-out.
             </p>
           </div>
           <button
@@ -367,19 +334,21 @@ function FaceRegistration({
 
         <div className="face-stepper" aria-label="Registration steps">
           <div
-            className={`face-step-pill ${stage === "blink" ? "active" : stage !== "consent" ? "done" : ""
-              }`}
+            className={`face-step-pill ${
+              stage === "blink" ? "active" : stage !== "consent" ? "done" : ""
+            }`}
           >
             <FaEye aria-hidden="true" />
             <span>1. Double Blink</span>
           </div>
           <div
-            className={`face-step-pill ${stage === "submitting"
+            className={`face-step-pill ${
+              stage === "submitting"
                 ? "active"
                 : stage === "success"
                   ? "done"
                   : ""
-              }`}
+            }`}
           >
             <FaCheckCircle aria-hidden="true" />
             <span>2. Save Profile</span>
@@ -437,8 +406,9 @@ function FaceRegistration({
               {!cameraError && (
                 <div className="face-oval-guide">
                   <div
-                    className={`face-oval-ring ${blinkState.faceReady ? "ready" : "warning"
-                      }`}
+                    className={`face-oval-ring ${
+                      blinkState.faceReady ? "ready" : "warning"
+                    }`}
                   />
                 </div>
               )}
@@ -464,8 +434,9 @@ function FaceRegistration({
             {!cameraError && (
               <>
                 <div
-                  className={`face-instruction-banner ${blinkState.completed ? "success" : ""
-                    }`}
+                  className={`face-instruction-banner ${
+                    blinkState.completed ? "success" : ""
+                  }`}
                   role="status"
                   aria-live="polite"
                 >
@@ -474,14 +445,16 @@ function FaceRegistration({
 
                 <div className="face-blink-dots">
                   <span
-                    className={`face-blink-dot ${blinkState.blinkCount >= 1 ? "done" : ""
-                      }`}
+                    className={`face-blink-dot ${
+                      blinkState.blinkCount >= 1 ? "done" : ""
+                    }`}
                   >
                     Blink 1 {blinkState.blinkCount >= 1 ? "✓" : ""}
                   </span>
                   <span
-                    className={`face-blink-dot ${blinkState.blinkCount >= 2 ? "done" : ""
-                      }`}
+                    className={`face-blink-dot ${
+                      blinkState.blinkCount >= 2 ? "done" : ""
+                    }`}
                   >
                     Blink 2 {blinkState.blinkCount >= 2 ? "✓" : ""}
                   </span>
@@ -542,7 +515,7 @@ function FaceRegistration({
                 className="face-btn-primary"
                 onClick={() => onSuccess?.()}
               >
-                {targetEmployee?.employeeId ? "Done" : "Continue to Attendance"}
+                Continue to Attendance
               </button>
             </div>
           </div>

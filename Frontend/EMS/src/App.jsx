@@ -880,9 +880,8 @@ import ProtectedRoute from "./routes/ProtectedRoute";
 import { usePermissionScope } from "./context/usePermissionScope";
 
 import GlobalUiController from "./components/GlobalUiController";
-import { AdminPermissionProvider } from "./context/AdminPermissionContext";
-import { EmployeePermissionProvider } from "./context/EmployeePermissionContext";
-import { TenantFeatureProvider, useTenantFeatures } from "./context/TenantFeatureContext";
+import { useTenantFeatures } from "./context/TenantFeatureContext";
+import LogisticsErrorBoundary from "./Logistics/components/shared/LogisticsErrorBoundary";
 import { isSuperAdmin, modulePermissionMatches } from "./utils/authorization";
 import "react-toastify/dist/ReactToastify.css";
 import "./components/common/Toast/toast.css";
@@ -1011,14 +1010,22 @@ const AdminOnboardingDetails = lazyRoute("admin-onboarding-details", () => impor
 const Departments = lazyRoute("departments", () => import("./Departments/Departments"));
 const CompanyDetails = lazyRoute("company", () => import("./Company/CompanyDetails"));
 const LogisticsModulePage = lazyRoute("logistics-module", () => import("./Logistics/LogisticsModulePage"));
-const FreightBillingPage = lazyRoute("freight-billing", () => import("./Logistics/billing/FreightBillingPage"));
-const ExpensesSettlementsPage = lazyRoute("logistics-expenses-settlements", () => import("./Logistics/expenses/ExpensesSettlementsPage"));
-const LogisticsDashboardPage = lazyRoute("logistics-dashboard", () => import("./Logistics/dashboard/LogisticsDashboardPage"));
-const LogisticsReports = lazyRoute("logistics-reports", () => import("./Logistics/LogisticsReports"));
 const LogisticsSettingsPage = lazyRoute("logistics-settings", () => import("./Logistics/settings/LogisticsSettingsPage"));
 const LogisticsMastersPage = lazyRoute("logistics-masters", () => import("./Logistics/masters/LogisticsMastersPage"));
 const FleetManagementPage = lazyRoute("logistics-fleet", () => import("./Logistics/fleet/FleetManagementPage"));
 const DriverManagementPage = lazyRoute("logistics-drivers", () => import("./Logistics/drivers/DriverManagementPage"));
+// Bookings (#1005), Bulk Import Batches, & Consignments/LR (#1004) workflow routes
+const BookingManagementPage = lazyRoute("logistics-bookings", () => import("./Logistics/bookings/BookingManagementPage"));
+const ConsignmentsPage = lazyRoute("logistics-consignments", () => import("./Pages/logistics/ConsignmentsPage"));
+const DispatchPage = lazyRoute("logistics-dispatch", () => import("./Pages/logistics/DispatchPage"));
+const LiveTrackingPage = lazyRoute("logistics-tracking", () => import("./Pages/logistics/LiveTrackingPage"));
+const DriverMobileAppPage = lazyRoute("logistics-driver-app", () => import("./Pages/logistics/DriverMobileAppPage"));
+const PodSyncPage = lazyRoute("logistics-pod-sync", () => import("./Pages/logistics/PodSyncPage"));
+const EmsTicketsPage = lazyRoute("logistics-ems-tickets", () => import("./Pages/logistics/EmsTicketsPage"));
+const WarehouseInboundPage = lazyRoute("logistics-warehouse-inbound", () => import("./Pages/logistics/warehouse/WarehouseInboundPage"));
+const WarehouseOutboundPage = lazyRoute("logistics-warehouse-outbound", () => import("./Pages/logistics/warehouse/WarehouseOutboundPage"));
+// Reports (#1013) & Documents/Contracts (LR + Trip Sheet PDF) routes
+const DocumentsContractsPage = lazyRoute("logistics-documents", () => import("./Pages/logistics/DocumentsContractsPage"));
 const ComplianceManagementPage = lazyRoute("logistics-compliance", () => import("./Logistics/compliance/ComplianceManagementPage"));
 const Projects = lazyRoute("projects", () => import("./Company/Projects"));
 const ProjectDetails = lazyRoute("project-details", () => import("./Company/ProjectDetails"));
@@ -1030,7 +1037,6 @@ const Assets = lazyRoute("assets", () => import("./Masters/Assets"));
 const Clients = lazyRoute("clients", () => import("./Masters/Clients"));
 
 const Attendance = lazyRoute("attendance", () => import("./Attendance/Attendance"));
-const FaceIdentityList = lazyRoute("face-identity", () => import("./FaceIdentity/FaceIdentityList"));
 const UserAttendance = lazyRoute("user-attendance", () => import("./Attendance/UserAttendance"));
 
 const LeaveManagement = lazyRoute("leave-management", () => import("./LeaveManagement/LeaveManagement"));
@@ -1207,12 +1213,24 @@ const LOGISTICS_ROUTE_MODULES = [
   { path: "/logistics/settings", moduleId: 1014, moduleName: "Logistics Settings", description: "Configure Logistics compliance rules and operational number sequences." }
 ];
 
-const LogisticsGuardedRoute = ({ moduleId, moduleName, children }) => {
+const LogisticsGuardedRoute = ({
+  moduleId,
+  moduleName,
+  alternateModuleIds = [],
+  alternateModuleNames = [],
+  children,
+}) => {
   const { allowedModules = [], isReady, loadingPermissions } = usePermissionScope();
   const { isLogisticsEnabled, loadingTenantFeatures } = useTenantFeatures();
 
+  const renderGuardedContent = () => (
+    <LogisticsErrorBoundary moduleName={moduleName}>
+      <Suspense fallback={<RouteFallback />}>{children}</Suspense>
+    </LogisticsErrorBoundary>
+  );
+
   if (isSuperAdmin()) {
-    return children;
+    return renderGuardedContent();
   }
 
   if (loadingTenantFeatures || !isReady || loadingPermissions) {
@@ -1223,11 +1241,18 @@ const LogisticsGuardedRoute = ({ moduleId, moduleName, children }) => {
     return <Navigate to="/403" replace />;
   }
 
+  const candidateIds = [moduleId, ...alternateModuleIds]
+    .filter((id) => id !== undefined && id !== null)
+    .map((id) => Number(id));
+  const candidateNames = [moduleName, ...alternateModuleNames].filter(Boolean);
+
   const hasPermissionForLogistics = allowedModules.some((permission) => {
-    const idMatch = Number(permission?.moduleId ?? permission?.ModuleId ?? 0) === Number(moduleId);
-    const nameMatch = modulePermissionMatches(
-      permission?.moduleName ?? permission?.ModuleName ?? "",
-      moduleName
+    const idMatch = candidateIds.includes(
+      Number(permission?.moduleId ?? permission?.ModuleId ?? 0)
+    );
+    const permModuleName = permission?.moduleName ?? permission?.ModuleName ?? "";
+    const nameMatch = candidateNames.some((name) =>
+      modulePermissionMatches(permModuleName, name)
     );
     if (!idMatch && !nameMatch) {
       return false;
@@ -1239,21 +1264,19 @@ const LogisticsGuardedRoute = ({ moduleId, moduleName, children }) => {
     return <Navigate to="/403" replace />;
   }
 
-  return children;
+  return renderGuardedContent();
 };
 
 /* ================= APP ================= */
 
 function App() {
   return (
-    <TenantFeatureProvider>
-      <AdminPermissionProvider>
-        <EmployeePermissionProvider>
-        <GlobalToastContainer />
-        <GlobalUiController />
-        <SessionController />
-        <Suspense fallback={<RouteFallback />}>
-          <Routes>
+    <>
+      <GlobalToastContainer />
+      <GlobalUiController />
+      <SessionController />
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
             <Route path="/" element={<LandingPage />} />
             <Route path="/privacy-policy" element={<PrivacyPolicy />} />
             <Route path="/terms-of-service" element={<TermsOfService />} />
@@ -1601,16 +1624,6 @@ function App() {
                 }
               />
 
-              {/* FACE IDENTITY */}
-              <Route
-                path="/face-identity"
-                element={
-                  <PermissionRoute module="Face Identity">
-                    <FaceIdentityList />
-                  </PermissionRoute>
-                }
-              />
-
               <Route
                 path="/user-attendance"
                 element={
@@ -1866,14 +1879,6 @@ function App() {
                 }
               />
               <Route
-                path="/logistics/dashboard"
-                element={
-                  <LogisticsGuardedRoute moduleId={1001} moduleName="Logistics Dashboard">
-                    <LogisticsDashboardPage />
-                  </LogisticsGuardedRoute>
-                }
-              />
-              <Route
                 path="/logistics/fleet"
                 element={
                   <LogisticsGuardedRoute moduleId={1003} moduleName="Fleet Management">
@@ -1886,6 +1891,143 @@ function App() {
                 element={
                   <LogisticsGuardedRoute moduleId={1004} moduleName="Driver Management">
                     <DriverManagementPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              {/* Step 1: Bookings & Bulk Import Batches (/api/logistics/bookings & /bulk-import/batches) */}
+              <Route
+                path="/logistics/bookings"
+                element={
+                  <LogisticsGuardedRoute moduleId={1005} moduleName="Booking Management">
+                    <BookingManagementPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              {/* Step 2: Consignments & Lorry Receipt PDF (/api/logistics/consignments & /{id}/lr-pdf) */}
+              <Route
+                path="/logistics/consignments"
+                element={
+                  <LogisticsGuardedRoute
+                    moduleId={1005}
+                    moduleName="Booking Management"
+                    alternateModuleIds={[1004]}
+                    alternateModuleNames={["Consignments & LR", "LogisticsShipments"]}
+                  >
+                    <ConsignmentsPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/dispatch"
+                element={
+                  <LogisticsGuardedRoute
+                    moduleId={1006}
+                    moduleName="Dispatch & Trips"
+                    alternateModuleIds={[1003]}
+                    alternateModuleNames={["LogisticsDispatch"]}
+                  >
+                    <DispatchPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/tracking"
+                element={
+                  <LogisticsGuardedRoute
+                    moduleId={1007}
+                    moduleName="Live Tracking"
+                    alternateModuleNames={["LogisticsDrivers"]}
+                  >
+                    <LiveTrackingPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/driver-app"
+                element={
+                  <LogisticsGuardedRoute
+                    moduleId={1008}
+                    moduleName="Driver Mobile App"
+                    alternateModuleNames={["LogisticsDrivers"]}
+                  >
+                    <DriverMobileAppPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/pod-sync"
+                element={
+                  <LogisticsGuardedRoute
+                    moduleId={1008}
+                    moduleName="Driver Mobile App"
+                    alternateModuleIds={[1011, 1007]}
+                    alternateModuleNames={["POD & Offline Sync", "LogisticsDeliveryProof", "LogisticsDrivers"]}
+                  >
+                    <PodSyncPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/ems-tickets"
+                element={
+                  <LogisticsGuardedRoute
+                    moduleId={1008}
+                    moduleName="Driver Mobile App"
+                    alternateModuleIds={[1011]}
+                    alternateModuleNames={["Exceptions & EMS Tickets", "LogisticsDeliveryProof"]}
+                  >
+                    <EmsTicketsPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/warehouse"
+                element={
+                  <LogisticsGuardedRoute
+                    moduleId={1009}
+                    moduleName="Warehouse Management"
+                    alternateModuleNames={["Warehouse Inbound", "LogisticsWarehouse"]}
+                  >
+                    <Navigate to="/logistics/warehouse/inbound" replace />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/warehouse/inbound"
+                element={
+                  <LogisticsGuardedRoute
+                    moduleId={1009}
+                    moduleName="Warehouse Management"
+                    alternateModuleNames={["Warehouse Inbound", "LogisticsWarehouse"]}
+                  >
+                    <WarehouseInboundPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              <Route
+                path="/logistics/warehouse/outbound"
+                element={
+                  <LogisticsGuardedRoute
+                    moduleId={1009}
+                    moduleName="Warehouse Management"
+                    alternateModuleIds={[1010]}
+                    alternateModuleNames={["Outbound & Inventory", "LogisticsWarehouse", "LogisticsInventory"]}
+                  >
+                    <WarehouseOutboundPage />
+                  </LogisticsGuardedRoute>
+                }
+              />
+              {/* Step 2 of Reports: Documents & Contracts (GET /api/logistics/documents/lr/{consignmentId} & /trip-sheet/{tripId}) */}
+              <Route
+                path="/logistics/documents"
+                element={
+                  <LogisticsGuardedRoute
+                    moduleId={1013}
+                    moduleName="Logistics Reports"
+                    alternateModuleIds={[1003, 1004, 1009, 1010]}
+                    alternateModuleNames={["Documents & Contracts"]}
+                  >
+                    <DocumentsContractsPage />
                   </LogisticsGuardedRoute>
                 }
               />
@@ -1905,31 +2047,7 @@ function App() {
                   </LogisticsGuardedRoute>
                 }
               />
-              <Route
-                path="/logistics/reports"
-                element={
-                  <LogisticsGuardedRoute moduleId={1013} moduleName="Logistics Reports">
-                    <LogisticsReports />
-                  </LogisticsGuardedRoute>
-                }
-              />
-              <Route
-                path="/logistics/billing"
-                element={
-                  <LogisticsGuardedRoute moduleId={1011} moduleName="Freight & Billing">
-                    <FreightBillingPage />
-                  </LogisticsGuardedRoute>
-                }
-              />
-              <Route
-                path="/logistics/expenses"
-                element={
-                  <LogisticsGuardedRoute moduleId={1010} moduleName="Expenses & Settlements">
-                    <ExpensesSettlementsPage />
-                  </LogisticsGuardedRoute>
-                }
-              />
-              {LOGISTICS_ROUTE_MODULES.filter((route) => ![1001, 1002, 1003, 1004, 1010, 1011, 1012, 1013, 1014].includes(route.moduleId)).map((route) => (
+              {LOGISTICS_ROUTE_MODULES.filter((route) => ![1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1012, 1014].includes(route.moduleId)).map((route) => (
                 <Route
                   key={route.path}
                   path={route.path}
@@ -1947,13 +2065,23 @@ function App() {
                   }
                 />
               ))}
+              <Route
+                path="/logistics/*"
+                element={
+                  <LogisticsGuardedRoute moduleId={1001} moduleName="Logistics Dashboard">
+                    <LogisticsModulePage
+                      moduleId={1001}
+                      moduleName="Logistics Workspace"
+                      description="Requested Logistics path did not match a sub-route; showing workspace navigation inside layout."
+                    />
+                  </LogisticsGuardedRoute>
+                }
+              />
             </Route>
 
           </Routes>
         </Suspense>
-      </EmployeePermissionProvider>
-    </AdminPermissionProvider>
-    </TenantFeatureProvider>
+      </>
   );
 }
 

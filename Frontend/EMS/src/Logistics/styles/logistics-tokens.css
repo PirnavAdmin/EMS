@@ -1,0 +1,117 @@
+/*
+ * Logistics Suite Design Tokens (STEP 0 Mapping)
+ * Maps to existing HRMS tokens in src/theme/theme.css & src/theme/theme-overrides.css first,
+ * falling back to the reference palette values where no app token exists.
+ */
+
+:root,
+html[data-theme-mode="light"] {
+  --log-bg: var(--bg-app, var(--theme-background, #f1f8f6));
+  --log-sidebar: var(--sidebar-bg, var(--card-bg, #ffffff));
+  --log-card: var(--card-bg, var(--theme-surface, #ffffff));
+  --log-card-alt: var(--bg-soft, var(--theme-surface-alt, #f7fcfb));
+  --log-tint: var(--sidebar-accent-soft, var(--table-selected, #e6f1fb));
+  --log-card-hover: var(--log-tint);
+  --log-input-bg: var(--input-bg, #ffffff);
+
+  --log-border: var(--border-soft, var(--theme-border, #d5e8e2));
+  --log-border-strong: var(--border-strong, var(--theme-border-strong, #9fd0c6));
+
+  --log-accent: var(--theme-primary, var(--primary, #0b6bcb));
+  --log-accent-contrast: var(--theme-on-primary, #ffffff);
+  --log-accent-soft: var(--sidebar-accent-soft, #e6f1fb);
+  --log-accent-border: var(--log-accent);
+
+  --log-text: var(--text-strong, var(--theme-text, #17324a));
+  --log-text-secondary: var(--text-body, var(--theme-text-secondary, #334155));
+  --log-muted: var(--text-muted, var(--theme-text-muted, #6b8798));
+
+  --log-ok: var(--theme-success-strong, var(--success, #0f9d6b));
+  --log-ok-contrast: #ffffff;
+  --log-ok-soft: var(--surface-success-soft, rgba(15, 157, 107, 0.12));
+  --log-ok-border: var(--log-ok);
+
+  --log-warn: var(--theme-warning-strong, var(--warning, #b7791f));
+  --log-warn-contrast: #ffffff;
+  --log-warn-soft: var(--surface-warning-soft, rgba(183, 121, 31, 0.12));
+  --log-warn-border: var(--log-warn);
+
+  --log-bad: var(--theme-danger-strong, var(--danger, #d1393a));
+  --log-bad-contrast: #ffffff;
+  --log-bad-soft: var(--surface-danger-soft, rgba(209, 57, 58, 0.12));
+  --log-bad-border: var(--log-bad);
+
+  --log-muted-soft: rgba(107, 135, 152, 0.12);
+  --log-muted-border: var(--log-muted);
+
+  --log-overlay: var(--theme-overlay, rgba(15, 23, 42, 0.45));
+  --log-skeleton-base: var(--skeleton-bg, rgba(11, 107, 203, 0.08));
+  --log-skeleton-shine: var(--skeleton-highlight, rgba(11, 107, 203, 0.16));
+  --log-focus-ring: 0 0 0 3px var(--input-focus, rgba(11, 107, 203, 0.24));
+
+  --log-shadow-sm: var(--theme-shadow-sm, 0 2px 8px rgba(15, 23, 42, 0.05));
+  --log-shadow-md: var(--theme-shadow-md, 0 8px 20px rgba(15, 23, 42, 0.08));
+  --log-shadow-lg: var(--theme-shadow-lg, 0 18px 40px rgba(15, 23, 42, 0.16));
+
+  --log-font-family: var(--font-sans, "Poppins", sans-serif);
+  --log-font-size: 14px;
+  --log-radius-sm: var(--radius-sm, 10px);
+  --log-radius-icon: 9px;
+  --log-radius-md: 12px;
+  --log-radius-lg: var(--radius-md, 14px);
+  --log-radius-pill: 999px;
+  --log-card-pad: 16px;
+  --log-table-cell-pad: 8px 10px;
+}
+
+html[data-theme-mode="dark"],
+html[data-theme="dark-executive"],
+html[data-theme="executive-dark-blue"],
+.logistics-scope[data-logistics-theme="dark"] {
+  --log-bg: var(--bg-app, #050b17);
+  --log-sidebar: var(--sidebar-bg, #071a33);
+  --log-card: var(--card-bg, #071a33);
+  --log-card-alt: var(--bg-secondary, #082a4d);
+  --log-tint: var(--sidebar-accent-soft, #0a3358);
+  --log-card-hover: var(--log-tint);
+  --log-input-bg: var(--input-bg, #050b17);
+
+  --log-border: var(--border-soft, #17446f);
+  --log-border-strong: var(--border-strong, #245f97);
+
+  --log-accent: var(--theme-primary, #7cc0ff);
+  --log-accent-contrast: #050b17;
+  --log-accent-soft: var(--sidebar-accent-soft, #0a3358);
+  --log-accent-border: var(--log-accent);
+
+  --log-text: var(--text-strong, #e3eefc);
+  --log-text-secondary: var(--text-body, #c3d7f0);
+  --log-muted: var(--text-muted, #8aa6c6);
+
+  --log-ok: var(--theme-success, #34d399);
+  --log-ok-contrast: #050b17;
+  --log-ok-soft: var(--surface-success-soft, rgba(52, 211, 153, 0.14));
+  --log-ok-border: var(--log-ok);
+
+  --log-warn: var(--theme-warning, #fbbf24);
+  --log-warn-contrast: #050b17;
+  --log-warn-soft: var(--surface-warning-soft, rgba(251, 191, 36, 0.14));
+  --log-warn-border: var(--log-warn);
+
+  --log-bad: var(--theme-danger, #f87171);
+  --log-bad-contrast: #050b17;
+  --log-bad-soft: var(--surface-danger-soft, rgba(248, 113, 113, 0.14));
+  --log-bad-border: var(--log-bad);
+
+  --log-muted-soft: rgba(138, 166, 198, 0.14);
+  --log-muted-border: var(--log-muted);
+
+  --log-overlay: var(--theme-overlay, rgba(5, 11, 23, 0.74));
+  --log-skeleton-base: var(--skeleton-bg, rgba(124, 192, 255, 0.08));
+  --log-skeleton-shine: var(--skeleton-highlight, rgba(124, 192, 255, 0.18));
+  --log-focus-ring: 0 0 0 3px var(--input-focus, rgba(124, 192, 255, 0.35));
+
+  --log-shadow-sm: var(--theme-shadow-sm, 0 2px 10px rgba(5, 11, 23, 0.35));
+  --log-shadow-md: var(--theme-shadow-md, 0 10px 26px rgba(5, 11, 23, 0.45));
+  --log-shadow-lg: var(--theme-shadow-lg, 0 22px 52px rgba(5, 11, 23, 0.62));
+}

@@ -1,6 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
 import React, {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -9,6 +8,7 @@ import React, {
   useState
 } from
   "react";
+import { EmployeePermissionContext } from "./employeePermissionContextState";
 import { ticketPermissionMatches } from "../TicketManagement/ticketConfig";
 import {
   clearEmployeePermissionCache,
@@ -43,8 +43,6 @@ import {
   normalizePermissionList
 } from
   "../utils/authorization";
-
-const EmployeePermissionContext = createContext(null);
 
 const normalizeModuleName = (value) =>
   String(value ?? "").
@@ -591,6 +589,12 @@ export const EmployeePermissionProvider = ({ children }) => {
     </EmployeePermissionContext.Provider>);
 
 };
+
+/**
+ * Optional variant returning null outside EmployeePermissionProvider (intended only for
+ * public or unauthenticated routes such as the login screen).
+ */
+export const useOptionalEmployeePermissions = () => useContext(EmployeePermissionContext);
 
 export const useEmployeePermissions = () => {
   const context = useContext(EmployeePermissionContext);

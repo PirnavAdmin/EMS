@@ -1,6 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
 import React, {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -8,6 +7,7 @@ import React, {
   useRef,
   useState
 } from "react";
+import { TenantFeatureContext } from "./tenantFeatureContextState";
 import { useLocation } from "react-router-dom";
 import axiosInstance from "../api/axiosInstance";
 import { API_ENDPOINTS } from "../api/endpoints";
@@ -16,8 +16,6 @@ import {
   getStoredToken
 } from "../utils/authStorage";
 import { isSuperAdmin } from "../utils/authorization";
-
-const TenantFeatureContext = createContext(null);
 
 const normalizeFeatureMap = (rawModules = {}) => {
   if (!rawModules || typeof rawModules !== "object") {

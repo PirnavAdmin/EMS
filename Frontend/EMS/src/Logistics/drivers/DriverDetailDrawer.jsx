@@ -9,7 +9,7 @@ import DriverLicencesTab from "./DriverLicencesTab";
 import DriverAssignmentsTab from "./DriverAssignmentsTab";
 import DriverDutyLogsTab from "./DriverDutyLogsTab";
 
-function DriverDetailDrawer({ driver, vehicles, perms, onClose, onReloadDrivers }) {
+function DriverDetailDrawer({ driver, vehicles, perms, eligibleEmployees = [], onClose, onReloadDrivers }) {
   const [tab, setTab] = useState("profile");
   const [loading, setLoading] = useState(false);
   const [licences, setLicences] = useState([]);
@@ -17,6 +17,8 @@ function DriverDetailDrawer({ driver, vehicles, perms, onClose, onReloadDrivers 
   const [dutyLogs, setDutyLogs] = useState([]);
   const [nextStatus, setNextStatus] = useState("AVAILABLE");
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [linkedEmployeeId, setLinkedEmployeeId] = useState("");
+  const [savingEmployee, setSavingEmployee] = useState(false);
 
   const loadDetails = async () => {
     if (!driver?.id) return;
@@ -42,6 +44,7 @@ function DriverDetailDrawer({ driver, vehicles, perms, onClose, onReloadDrivers 
   useEffect(() => {
     if (driver?.id) {
       setNextStatus(driver.availabilityStatus || "AVAILABLE");
+      setLinkedEmployeeId(String(driver.employeeId || ""));
       loadDetails();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,6 +63,37 @@ function DriverDetailDrawer({ driver, vehicles, perms, onClose, onReloadDrivers 
       toastError(err?.response?.data?.message || "Failed to update availability.");
     } finally {
       setUpdatingStatus(false);
+    }
+  };
+
+  const handleEmployeeLink = async (e) => {
+    e.preventDefault();
+    const employee = eligibleEmployees.find((item) => String(item.employeeId) === linkedEmployeeId);
+    if (!employee) {
+      toastError("Select an HRMS employee from the suggestions.");
+      return;
+    }
+    setSavingEmployee(true);
+    try {
+      await driverService.updateDriver(driver.id, {
+        employeeId: employee.employeeId,
+        driverCode: driver.driverCode,
+        emergencyContactName: driver.emergencyContactName,
+        emergencyContactPhone: driver.emergencyContactPhone,
+        bloodGroup: driver.bloodGroup,
+        homeLocationId: driver.homeLocationId,
+        availabilityStatus: driver.availabilityStatus || "AVAILABLE",
+        experienceYears: driver.experienceYears,
+        isHazmatCertified: Boolean(driver.isHazmatCertified),
+        notes: driver.notes,
+        isActive: driver.isActive !== false,
+      });
+      toastSuccess("HRMS employee link updated.");
+      await onReloadDrivers?.();
+    } catch (err) {
+      toastError(err?.response?.data?.message || "Failed to update HRMS employee link.");
+    } finally {
+      setSavingEmployee(false);
     }
   };
 
@@ -94,6 +128,37 @@ function DriverDetailDrawer({ driver, vehicles, perms, onClose, onReloadDrivers 
           <>
             {tab === "profile" && (
               <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+                {perms.canEdit && (
+                  <form onSubmit={handleEmployeeLink} style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "end" }}>
+                    <div className="logistics-field" style={{ flex: "1 1 280px" }}>
+                      <label htmlFor="driver-hrms-employee">HRMS employee</label>
+                      <input
+                        id="driver-hrms-employee"
+                        className="logistics-input"
+                        list="driver-hrms-employee-options"
+                        value={eligibleEmployees.find((item) => String(item.employeeId) === linkedEmployeeId)
+                          ? `${eligibleEmployees.find((item) => String(item.employeeId) === linkedEmployeeId).name} (${linkedEmployeeId})`
+                          : linkedEmployeeId}
+                        onChange={(event) => {
+                          const candidate = event.target.value;
+                          const employee = eligibleEmployees.find((item) =>
+                            candidate === `${item.name} (${item.employeeId})` || candidate === String(item.employeeId)
+                          );
+                          setLinkedEmployeeId(employee ? String(employee.employeeId) : candidate);
+                        }}
+                        placeholder="Search employee name or ID"
+                      />
+                      <datalist id="driver-hrms-employee-options">
+                        {eligibleEmployees.map((employee) => (
+                          <option key={employee.employeeId} value={`${employee.name} (${employee.employeeId})`} />
+                        ))}
+                      </datalist>
+                    </div>
+                    <button type="submit" className="logistics-btn logistics-btn-primary" disabled={savingEmployee}>
+                      {savingEmployee ? "Saving..." : "Save employee link"}
+                    </button>
+                  </form>
+                )}
                 <div className="logistics-grid-3">
                   <div><strong>EMS Employment Status:</strong><div><LogisticsStatusBadge status={driver.employeeStatus || "Active"} /></div></div>
                   <div><strong>Home Hub:</strong><div>{driver.homeLocationName || "—"}</div></div>
