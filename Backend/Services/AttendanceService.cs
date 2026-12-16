@@ -259,6 +259,9 @@ namespace EmployeeManagementSystem.Services
                 "P" => "Present",
                 "A" => "Absent",
                 "L" => "On Leave",
+                "OL" => "On Leave", // varsha
+                "On Leave" => "On Leave", // varsha
+                "Leave" => "On Leave", // varsha
                 "W" => "Weekend",
                 "H" => "Holiday",
                 "LOP" => "Loss Of Pay",
@@ -2111,6 +2114,10 @@ namespace EmployeeManagementSystem.Services
                         "Present" => "Present",
                         "Late" => "Late",
                         "Half Day" => "Half Day",
+                        "OL" => "On Leave", // varsha
+                        "On Leave" => "On Leave", // varsha
+                        "L" => "On Leave", // varsha
+                        "Leave" => "On Leave", // varsha
                         "LOP" => "Loss Of Pay",
                         "MC" => "Missed Checkout",
                         "LMC" => "Late Missed Checkout",
@@ -2256,6 +2263,10 @@ namespace EmployeeManagementSystem.Services
              "Present" => "Present",
              "Late" => "Late",
              "Half Day" => "Half Day",
+             "OL" => "On Leave", // varsha
+             "On Leave" => "On Leave", // varsha
+             "L" => "On Leave", // varsha
+             "Leave" => "On Leave", // varsha
              "LOP" => "Loss Of Pay",
              "MC" => "Missed Checkout",
              "LMC" => "Late Missed Checkout",
@@ -2447,6 +2458,7 @@ namespace EmployeeManagementSystem.Services
         ? (att.Status == "Half Day" ? "HD"
           : att.Status == "Present" ? "P"
           : att.Status == "Late" ? "LT"
+          : att.Status == "On Leave" || att.Status == "Leave" || att.Status == "L" ? "OL" // varsha
           : att.Status)
         : "A"),
 
@@ -2607,6 +2619,7 @@ namespace EmployeeManagementSystem.Services
         ? (att.Status == "Half Day" ? "HD"
           : att.Status == "Present" ? "P"
           : att.Status == "Late" ? "LT"
+          : att.Status == "On Leave" || att.Status == "Leave" || att.Status == "L" ? "OL" // varsha
           : att.Status)
         : "A"),
                     CheckIn = checkIn?.ToString("hh:mm tt"),
@@ -2998,6 +3011,7 @@ namespace EmployeeManagementSystem.Services
         ? (att.Status == "Half Day" ? "HD"
           : att.Status == "Present" ? "P"
           : att.Status == "Late" ? "P"
+          : att.Status == "On Leave" || att.Status == "Leave" || att.Status == "L" ? "OL" // varsha
           : att.Status)
         : "A"),
                     HolidayName = (string?)null,
@@ -4724,7 +4738,9 @@ namespace EmployeeManagementSystem.Services
             var presentEmployees = reportData
      .Where(x => x.Attendance != null &&
                  x.Attendance.Status != "MC" &&
-                 x.Attendance.Status != "LOP")
+                 x.Attendance.Status != "LOP" && // varsha
+                 x.Attendance.Status != "OL" && // varsha
+                 x.Attendance.Status != "On Leave") // varsha
      .ToList();
 
             var absentEmployees = reportData
@@ -5253,6 +5269,12 @@ namespace EmployeeManagementSystem.Services
                         halfDay++;
                         break;
 
+                    case "OL": // varsha
+                    case "On Leave": // varsha
+                    case "Leave": // varsha
+                        leave++; // varsha
+                        break; // varsha
+
                     case "LOP":
                     case "Absent":
                         absent++;
@@ -5417,6 +5439,9 @@ namespace EmployeeManagementSystem.Services
                         "Present" => "Present",
                         "Late" => "Late",
                         "Half Day" => "Half Day",
+                        "OL" => "Leave", // varsha
+                        "On Leave" => "Leave", // varsha
+                        "L" => "Leave", // varsha
                         "LOP" => "Loss Of Pay",
                         "MC" => "Missed Checkout",
                         "LMC" => "Late Missed Checkout",
@@ -5729,7 +5754,7 @@ namespace EmployeeManagementSystem.Services
                     cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#E5E7EB");
                     cell.Value = "W";
                     break;
-    
+
                 case "H":
                 case "Holiday":
                     cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#DCEBFF");

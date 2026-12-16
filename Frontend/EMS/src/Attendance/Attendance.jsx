@@ -2,8 +2,13 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import AppMonthPicker from "../components/AppMonthPicker";
 import AttendanceTable from "./AttendanceTable";
+import AttendanceMismatchSection from "./AttendanceMismatchSection";
 import FaceManagementSection from "./FaceManagementSection";
-import { hasRole, isAdmin, isSuperAdmin } from "../utils/authorization";
+// import { hasPermission } from "../utils/authorization";
+
+import { usePermissionScope } from "../context/usePermissionScope";
+import { hasPermission, isSuperAdmin } from "../utils/authorization";
+ 
 import useDebouncedValue from "../hooks/useDebouncedValue";
 import "./AttendanceTable.css";
 
@@ -16,7 +21,8 @@ const ATTENDANCE_TABS = [
   "On Leave",
   "Loss Of Pay",
   "Missed Checkout",
-  "Late & Missed Checkout"
+  "Late & Missed Checkout",
+  "Mismatch"
 ];
 
 const normalizeStatusQueryValue = (value) => {
@@ -70,6 +76,10 @@ const normalizeStatusQueryValue = (value) => {
     return "Late & Missed Checkout";
   }
 
+  if (["mismatch", "location mismatch"].includes(normalizedValue)) {
+    return "Mismatch";
+  }
+
   return "";
 };
 
@@ -94,7 +104,30 @@ const getInitialAttendanceState = (searchString) => {
 function Attendance() {
 
   const location = useLocation();
-  const canManageFaces = isAdmin() || isSuperAdmin() || hasRole("hr", "hradmin");
+  // const canManageFaces = hasPermission("Attendance", "canView");
+
+  const {
+    canAccessModule,
+    canViewModule,
+    getPermissionForModule,
+  } = usePermissionScope();
+  const attendancePermission = getPermissionForModule?.("Attendance");
+  const canManageFaces = Boolean(
+    isSuperAdmin() ||
+    canViewModule?.("Attendance") ||
+    canAccessModule?.("Attendance") ||
+    (attendancePermission &&
+      (attendancePermission.canAccess ||
+        attendancePermission.canView ||
+        attendancePermission.canAdd ||
+        attendancePermission.canEdit ||
+        attendancePermission.canDelete ||
+        attendancePermission.canApprove)) ||
+    hasPermission("Attendance")
+  );
+ 
+ 
+ 
 
   const [viewMode, setViewMode] = useState(
     () =>
@@ -288,7 +321,11 @@ function Attendance() {
             <input
               className="attendance-search"
               type="text"
-              placeholder="Search by name, email, or ID..."
+              placeholder={
+                filter === "Mismatch"
+                  ? "Search by name, ID, or reason..."
+                  : "Search by name, email, or ID..."
+              }
               value={search}
               onChange={(e) =>
                 setSearch(e.target.value)
@@ -321,16 +358,20 @@ function Attendance() {
 
           {/* ================= TABLE ================= */}
 
-          <AttendanceTable
-            viewMode={String(viewMode)
-              .trim()
-              .toLowerCase()}
-            filter={filter}
-            search={debouncedSearch}
-            month={month}
-            year={year}
-            selectedDate={selectedDate}
-          />
+          {filter === "Mismatch" ? (
+            <AttendanceMismatchSection search={debouncedSearch} />
+          ) : (
+            <AttendanceTable
+              viewMode={String(viewMode)
+                .trim()
+                .toLowerCase()}
+              filter={filter}
+              search={debouncedSearch}
+              month={month}
+              year={year}
+              selectedDate={selectedDate}
+            />
+          )}
         </>
       )}
 

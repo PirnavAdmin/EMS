@@ -3041,5 +3041,286 @@
   }
 }
 
+/* ================= ATTENDANCE MISMATCH ================= */
+.attendance-mismatch-wrapper .attendance-daily-table {
+  min-width: 820px;
+  table-layout: fixed;
+}
+
+.attendance-mismatch-table thead th:nth-child(1),
+.attendance-mismatch-table tbody td:nth-child(1) {
+  width: 22%;
+  text-align: left;
+}
+
+.attendance-mismatch-table thead th:nth-child(2),
+.attendance-mismatch-table tbody td:nth-child(2) {
+  width: 24%;
+  text-align: left;
+}
+
+.attendance-mismatch-table thead th:nth-child(3),
+.attendance-mismatch-table tbody td:nth-child(3) {
+  width: 13%;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.attendance-mismatch-table thead th:nth-child(4),
+.attendance-mismatch-table tbody td:nth-child(4) {
+  width: 11%;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.attendance-mismatch-table thead th:nth-child(5),
+.attendance-mismatch-table tbody td:nth-child(5) {
+  width: 30%;
+  min-width: 270px;
+  text-align: center;
+}
+
+.attendance-mismatch-employee-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.attendance-mismatch-reason-trigger {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.attendance-mismatch-reason-text {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.attendance-mismatch-reason-trigger:hover .attendance-mismatch-reason-text,
+.attendance-mismatch-reason-trigger:focus-visible .attendance-mismatch-reason-text {
+  text-decoration: underline;
+}
+
+.attendance-mismatch-reason-trigger:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.attendance-mismatch-date-cell,
+.attendance-mismatch-distance-cell {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--attendance-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.attendance-mismatch-action-cell {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.attendance-mismatch-btn {
+  min-width: 82px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--button-shadow);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.attendance-mismatch-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+  filter: saturate(0.75);
+}
+
+.attendance-mismatch-btn-approve {
+  background: var(--surface-success-soft);
+  color: var(--theme-success-strong);
+}
+
+.attendance-mismatch-btn-approve:hover:not(:disabled) {
+  border-color: var(--theme-success-strong);
+  transform: translateY(-1px);
+  box-shadow: none;
+}
+
+.attendance-mismatch-btn-reject {
+  background: var(--surface-danger-soft);
+  color: var(--theme-danger-strong);
+}
+
+.attendance-mismatch-btn-reject:hover:not(:disabled) {
+  border-color: var(--theme-danger-strong);
+  transform: translateY(-1px);
+  box-shadow: none;
+}
+
+.attendance-mismatch-btn-warning {
+  background: var(--surface-warning-soft);
+  color: var(--theme-warning-strong);
+}
+
+.attendance-mismatch-btn-warning:hover:not(:disabled) {
+  border-color: var(--theme-warning-strong);
+  transform: translateY(-1px);
+  box-shadow: none;
+}
+
+.attendance-mismatch-retry-btn {
+  margin-left: 8px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--attendance-border);
+  background: var(--attendance-card);
+  color: var(--primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.attendance-mismatch-modal {
+  max-width: 560px;
+}
+
+.attendance-mismatch-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.attendance-mismatch-full-reason-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.attendance-mismatch-full-reason-label {
+  color: var(--attendance-muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.attendance-mismatch-full-reason-box {
+  padding: 14px 16px;
+  border: 1px solid var(--attendance-border);
+  border-radius: 14px;
+  background: var(--attendance-summary);
+  color: var(--attendance-text);
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.attendance-mismatch-confirm-message {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--attendance-text);
+}
+
+.attendance-mismatch-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid var(--attendance-border);
+}
+
+.attendance-mismatch-close-btn {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 1px solid var(--theme-danger);
+  background: var(--theme-danger);
+  color: var(--theme-on-primary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.attendance-mismatch-close-btn:hover {
+  background: var(--theme-danger-strong);
+  border-color: var(--theme-danger-strong);
+}
+
+.attendance-mismatch-confirm-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--attendance-border);
+}
+
+.attendance-mismatch-confirm-actions .attendance-mismatch-btn,
+.attendance-mismatch-confirm-actions .attendance-mismatch-cancel-btn {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+}
+
+.attendance-mismatch-cancel-btn {
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 1px solid var(--attendance-border);
+  background: var(--attendance-summary);
+  color: var(--attendance-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.attendance-mismatch-cancel-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 576px) {
+  .attendance-mismatch-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 
 

@@ -9,5 +9,6 @@ namespace EmployeeManagementSystem.DTOs // varsha
         public string? Reason { get; set; } // varsha
         public string Date { get; set; } = string.Empty; // varsha
         public string? Distance { get; set; } // varsha
+        public bool WarningSent { get; set; } // varsha
     } // varsha
 } // varsha

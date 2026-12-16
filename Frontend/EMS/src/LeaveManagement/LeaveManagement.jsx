@@ -11,7 +11,6 @@ import { hasApprovePermission, isAdmin } from "../utils/authorization";
 import { FaChevronDown, FaFilter, FaPaperclip } from "react-icons/fa";
 import {
   getAllLeaveRequests,
-  getLeaveMismatchRequests,
   getWfhRequests,
   revokeLeaveApproval,
   revokeWfhApproval,
@@ -25,35 +24,6 @@ const getLocalDateKey = (date) =>
     String(date.getMonth() + 1).padStart(2, "0"),
     String(date.getDate()).padStart(2, "0")
   ].join("-");
-
-const formatMismatchDate = (value) => {
-  const parsedDate = parseDate(value);
-
-  if (!parsedDate) {
-    return "-";
-  }
-
-  const isoDateMatch = String(value ?? "")
-    .trim()
-    .match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T|\s)/);
-
-  if (isoDateMatch) {
-    const [, yearValue, monthValue, dayValue] = isoDateMatch;
-    const year = Number(yearValue);
-    const month = Number(monthValue);
-    const day = Number(dayValue);
-
-    if (
-      parsedDate.getFullYear() !== year ||
-      parsedDate.getMonth() !== month - 1 ||
-      parsedDate.getDate() !== day
-    ) {
-      return "-";
-    }
-  }
-
-  return formatDate(parsedDate);
-};
 
 function LeaveManagement() {
   const [filter, setFilter] = useState("All");
@@ -70,10 +40,6 @@ function LeaveManagement() {
   const [employeeBalanceLoading, setEmployeeBalanceLoading] = useState("");
   const [employeeHistoryLoading, setEmployeeHistoryLoading] = useState(false);
   const [wfhData, setWfhData] = useState([]);
-  const [mismatchData, setMismatchData] = useState([]);
-  const [mismatchLoading, setMismatchLoading] = useState(false);
-  const [mismatchError, setMismatchError] = useState("");
-  const [mismatchRequestVersion, setMismatchRequestVersion] = useState(0);
   const [searchQuery, setSearchQuery] = useState(""); // ✅ NEW: Search state
   const [todayDateKey, setTodayDateKey] = useState(() =>
     getLocalDateKey(new Date())
@@ -87,8 +53,7 @@ function LeaveManagement() {
     "Approved",
     "Rejected",
     "Leave",
-    "WFH",
-    "Mismatch"];
+    "WFH"];
 
   const getToken = useCallback(
     () => localStorage.getItem("token") || sessionStorage.getItem("token"),
@@ -432,52 +397,6 @@ function LeaveManagement() {
 
     fetchAllRequests();
   }, []);
-
-  useEffect(() => {
-    if (filter !== "Mismatch") {
-      return undefined;
-    }
-
-    let isCurrentRequest = true;
-    setMismatchLoading(true);
-    setMismatchError("");
-    setMismatchData([]);
-
-    const fetchMismatchRequests = async () => {
-      try {
-        const response = await getLeaveMismatchRequests({
-          cacheTTL: 0,
-          headers: {
-            Authorization: `Bearer ${getToken()}`
-          }
-        });
-        const records = Array.isArray(response.data)
-          ? response.data
-          : extractCollection(response.data);
-
-        if (isCurrentRequest) {
-          setMismatchData(records);
-        }
-      } catch (error) {
-        console.error("Failed to load mismatch leave records:", error);
-
-        if (isCurrentRequest) {
-          setMismatchData([]);
-          setMismatchError("Unable to load mismatch records. Please try again.");
-        }
-      } finally {
-        if (isCurrentRequest) {
-          setMismatchLoading(false);
-        }
-      }
-    };
-
-    void fetchMismatchRequests();
-
-    return () => {
-      isCurrentRequest = false;
-    };
-  }, [filter, getToken, mismatchRequestVersion]);
 
   useEffect(() => {
     const now = new Date();
@@ -875,7 +794,7 @@ function LeaveManagement() {
       normalizeRequestRecord(item, "WFH", index)
     )], (item) => item.appliedDate);
 
-  const filteredLeaves = filter === "Mismatch" ? [] : combinedData.filter((item) => {
+  const filteredLeaves = combinedData.filter((item) => {
     const itemStatus = normalizeStatusToken(item.status);
     const itemLeaveType = normalizeLeaveType(item.leaveType);
     let matchesFilter = true;
@@ -914,26 +833,15 @@ function LeaveManagement() {
       item.requestType].
       some((value) => normalizeText(value).includes(normalizedSearch));
   });
-  const normalizedMismatchSearch = normalizeText(searchQuery);
-  const filteredMismatchRecords = mismatchData.filter((record) =>
-    !normalizedMismatchSearch || [
-      record.employeeName,
-      record.employeeId,
-      record.reason,
-      record.distance
-    ].some((value) => normalizeText(value).includes(normalizedMismatchSearch))
-  );
-  const visibleRecords =
-    filter === "Mismatch" ? filteredMismatchRecords : filteredLeaves;
   const totalPages = Math.ceil(
-    visibleRecords.length / ROWS_PER_PAGE
+    filteredLeaves.length / ROWS_PER_PAGE
   );
 
   const startIndex =
     (currentPage - 1) * ROWS_PER_PAGE;
 
   const paginatedLeaves =
-    visibleRecords.slice(
+    filteredLeaves.slice(
       startIndex,
       startIndex + ROWS_PER_PAGE
     );
@@ -1041,14 +949,7 @@ function LeaveManagement() {
               key={tab}
               type="button"
               className={filter === tab ? "leave-filter-tab is-active" : "leave-filter-tab"}
-              onClick={() => {
-                if (tab === "Mismatch" && filter !== "Mismatch") {
-                  setMismatchData([]);
-                  setMismatchError("");
-                  setMismatchLoading(true);
-                }
-                setFilter(tab);
-              }}
+              onClick={() => setFilter(tab)}
               aria-pressed={filter === tab}>
               {tab}
             </button>
@@ -1058,94 +959,23 @@ function LeaveManagement() {
 
       {/* TABLE */}
 
-      {filter === "Mismatch" && mismatchLoading ? (
-        <TableSkeleton
-          rows={5}
-          columns={[
-            { width: "310px", type: "text", headerWidth: "58%" },
-            { width: "minmax(260px, 1fr)", type: "text", headerWidth: "62%" },
-            { width: "160px", type: "text", headerWidth: "54%" },
-            { width: "150px", type: "text", headerWidth: "54%" }
-          ]}
-        />
-      ) : (
-      <div className={`leave-table${filter === "Mismatch" ? " leave-table-mismatch" : ""}`}>
+      <div className="leave-table">
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
-                {filter === "Mismatch" ? (
-                  <>
-                    <th>EMPLOYEE</th>
-                    <th>REASON</th>
-                    <th>DATE</th>
-                    <th>DISTANCE</th>
-                  </>
-                ) : (
-                  <>
-                    <th>EMPLOYEE</th>
-                    <th>LEAVE TYPE</th>
-                    <th>DURATION</th>
-                    <th>DAYS</th>
-                    <th>REASON</th>
-                    <th>STATUS</th>
-                    <th>ACTIONS</th>
-                  </>
-                )}
+                <th>EMPLOYEE</th>
+                <th>LEAVE TYPE</th>
+                <th>DURATION</th>
+                <th>DAYS</th>
+                <th>REASON</th>
+                <th>STATUS</th>
+                <th>ACTIONS</th>
               </tr>
             </thead>
             <tbody>
 
-              {filter === "Mismatch" ? (
-                mismatchError ? (
-                  <tr>
-                    <td colSpan={4} role="alert" style={{ textAlign: "center", padding: "20px" }}>
-                      {mismatchError}{" "}
-                      <button
-                        type="button"
-                        onClick={() => setMismatchRequestVersion((version) => version + 1)}
-                      >
-                        Retry
-                      </button>
-                    </td>
-                  </tr>
-                ) : filteredMismatchRecords.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} style={{ textAlign: "center", padding: "20px" }}>
-                      {searchQuery ? "No matching records found" : "No mismatch records found"}
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedLeaves.map((record) => {
-                    const reasonIsEmpty =
-                      record.reason == null || String(record.reason).trim() === "";
-                    const reasonText = reasonIsEmpty ? "-" : record.reason;
-                    const distanceIsEmpty =
-                      record.distance == null || String(record.distance).trim() === "";
-                    const distanceText = distanceIsEmpty ? "-" : record.distance;
-
-                    return (
-                      <tr key={record.id}>
-                        <td className="leave-employee-cell">
-                          <div className="leave-employee-content">
-                            <strong className="leave-employee-name">
-                              {record.employeeName || "-"}
-                            </strong>
-                            <span className="leave-employee-id">
-                              {record.employeeId || "-"}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="leave-reason-cell" title={String(reasonText)}>
-                          <span className="leave-reason-text">{reasonText}</span>
-                        </td>
-                        <td>{formatMismatchDate(record.date)}</td>
-                        <td>{distanceText}</td>
-                      </tr>
-                    );
-                  })
-                )
-              ) : filteredLeaves.length === 0 ?
+              {filteredLeaves.length === 0 ?
                 <tr>
                   <td colSpan="7" style={{ textAlign: "center", padding: "20px" }}>
                     {searchQuery ? "No matching records found" : "No leave records found"}
@@ -1262,16 +1092,15 @@ function LeaveManagement() {
           </table>
         </div>
       </div>
-      )}
 
       {/* PAGINATION */}
 
       <AppPagination
-        totalItems={visibleRecords.length}
+        totalItems={filteredLeaves.length}
         currentPage={currentPage}
         pageSize={ROWS_PER_PAGE}
         onPageChange={setCurrentPage}
-        itemLabel={filter === "Mismatch" ? "mismatch records" : "leave requests"} />
+        itemLabel="leave requests" />
 
       {/* APPROVAL MODAL */}
 

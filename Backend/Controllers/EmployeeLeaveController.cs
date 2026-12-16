@@ -339,6 +339,86 @@ public class EmployeeLeaveController : ControllerBase
         return await _service.GetAllLocationMismatches(User); // varsha
     } // varsha
 
+    // varsha - Approve an attendance location mismatch record and keep normal attendance
+    [Authorize] // varsha
+    [HttpPut("mismatch/{id:int}/approve")] // varsha
+    public async Task<IActionResult> ApproveLocationMismatch(int id) // varsha
+    { // varsha
+        var existingAttendance = await _context.Attendance.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id); // varsha
+        var oldValues = existingAttendance != null ? new // varsha
+        { // varsha
+            existingAttendance.LocationStatus, // varsha
+            existingAttendance.Status // varsha
+        } : null; // varsha
+
+        var result = await _service.ApproveLocationMismatch(id, User); // varsha
+
+        if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 }) // varsha
+        { // varsha
+            await _auditLogService.LogUpdateAsync( // varsha
+                module: "LeaveManagement", // varsha
+                entityName: "AttendanceLocationMismatch", // varsha
+                entityId: id.ToString(), // varsha
+                description: $"Approved attendance location mismatch {id}", // varsha
+                oldValues: oldValues, // varsha
+                newValues: new { LocationStatus = "APPROVED" }, // varsha
+                user: User); // varsha
+        } // varsha
+
+        return result; // varsha
+    } // varsha
+
+    // varsha - Reject an attendance location mismatch record and update attendance to Leave
+    [Authorize] // varsha
+    [HttpPut("mismatch/{id:int}/reject")] // varsha
+    public async Task<IActionResult> RejectLocationMismatch(int id) // varsha
+    { // varsha
+        var existingAttendance = await _context.Attendance.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id); // varsha
+        var oldValues = existingAttendance != null ? new // varsha
+        { // varsha
+            existingAttendance.LocationStatus, // varsha
+            existingAttendance.Status // varsha
+        } : null; // varsha
+
+        var result = await _service.RejectLocationMismatch(id, User); // varsha
+
+        if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 }) // varsha
+        { // varsha
+            await _auditLogService.LogUpdateAsync( // varsha
+                module: "LeaveManagement", // varsha
+                entityName: "AttendanceLocationMismatch", // varsha
+                entityId: id.ToString(), // varsha
+                description: $"Rejected attendance location mismatch {id} and updated attendance to Leave", // varsha
+                oldValues: oldValues, // varsha
+                newValues: new { LocationStatus = "REJECTED", Status = "OL" }, // varsha
+                user: User); // varsha
+        } // varsha
+
+        return result; // varsha
+    } // varsha
+
+    // varsha - Send warning email to employee for an attendance location mismatch
+    [Authorize] // varsha
+    [HttpPost("mismatch/{id:int}/warning")] // varsha
+    public async Task<IActionResult> SendLocationMismatchWarning(int id) // varsha
+    { // varsha
+        var result = await _service.SendLocationMismatchWarning(id, User); // varsha
+
+        if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 }) // varsha
+        { // varsha
+            await _auditLogService.LogActionAsync( // varsha
+                action: "LocationMismatchWarning", // varsha
+                module: "LeaveManagement", // varsha
+                entityName: "AttendanceLocationMismatch", // varsha
+                entityId: id.ToString(), // varsha
+                description: $"Sent location mismatch warning email for attendance record {id}", // varsha
+                statusCode: 200, // varsha
+                user: User); // varsha
+        } // varsha
+
+        return result; // varsha
+    } // varsha
+
     //[Authorize]
     //[Permission(ModuleIds.UserLeaveManagement, PermissionAction.View)]
 

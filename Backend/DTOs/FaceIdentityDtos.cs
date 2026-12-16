@@ -10,6 +10,7 @@ namespace EmployeeManagementSystem.DTOs
         public int RegisteredFaces { get; set; }
         public int NotRegisteredFaces { get; set; }
         public int NeedsReRegistration { get; set; }
+
     }
 
     public class FaceIdentityQueryDto
@@ -89,6 +90,8 @@ namespace EmployeeManagementSystem.DTOs
     {
         public DateTime? Date { get; set; }
         public string? Search { get; set; }
+        public string? Status { get; set; }
+        public string? Department { get; set; }
         public int PageNumber { get; set; } = 1;
         public int PageSize { get; set; } = 10;
     }
@@ -97,15 +100,38 @@ namespace EmployeeManagementSystem.DTOs
     {
         public string EmployeeId { get; set; } = string.Empty;
         public string EmployeeName { get; set; } = string.Empty;
+
+        public string? Department { get; set; }
+
+        public string? Status { get; set; }
+        public string? AttendanceStatus { get; set; }
+
         public string? RegisteredFaceImageUrl { get; set; }
         public string? CheckInImageUrl { get; set; }
         public string? CheckOutImageUrl { get; set; }
+
+        public DateTime? CheckInTime { get; set; }
+        public DateTime? CheckOutTime { get; set; }
+
+        public DateTime? RegisteredAt { get; set; }
+        public DateTime? LastVerifiedAt { get; set; }
+
+        public int FailureCount { get; set; }
+
+        public bool AllowAlternativeAttendance { get; set; }
+        public string? AlternativeAttendanceReason { get; set; }
     }
 
     public class AttendanceFaceOverviewPagedDto
     {
         public string Date { get; set; } = string.Empty;
-        public IReadOnlyList<AttendanceFaceOverviewItemDto> Items { get; set; } = Array.Empty<AttendanceFaceOverviewItemDto>();
+
+        public IReadOnlyList<AttendanceFaceOverviewItemDto> Items { get; set; }
+            = Array.Empty<AttendanceFaceOverviewItemDto>();
+
+        public IReadOnlyList<string> Departments { get; set; }
+            = Array.Empty<string>();
+
         public int TotalCount { get; set; }
         public int PageNumber { get; set; }
         public int PageSize { get; set; }

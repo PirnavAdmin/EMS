@@ -93,6 +93,7 @@ namespace EmployeeManagementSystem.DTOs
         public string? AlternativeAttendanceReason { get; set; }
         public DateTime? RevokedAt { get; set; }
         public string? RevocationReason { get; set; }
+        public string? RegisteredFaceImageUrl { get; set; }
     }
 
     public class AdminReRegisterFaceRequest

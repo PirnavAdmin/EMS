@@ -36,6 +36,12 @@ public interface IEmployeeLeaveService
 
     Task<IActionResult> GetAllLocationMismatches(ClaimsPrincipal user); // varsha
 
+    Task<IActionResult> ApproveLocationMismatch(int id, ClaimsPrincipal user); // varsha
+
+    Task<IActionResult> RejectLocationMismatch(int id, ClaimsPrincipal user); // varsha
+
+    Task<IActionResult> SendLocationMismatchWarning(int id, ClaimsPrincipal user); // varsha
+
     Task<IActionResult> GetMyWFH(ClaimsPrincipal user);
     Task<IActionResult> MailAction(
 int leaveId,

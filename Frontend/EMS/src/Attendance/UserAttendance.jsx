@@ -754,7 +754,7 @@ function UserAttendance() {
     if (["absent", "a"].includes(value)) return "absent";
     if (["late", "l"].includes(value)) return "late";
     if (["halfday", "hd"].includes(value)) return "halfday";
-    if (["onleave", "ol"].includes(value)) return "leave";
+    if (["onleave", "ol", "leave"].includes(value)) return "leave";
     if (["weekend", "w"].includes(value)) return "weekend";
     if (["weeklyoff", "weeklyoffday"].includes(value.replace(/[\s_-]/g, ""))) return "weekly-off";
     if (["lossofpay", "lop"].includes(value)) return "lop";

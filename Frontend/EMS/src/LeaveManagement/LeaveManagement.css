@@ -764,7 +764,8 @@ body {
 }
 
 .approve-btn,
-.reject-btn {
+.reject-btn,
+.warning-btn {
   min-width: 100px !important;
   height: 42px !important;
   min-height: 42px !important;
@@ -820,7 +821,8 @@ body {
 }
 
 .approve-btn:disabled,
-.reject-btn:disabled {
+.reject-btn:disabled,
+.warning-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
   transform: none;
@@ -838,6 +840,20 @@ body {
   background: var(--surface-danger-soft);
   border-color: var(--theme-danger-strong);
   color: var(--theme-danger-strong);
+  transform: translateY(-1px);
+  box-shadow: none;
+}
+
+.warning-btn {
+  background: var(--surface-warning-soft);
+  border: 1px solid var(--border-soft);
+  color: var(--theme-warning-strong);
+}
+
+.warning-btn:hover:not(:disabled) {
+  background: var(--surface-warning-soft);
+  border-color: var(--theme-warning-strong);
+  color: var(--theme-warning-strong);
   transform: translateY(-1px);
   box-shadow: none;
 }
@@ -1051,6 +1067,7 @@ body {
 
 .leave-approval-actions .approve-btn,
 .leave-approval-actions .reject-btn,
+.leave-approval-actions .warning-btn,
 .leave-approval-actions .leave-action-cancel-btn {
   width: 100% !important;
   min-width: 0 !important;
@@ -2550,41 +2567,6 @@ body {
 .leave-attachment-btn:hover {
   background: #e8f7f6;
   color: #0f7773;
-}
-
-.page-shell .leave-table.leave-table-mismatch .table-scroll > table {
-  width: 100%;
-  min-width: 100%;
-  table-layout: fixed;
-}
-
-.leave-table-mismatch th,
-.leave-table-mismatch td {
-  width: auto !important;
-  min-width: 0 !important;
-  max-width: none !important;
-}
-
-.leave-table-mismatch th:nth-child(1),
-.leave-table-mismatch td:nth-child(1) {
-  width: 30% !important;
-}
-
-.leave-table-mismatch th:nth-child(2),
-.leave-table-mismatch td:nth-child(2) {
-  width: 32% !important;
-}
-
-.leave-table-mismatch th:nth-child(3),
-.leave-table-mismatch td:nth-child(3) {
-  width: 19% !important;
-  white-space: nowrap;
-}
-
-.leave-table-mismatch th:nth-child(4),
-.leave-table-mismatch td:nth-child(4) {
-  width: 19% !important;
-  white-space: nowrap;
 }
 
 @media (max-width: 1024px) {
