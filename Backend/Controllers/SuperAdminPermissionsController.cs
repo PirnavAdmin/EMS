@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EmployeeManagementSystem.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     public class SuperAdminPermissionsController : ControllerBase
@@ -26,6 +27,7 @@ namespace EmployeeManagementSystem.Controllers
         // ============================================================
         // GET MODULE PERMISSIONS FOR AN ORGANIZATION (SuperAdmin Only)
         // ============================================================
+        [Authorize(Roles = "SuperAdmin")]
         [HttpGet("{orgCode}")]
         public async Task<IActionResult> GetPermissions(string orgCode)
         {
@@ -55,6 +57,7 @@ namespace EmployeeManagementSystem.Controllers
         // ============================================================
         // TOGGLE MODULE PERMISSION (SuperAdmin Only)
         // ============================================================
+        [Authorize(Roles = "SuperAdmin")]
         [HttpPost("{orgCode}/toggle")]
         public async Task<IActionResult> TogglePermission(string orgCode, [FromBody] ToggleModulePermissionDto dto)
         {
@@ -186,13 +189,15 @@ namespace EmployeeManagementSystem.Controllers
                 .ToListAsync();
 
             var modules = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-            foreach (var permission in rawPermissions)
+            var groupedPermissions = rawPermissions
+                .Where(p => !string.IsNullOrWhiteSpace(p.ModuleKey))
+                .GroupBy(p => p.ModuleKey.Trim().ToUpperInvariant());
+
+            foreach (var group in groupedPermissions)
             {
-                var key = (permission.ModuleKey ?? string.Empty).Trim().ToUpperInvariant();
-                if (!string.IsNullOrEmpty(key))
-                {
-                    modules[key] = permission.IsEnabled;
-                }
+                var distinctValues = group.Select(g => g.IsEnabled).Distinct().ToList();
+                // Fail closed if conflicting duplicate rows exist for the same module key
+                modules[group.Key] = distinctValues.Count == 1 && distinctValues[0];
             }
 
             modules["HRMS"] = true;

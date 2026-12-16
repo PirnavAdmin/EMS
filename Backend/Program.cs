@@ -4,8 +4,10 @@ using Amazon.S3;
 using EmployeeManagementSystem.Authorization;
 using EmployeeManagementSystem.BackgroundService.Logistics;
 using EmployeeManagementSystem.BackgroundServices;
+using EmployeeManagementSystem.BackgroundServices.Logistics;
 using EmployeeManagementSystem.Controllers;
 using EmployeeManagementSystem.Data;
+using EmployeeManagementSystem.Data.Logistics;
 using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.HostedServices;
 using EmployeeManagementSystem.Interfaces;
@@ -95,49 +97,62 @@ var firebaseCredentialsPath =
         ? null
         : "/run/secrets/firebase-admin.json");
 
-if (string.IsNullOrWhiteSpace(firebaseCredentialsPath))
+if (builder.Environment.IsDevelopment() &&
+    (string.IsNullOrWhiteSpace(firebaseCredentialsPath) || !File.Exists(firebaseCredentialsPath)))
 {
-    throw new InvalidOperationException(
-        "Firebase credentials path is not configured.");
-}
-
-if (!File.Exists(firebaseCredentialsPath))
-{
-    throw new FileNotFoundException(
-        "Firebase service account file not found.",
-        firebaseCredentialsPath);
-}
-
-try
-{
-    // Reuse an existing Firebase app, or initialize it.
-    var firebaseApp = FirebaseApp.DefaultInstance
-        ?? FirebaseApp.Create(new AppOptions
-        {
-            Credential = GoogleCredential.FromFile(
-                firebaseCredentialsPath),
-            ProjectId = firebaseProjectId
-        });
-
-    // Get messaging instance for the initialized app.
-    var messaging = FirebaseMessaging.GetMessaging(firebaseApp);
-
-    // Register Firebase Messaging with dependency injection.
-    builder.Services.AddSingleton<FirebaseMessaging>(messaging);
-
     Console.WriteLine(
-        $"[Firebase] Initialized successfully: {firebaseProjectId}");
+        "[Firebase] Warning: Credentials file is missing or unconfigured in Development. Skipping Firebase initialization; push notifications are unavailable in this local run.");
 }
-catch (Exception ex)
+else
 {
-    throw new InvalidOperationException(
-        "Firebase initialization failed. Check the service account configuration.",
-        ex);
+    if (string.IsNullOrWhiteSpace(firebaseCredentialsPath))
+    {
+        throw new InvalidOperationException(
+            "Firebase credentials path is not configured.");
+    }
+
+    if (!File.Exists(firebaseCredentialsPath))
+    {
+        throw new FileNotFoundException(
+            "Firebase service account file not found.",
+            firebaseCredentialsPath);
+    }
+
+    try
+    {
+        // Reuse an existing Firebase app, or initialize it.
+        var firebaseApp = FirebaseApp.DefaultInstance
+            ?? FirebaseApp.Create(new AppOptions
+            {
+                Credential = GoogleCredential.FromFile(
+                    firebaseCredentialsPath),
+                ProjectId = firebaseProjectId
+            });
+
+        // Get messaging instance for the initialized app.
+        var messaging = FirebaseMessaging.GetMessaging(firebaseApp);
+
+        // Register Firebase Messaging with dependency injection.
+        builder.Services.AddSingleton<FirebaseMessaging>(messaging);
+
+        Console.WriteLine(
+            $"[Firebase] Initialized successfully: {firebaseProjectId}");
+    }
+    catch (Exception ex)
+    {
+        throw new InvalidOperationException(
+            "Firebase initialization failed. Check the service account configuration.",
+            ex);
+    }
 }
 
 // ================= SERVICES =================
 
 builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
+    })
     .ConfigureApiBehaviorOptions(options => {
         options.SuppressModelStateInvalidFilter = true;
     });
@@ -382,6 +397,59 @@ builder.Services.AddScoped<IComplianceService, ComplianceService>();
 builder.Services.AddScoped<ILogisticsExpiryAlertService, LogisticsExpiryAlertService>();
 builder.Services.AddScoped<IDispatchEligibilityService, DispatchEligibilityService>();
 builder.Services.AddHostedService<LogisticsExpiryAlertHostedService>();
+
+// TypeFilterAttribute (PermissionAttribute) instantiates PermissionFilter via ObjectFactory.
+
+// ================= LOGISTICS MODULE (BATCH 1) =================
+builder.Services.AddScoped<ILogisticsTenantContextAccessor, LogisticsTenantContextAccessor>();
+builder.Services.AddScoped<ILogisticsConnectionResolver, LogisticsConnectionResolver>();
+builder.Services.AddScoped<ILogisticsFeatureFlagService, LogisticsFeatureFlagService>();
+builder.Services.AddSingleton<ILogisticsDbContextFactory, LogisticsOpsDbContextFactory>();
+builder.Services.AddDbContext<LogisticsOpsDbContext>((serviceProvider, options) =>
+{
+    var tenantAccessor = serviceProvider.GetRequiredService<ILogisticsTenantContextAccessor>();
+    var tenantContext = tenantAccessor.Current
+        ?? throw new UnauthorizedAccessException("Validated Logistics tenant context is required before accessing LogisticsOpsDbContext.");
+
+    options.UseMySql(
+        tenantContext.ConnectionString,
+        serverVersion,
+        mysqlOptions =>
+        {
+            mysqlOptions.EnableRetryOnFailure(
+                maxRetryCount: 5,
+                maxRetryDelay: TimeSpan.FromSeconds(10),
+                errorNumbersToAdd: null);
+        });
+});
+builder.Services.AddScoped<ILogisticsDriverProfileService, LogisticsDriverProfileService>();
+builder.Services.AddScoped<ILogisticsVehicleService, LogisticsVehicleService>();
+builder.Services.AddScoped<ILogisticsCustomerService, LogisticsCustomerService>();
+builder.Services.AddScoped<ILogisticsLocationService, LogisticsLocationService>();
+builder.Services.AddScoped<ILogisticsRouteService, LogisticsRouteService>();
+builder.Services.AddScoped<ILogisticsRateCardService, LogisticsRateCardService>();
+
+// ================= LOGISTICS MODULE (BATCH 2: STEPS 3-6) =================
+builder.Services.AddScoped<BookingService>();
+builder.Services.AddScoped<IBookingService>(sp => sp.GetRequiredService<BookingService>());
+builder.Services.AddScoped<IBulkBookingImportService, BulkBookingImportService>();
+builder.Services.AddScoped<IConsignmentService, ConsignmentService>();
+builder.Services.AddScoped<ITripStatusWorkflow, TripStatusWorkflow>();
+builder.Services.AddScoped<ITripService, TripService>();
+builder.Services.AddScoped<IDriverMobileService, DriverMobileService>();
+
+// ================= LOGISTICS MODULE (BATCH 3: STEPS 7-9) =================
+builder.Services.AddScoped<ILiveTrackingService, LiveTrackingService>();
+builder.Services.AddSingleton<IPodMediaStorage, PodMediaStorageService>();
+builder.Services.AddScoped<ILogisticsTicketAdapter, LogisticsTicketAdapter>();
+builder.Services.AddScoped<IPodAndSyncService, PodAndSyncService>();
+builder.Services.AddScoped<LogisticsStaleGpsJob>();
+
+// ================= LOGISTICS MODULE (BATCH 4: STEPS 10-12) =================
+builder.Services.AddScoped<IWarehouseInboundService, WarehouseInboundService>();
+builder.Services.AddScoped<IInventoryControlService, InventoryControlService>();
+builder.Services.AddScoped<ILogisticsDocumentService, LogisticsDocumentService>();
+builder.Services.AddScoped<IOpsQueryService, OpsQueryService>();
                               // ================= CORS =================
 
 var configuredCorsOrigins = builder.Configuration
@@ -595,6 +663,13 @@ app.UseHangfireDashboard("/hangfire");
 app.UseAuthentication();
 
 app.UseAuthorization();
+
+app.UseMiddleware<LogisticsTenantMiddleware>();
+
+RecurringJob.AddOrUpdate<LogisticsStaleGpsJob>(
+    "logistics-stale-gps-detector",
+    job => job.ExecuteAsync(15, CancellationToken.None),
+    Cron.MinuteInterval(5));
 
 app.MapControllers();
 

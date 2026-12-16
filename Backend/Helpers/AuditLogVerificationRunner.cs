@@ -670,6 +670,11 @@ namespace EmployeeManagementSystem.Helpers
                 });
             }
 
+            public Task<object> GetModuleCatalogAsync()
+            {
+                return Task.FromResult<object>(Array.Empty<object>());
+            }
+
             public Task<string> SavePermissions(SaveAdminPermissionDto dto)
             {
                 var auditLogMod = dto.Modules.FirstOrDefault(m => m.ModuleId == ModuleIds.AuditLogs);

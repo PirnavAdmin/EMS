@@ -30,7 +30,7 @@ namespace EmployeeManagementSystem.Services
             {
                 orgCode = await _masterDb.Organizations
                     .AsNoTracking()
-                    .Where(o => o.Id == organizationId.Value && !o.IsDeleted)
+                    .Where(o => o.Id == organizationId.Value && !o.IsDeleted && o.Status == "Active")
                     .Select(o => o.OrganizationCode)
                     .FirstOrDefaultAsync();
             }
@@ -41,7 +41,11 @@ namespace EmployeeManagementSystem.Services
                 if (!string.IsNullOrWhiteSpace(currentOrgCode) &&
                     !string.Equals(currentOrgCode, "master", StringComparison.OrdinalIgnoreCase))
                 {
-                    orgCode = currentOrgCode;
+                    orgCode = await _masterDb.Organizations
+                        .AsNoTracking()
+                        .Where(o => o.OrganizationCode == currentOrgCode && !o.IsDeleted && o.Status == "Active")
+                        .Select(o => o.OrganizationCode)
+                        .FirstOrDefaultAsync();
                 }
             }
 
@@ -50,12 +54,16 @@ namespace EmployeeManagementSystem.Services
                 return false;
             }
 
-            return await _masterDb.OrganizationModulePermissions
+            var flags = await _masterDb.OrganizationModulePermissions
                 .AsNoTracking()
-                .AnyAsync(p =>
+                .Where(p =>
                     p.OrganizationCode.ToLower() == orgCode.ToLower() &&
-                    p.ModuleKey.ToUpper() == "LOGISTICS" &&
-                    p.IsEnabled);
+                    p.ModuleKey.ToUpper() == "LOGISTICS")
+                .Select(p => p.IsEnabled)
+                .ToListAsync();
+
+            // Fail closed when absent or when conflicting duplicate rows exist
+            return flags.Count > 0 && flags.All(isEnabled => isEnabled);
         }
 
         private async Task<string> ResolveRoleSuiteAsync(int? roleId, int? orgId)
