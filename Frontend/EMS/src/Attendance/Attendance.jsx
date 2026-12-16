@@ -128,7 +128,7 @@ function Attendance() {
       today.getMonth() + 1
     ).padStart(2, "0")}-${String(
       today.getDate()
-    ).padStart(2, "0")}`;
+      ).padStart(2, "0")}`;
   });
 
   const dailyDateOptions = useMemo(() => {
@@ -242,7 +242,7 @@ function Attendance() {
 
           </select>
 
-          {(viewMode === "daily" || viewMode === "face-management") && (
+          {viewMode === "daily" && (
             <select
               className="attendance-select"
               value={selectedDate}
@@ -280,7 +280,7 @@ function Attendance() {
       {/* ================= TOOLBAR & CONTENT ================= */}
 
       {viewMode === "face-management" && canManageFaces ? (
-        <FaceManagementSection selectedDate={selectedDate} />
+        <FaceManagementSection />
       ) : (
         <>
           <div className="attendance-toolbar">

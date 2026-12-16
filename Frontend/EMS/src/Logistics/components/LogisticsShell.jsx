@@ -4,7 +4,6 @@ import "./logistics.css";
 
 const LogisticsShell = ({
   moduleId,
-  showKicker = true,
   title,
   subtitle,
   icon = FaTruck,
@@ -21,9 +20,9 @@ const LogisticsShell = ({
             <Icon />
           </div>
           <div>
-            {showKicker && <div className="logistics-shell-kicker">
+            <div className="logistics-shell-kicker">
               Logistics Suite {moduleId ? `· Module #${moduleId}` : ""}
-            </div>}
+            </div>
             <h1 className="logistics-shell-title">{title}</h1>
             {subtitle && <p className="logistics-shell-subtitle">{subtitle}</p>}
           </div>

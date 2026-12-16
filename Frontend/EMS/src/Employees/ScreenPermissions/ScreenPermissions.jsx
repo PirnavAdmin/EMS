@@ -6,37 +6,33 @@ import { toastError, toastSuccess } from "../../components/common/Toast/toastSer
 import { extractCollection } from "../../utils/collections";
 import {
   getRolePermissionErrorMessage,
-  saveRolePermissions
-} from
-  "../../services/rolePermissionService";
+  saveRolePermissions } from
+"../../services/rolePermissionService";
 import {
   fetchUserPermissionsByEmployeeId,
   getUserPermissionErrorMessage,
-  saveUserPermissions
-} from
-  "../../services/permissionService";
+  saveUserPermissions } from
+"../../services/permissionService";
 import { fetchRolePermissionsByRoleName } from "../../services/rolePermissionService";
 import { getRoles } from "../../services/roleService";
 import { useAdminPermissions } from "../../context/AdminPermissionContext";
-import FaceIdentityPermissionRows from "../../components/permissions/FaceIdentityPermissionRows";
-import { buildGroupedPermissionRows } from "../../utils/faceIdentityPermissions";
 import { useTenantFeatures } from "../../context/TenantFeatureContext";
 import "./ScreenPermissions.css";
 
 const CORE_ACTIONS = [
-  { key: "canView", label: "View" },
-  { key: "canAdd", label: "Add" },
-  { key: "canEdit", label: "Edit" },
-  { key: "canDelete", label: "Delete" }];
+{ key: "canView", label: "View" },
+{ key: "canAdd", label: "Add" },
+{ key: "canEdit", label: "Edit" },
+{ key: "canDelete", label: "Delete" }];
 
 const EXTENDED_ACTIONS = [
-  { key: "canApprove", label: "Approve" },
-  { key: "canReject", label: "Reject" },
-  { key: "canAssign", label: "Assign" },
-  { key: "canDispatch", label: "Dispatch" },
-  { key: "canClose", label: "Close" },
-  { key: "canExport", label: "Export" },
-  { key: "canDownload", label: "Download" }];
+{ key: "canApprove", label: "Approve" },
+{ key: "canReject", label: "Reject" },
+{ key: "canAssign", label: "Assign" },
+{ key: "canDispatch", label: "Dispatch" },
+{ key: "canClose", label: "Close" },
+{ key: "canExport", label: "Export" },
+{ key: "canDownload", label: "Download" }];
 
 const ALL_ACTIONS = [...CORE_ACTIONS, ...EXTENDED_ACTIONS];
 
@@ -108,20 +104,20 @@ const safeDecodeURIComponent = (value) => {
 };
 
 const normalizeComparableText = (value) =>
-  normalizeId(value).toLowerCase().replace(/\s+/g, " ");
+normalizeId(value).toLowerCase().replace(/\s+/g, " ");
 
 const isNumericRoleKey = (value) => /^\d+$/.test(normalizeId(value));
 
 const getRoleIdValue = (role = {}) =>
-  normalizeId(
-    role.roleId ??
-    role.RoleId ??
-    role.id ??
-    role.Id ??
-    role.role_Id ??
-    role.Role_Id ??
-    ""
-  );
+normalizeId(
+  role.roleId ??
+  role.RoleId ??
+  role.id ??
+  role.Id ??
+  role.role_Id ??
+  role.Role_Id ??
+  ""
+);
 
 const getRoleSelectionKey = (role = {}) => {
   const normalizedRoleId = normalizeId(getRoleIdValue(role));
@@ -143,8 +139,8 @@ const getRolePermissionParameterCandidates = (role = {}) => {
   }
 
   return candidates.
-    filter(Boolean).
-    filter((value, index, values) => index === values.findIndex((candidate) => candidate === value));
+  filter(Boolean).
+  filter((value, index, values) => index === values.findIndex((candidate) => candidate === value));
 };
 
 const compareModuleOrder = (left, right) => {
@@ -171,9 +167,9 @@ const compareModuleOrder = (left, right) => {
 };
 
 const sortPermissions = (permissions = []) =>
-  [...permissions].
-    filter((permission) => permission?.moduleName || permission?.moduleId).
-    sort(compareModuleOrder);
+[...permissions].
+filter((permission) => permission?.moduleName || permission?.moduleId).
+sort(compareModuleOrder);
 
 const normalizeScreenPermissionRow = (permission = {}, { strictAccess = false } = {}) => {
   const suite = normalizeSuiteValue(permission);
@@ -203,8 +199,8 @@ const normalizeScreenPermissionRow = (permission = {}, { strictAccess = false } 
   return {
     ...normalizedPermission,
     canAccess: strictAccess ?
-      Boolean(normalizedPermission.canAccess && hasCoreAccess) :
-      hasCoreAccess
+    Boolean(normalizedPermission.canAccess && hasCoreAccess) :
+    hasCoreAccess
   };
 };
 
@@ -234,24 +230,24 @@ const normalizeRoleRecord = (role = {}) => ({
 });
 
 const getRoleNameValue = (role = {}) =>
-  normalizeId(
-    role.roleName ??
-    role.RoleName ??
-    role.name ??
-    role.Name ??
-    ""
-  );
+normalizeId(
+  role.roleName ??
+  role.RoleName ??
+  role.name ??
+  role.Name ??
+  ""
+);
 
 const getEmployeeNameValue = (employee) =>
-  normalizeId(
-    (employee ?? {}).employeeName ??
-    (employee ?? {}).EmployeeName ??
-    (employee ?? {}).name ??
-    (employee ?? {}).Name ??
-    (employee ?? {}).fullName ??
-    (employee ?? {}).FullName ??
-    ""
-  );
+normalizeId(
+  (employee ?? {}).employeeName ??
+  (employee ?? {}).EmployeeName ??
+  (employee ?? {}).name ??
+  (employee ?? {}).Name ??
+  (employee ?? {}).fullName ??
+  (employee ?? {}).FullName ??
+  ""
+);
 
 function ScreenPermissions() {
   const navigate = useNavigate();
@@ -279,11 +275,11 @@ function ScreenPermissions() {
   const queryEmployeeId = normalizeId(searchParams.get("employeeId") || searchParams.get("userId"));
   const initialRoleId = locationStateRoleId || queryRoleId;
   const initialRoleName =
-    locationStateRoleName || queryRoleName || safeDecodeURIComponent(routeRoleName);
+  locationStateRoleName || queryRoleName || safeDecodeURIComponent(routeRoleName);
   const initialEmployeeId = locationStateEmployeeId || queryEmployeeId;
   const permissionMode = initialEmployeeId ? "user" : "role";
   const locationStateEmployeeName =
-    permissionMode === "user" ? getEmployeeNameValue(locationStateEmployee) : "";
+  permissionMode === "user" ? getEmployeeNameValue(locationStateEmployee) : "";
 
   const [selectedRole, setSelectedRole] = useState(() => ({
     roleId: initialRoleId,
@@ -439,9 +435,9 @@ function ScreenPermissions() {
     return "the selected role";
   }, [currentRoleName]);
   const selectedPermissionLabel =
-    permissionMode === "user" ? selectedEmployeeLabel : selectedRoleLabel;
+  permissionMode === "user" ? selectedEmployeeLabel : selectedRoleLabel;
   const selectedPermissionTitle =
-    permissionMode === "user" ? "User Permissions" : "Role Permissions";
+  permissionMode === "user" ? "User Permissions" : "Role Permissions";
   const isBusy = loading || saving;
 
   const resolveRoleSelection = useCallback(async () => {
@@ -470,12 +466,12 @@ function ScreenPermissions() {
       const matchedRole = roles.find((role) => {
         const matchesId = baseRoleId && normalizeId(role.roleId) === baseRoleId;
         const matchesName =
-          baseRoleName &&
-          normalizeComparableText(role.roleName) === normalizeComparableText(baseRoleName);
+        baseRoleName &&
+        normalizeComparableText(role.roleName) === normalizeComparableText(baseRoleName);
         const matchesNumericName =
-          baseRoleName &&
-          isNumericRoleKey(baseRoleName) &&
-          normalizeId(role.roleId) === baseRoleName;
+        baseRoleName &&
+        isNumericRoleKey(baseRoleName) &&
+        normalizeId(role.roleId) === baseRoleName;
 
         return matchesId || matchesName || matchesNumericName;
       });
@@ -510,15 +506,15 @@ function ScreenPermissions() {
   const loadPermissionsForRole = useCallback(
     async (roleInput, { clearCurrent = false, force = false } = {}) => {
       const selectedRole =
-        roleInput && typeof roleInput === "object" && !Array.isArray(roleInput) ?
-          {
-            roleId: getRoleIdValue(roleInput),
-            roleName: getRoleNameValue(roleInput)
-          } :
-          {
-            roleId: "",
-            roleName: normalizeId(roleInput)
-          };
+      roleInput && typeof roleInput === "object" && !Array.isArray(roleInput) ?
+      {
+        roleId: getRoleIdValue(roleInput),
+        roleName: getRoleNameValue(roleInput)
+      } :
+      {
+        roleId: "",
+        roleName: normalizeId(roleInput)
+      };
 
       const roleSelectionKey = getRoleSelectionKey(selectedRole);
 
@@ -561,7 +557,7 @@ function ScreenPermissions() {
 
             const nextPermissions = sortPermissions(
               (snapshot.permissions || []).map((permission) =>
-                normalizeScreenPermissionRow(permission, { strictAccess: true })
+              normalizeScreenPermissionRow(permission, { strictAccess: true })
               )
             );
 
@@ -570,11 +566,11 @@ function ScreenPermissions() {
               ...prev,
               roleId: snapshot.roleId || selectedRole.roleId || prev.roleId || initialRoleId || "",
               roleName:
-                snapshot.roleName ||
-                selectedRole.roleName ||
-                prev.roleName ||
-                initialRoleName ||
-                ""
+              snapshot.roleName ||
+              selectedRole.roleName ||
+              prev.roleName ||
+              initialRoleName ||
+              ""
             }));
             if (roleSelectionKey) {
               lastLoadedRoleNameRef.current = roleSelectionKey;
@@ -642,7 +638,7 @@ function ScreenPermissions() {
 
         const nextPermissions = sortPermissions(
           (snapshot.permissions || []).map((permission) =>
-            normalizeScreenPermissionRow(permission, { strictAccess: true })
+          normalizeScreenPermissionRow(permission, { strictAccess: true })
           )
         );
 
@@ -650,10 +646,10 @@ function ScreenPermissions() {
         setSelectedRole((prev) => ({
           roleId: roleId || prev.roleId || initialRoleId || "",
           roleName:
-            roleName ||
-            prev.roleName ||
-            initialRoleName ||
-            ""
+          roleName ||
+          prev.roleName ||
+          initialRoleName ||
+          ""
         }));
 
         return nextPermissions;
@@ -757,14 +753,14 @@ function ScreenPermissions() {
       permissionRequestIdRef.current += 1;
     };
   }, [
-    initialEmployeeId,
-    initialRoleId,
-    initialRoleName,
-    locationStateEmployeeName,
-    loadPermissionsForEmployee,
-    loadPermissionsForRole,
-    permissionMode,
-    resolveRoleSelection]
+  initialEmployeeId,
+  initialRoleId,
+  initialRoleName,
+  locationStateEmployeeName,
+  loadPermissionsForEmployee,
+  loadPermissionsForRole,
+  permissionMode,
+  resolveRoleSelection]
   );
 
   const handlePermissionChange = (moduleId, field, value) => {
@@ -775,93 +771,47 @@ function ScreenPermissions() {
     }
 
     setPermissions((current) =>
-      sortPermissions(
-        current.map((permission) => {
-          const currentModuleId = normalizeId(permission.moduleId ?? permission.ModuleId ?? "");
+    sortPermissions(
+      current.map((permission) => {
+        const currentModuleId = normalizeId(permission.moduleId ?? permission.ModuleId ?? "");
 
-          if (currentModuleId !== normalizedModuleId) {
-            return permission;
-          }
+        if (currentModuleId !== normalizedModuleId) {
+          return permission;
+        }
 
-          const currentPermission = normalizeScreenPermissionRow(permission, {
-            strictAccess: false
-          });
+        const currentPermission = normalizeScreenPermissionRow(permission, {
+          strictAccess: false
+        });
 
-          let nextPermission = currentPermission;
-          const nextValue = Boolean(value);
+        let nextPermission = currentPermission;
+        const nextValue = Boolean(value);
 
-          if (field === "canAccess") {
-            const allFlagsState = ALL_ACTIONS.reduce((acc, action) => {
-              acc[action.key] = nextValue;
-              return acc;
-            }, {});
-            nextPermission = normalizeScreenPermissionRow(
-              {
-                ...currentPermission,
-                canAccess: nextValue,
-                ...allFlagsState
-              },
-              { strictAccess: true }
-            );
-          } else {
-            nextPermission = normalizeScreenPermissionRow(
-              {
-                ...currentPermission,
-                [field]: nextValue
-              },
-              { strictAccess: false }
-            );
-          }
-
-          return nextPermission;
-        })
-      )
-    );
-  };
-
-  const handleGroupPermissionChange = (moduleIds = [], field, value) => {
-    const idSet = new Set(moduleIds.map(normalizeId).filter(Boolean));
-    if (idSet.size === 0) {
-      return;
-    }
-
-    const nextValue = Boolean(value);
-
-    setPermissions((current) =>
-      sortPermissions(
-        current.map((permission) => {
-          const currentModuleId = normalizeId(permission.moduleId ?? permission.ModuleId ?? "");
-          if (!idSet.has(currentModuleId)) {
-            return permission;
-          }
-
-          const currentPermission = normalizeScreenPermissionRow(permission, {
-            strictAccess: false,
-          });
-
-          if (field === "canAccess") {
-            return normalizeScreenPermissionRow(
-              {
-                ...currentPermission,
-                canAccess: nextValue,
-                canView: nextValue,
-                canAdd: nextValue,
-                canEdit: nextValue,
-                canDelete: nextValue,
-              },
-              { strictAccess: true }
-            );
-          }
-
-          return normalizeScreenPermissionRow(
+        if (field === "canAccess") {
+          const allFlagsState = ALL_ACTIONS.reduce((acc, action) => {
+            acc[action.key] = nextValue;
+            return acc;
+          }, {});
+          nextPermission = normalizeScreenPermissionRow(
             {
               ...currentPermission,
-              [field]: nextValue,
+              canAccess: nextValue,
+              ...allFlagsState
+            },
+            { strictAccess: true }
+          );
+        } else {
+          nextPermission = normalizeScreenPermissionRow(
+            {
+              ...currentPermission,
+              [field]: nextValue
             },
             { strictAccess: false }
           );
-        })
-      )
+        }
+
+        return nextPermission;
+      })
+    )
     );
   };
 
@@ -871,32 +821,32 @@ function ScreenPermissions() {
     );
 
     setPermissions((current) =>
-      sortPermissions(
-        current.map((permission) => {
-          const currentModuleId = normalizeId(permission.moduleId ?? permission.ModuleId ?? "");
-          if (visibleModuleIds.size > 0 && !visibleModuleIds.has(currentModuleId)) {
-            return permission;
-          }
+    sortPermissions(
+      current.map((permission) => {
+        const currentModuleId = normalizeId(permission.moduleId ?? permission.ModuleId ?? "");
+        if (visibleModuleIds.size > 0 && !visibleModuleIds.has(currentModuleId)) {
+          return permission;
+        }
 
-          const updatedFlags = displayedActions.reduce((acc, action) => {
-            acc[action.key] = true;
-            return acc;
-          }, {});
+        const updatedFlags = displayedActions.reduce((acc, action) => {
+          acc[action.key] = true;
+          return acc;
+        }, {});
 
-          return normalizeScreenPermissionRow(
-            {
-              ...permission,
-              ...updatedFlags,
-              canView: true,
-              canAdd: true,
-              canEdit: true,
-              canDelete: true,
-              canAccess: true
-            },
-            { strictAccess: true }
-          );
-        })
-      )
+        return normalizeScreenPermissionRow(
+          {
+            ...permission,
+            ...updatedFlags,
+            canView: true,
+            canAdd: true,
+            canEdit: true,
+            canDelete: true,
+            canAccess: true
+          },
+          { strictAccess: true }
+        );
+      })
+    )
     );
   };
 
@@ -939,7 +889,7 @@ function ScreenPermissions() {
         visibleModuleIds.has(normalizeId(permission.moduleId ?? permission.ModuleId ?? ""))
       )
     ).map((permission) =>
-      normalizeScreenPermissionRow(permission, { strictAccess: true })
+    normalizeScreenPermissionRow(permission, { strictAccess: true })
     );
 
     if (permissionMode === "user") {
@@ -1045,7 +995,7 @@ function ScreenPermissions() {
 
           <dl>
             {permissionMode === "user" ?
-              <>
+            <>
                 <div>
                   <dt>Employee Name</dt>
                   <dd>{selectedEmployeeLabel}</dd>
@@ -1060,7 +1010,7 @@ function ScreenPermissions() {
                 </div>
               </> :
 
-              <>
+            <>
                 <div>
                   <dt>Role Name</dt>
                   <dd>{selectedRoleLabel}</dd>
@@ -1090,7 +1040,7 @@ function ScreenPermissions() {
             type="button"
             onClick={() => navigate("/roles")}
             disabled={saving}>
-
+            
             <FaArrowLeft /> Back to Roles
           </button>
           <button
@@ -1098,55 +1048,55 @@ function ScreenPermissions() {
             type="button"
             onClick={handleRefresh}
             disabled={isBusy || !currentRoleName}>
-
+            
             <FaRedo /> Refresh
           </button>
           {permissionMode !== "user" ?
-            <button
-              className="select-all-btn"
-              type="button"
-              onClick={handleSelectAll}
-              disabled={isBusy}>
-
+          <button
+            className="select-all-btn"
+            type="button"
+            onClick={handleSelectAll}
+            disabled={isBusy}>
+            
               Select All
             </button> :
-            null}
+          null}
           <button
             className="select-all-btn"
             type="button"
             onClick={handleSave}
             disabled={
-              isBusy || (
-                permissionMode === "user" ?
-                  !initialEmployeeId :
-                  !currentRoleName)
+            isBusy || (
+            permissionMode === "user" ?
+            !initialEmployeeId :
+            !currentRoleName)
             }>
-
+            
             <FaSave />
             {saving ?
-              "Saving..." :
-              permissionMode === "user" ?
-                "Save User Permissions" :
-                "Save Permissions"}
+            "Saving..." :
+            permissionMode === "user" ?
+            "Save User Permissions" :
+            "Save Permissions"}
           </button>
         </div>
       </div>
 
       {loading && !hasPermissions ?
-        <div style={{ marginBottom: 16 }}>
+      <div style={{ marginBottom: 16 }}>
           <TableSkeleton rows={8} columns={6} />
         </div> :
-        null}
+      null}
 
       {loading && hasPermissions ?
-        <div className="permission-loading">Loading permissions...</div> :
-        null}
+      <div className="permission-loading">Loading permissions...</div> :
+      null}
 
       {error ?
-        <div
-          className="sidebar-status-panel sidebar-status-error"
-          style={{ marginBottom: 20 }}>
-
+      <div
+        className="sidebar-status-panel sidebar-status-error"
+        style={{ marginBottom: 20 }}>
+        
           <div className="sidebar-status-copy">
             <div>
               <div className="sidebar-status-title">Permissions unavailable</div>
@@ -1155,18 +1105,18 @@ function ScreenPermissions() {
           </div>
 
           <button
-            type="button"
-            className="sidebar-status-retry"
-            onClick={handleRefresh}
-            disabled={
-              isBusy || (
-                permissionMode === "user" ? !initialEmployeeId : !currentRoleName)
-            }>
-
+          type="button"
+          className="sidebar-status-retry"
+          onClick={handleRefresh}
+          disabled={
+          isBusy || (
+          permissionMode === "user" ? !initialEmployeeId : !currentRoleName)
+          }>
+          
             Retry
           </button>
         </div> :
-        null}
+      null}
 
       {roleEffectiveSuite === "Logistics" && !isLogisticsEnabled ? (
         <div
@@ -1210,154 +1160,138 @@ function ScreenPermissions() {
       </div>
 
       {hasPermissions ?
-        groupedSections.map((section) => (
-          <div key={section.suiteKey} className="permission-group permission-suite-section">
-            <div className="group-header permission-group-header-row">
-              <span>{section.label.toUpperCase()}</span>
-              <span className={`permission-suite-badge ${section.badgeClass}`}>
-                {section.rows.length} {section.rows.length === 1 ? "Module" : "Modules"}
-              </span>
-            </div>
-
-            <div className="permission-matrix-wrap" aria-busy={isBusy}>
-              <table className={`permission-matrix ${displayedActions.length > 4 ? "has-extended" : ""}`}>
-                <colgroup>
-                  <col className="permission-col-module" />
-                  {displayedActions.map((action) => (
-                    <col key={action.key} className="permission-col-action" />
-                  ))}
-                  <col className="permission-col-access" />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th scope="col" className="permission-module-col">Module</th>
-                    {displayedActions.map((action) =>
-                      <th key={action.key} scope="col" className="permission-action-col">{action.label}</th>
-                    )}
-                    <th scope="col" className="permission-access-col">Full Access</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {buildGroupedPermissionRows(section.rows).map((entry, rowIndex) => {
-                    if (entry.type === "face-identity-group") {
-                      return (
-                        <FaceIdentityPermissionRows
-                          key="face-identity-group"
-                          childrenRows={entry.children}
-                          actions={displayedActions}
-                          isBusy={isBusy}
-                          onPermissionChange={handlePermissionChange}
-                          onGroupPermissionChange={handleGroupPermissionChange}
-                          resolveModuleId={(permission) =>
-                            normalizeId(permission.moduleId ?? permission.ModuleId ?? "")
-                          }
-                        />
-                      );
-                    }
-
-                      const { permission } = entry;
-                      const moduleKey =
-                        normalizeId(permission.moduleId ?? permission.ModuleId ?? "") ||
-                        permission.moduleName ||
-                        rowIndex;
-
-                      return (
-                        <tr key={moduleKey}>
-                          <td className="permission-module-col">
-                            <div className="permission-module-meta">
-                              <span>{permission.moduleName}</span>
-                              {permission.category ? (
-                                <span className="permission-module-category">{permission.category}</span>
-                              ) : null}
-                            </div>
-                          </td>
-                          {displayedActions.map((action) =>
-                            <td key={action.key} className="permission-action-col">
-                              <input
-                                type="checkbox"
-                                className="permission-checkbox"
-                                checked={Boolean(permission[action.key])}
-                                disabled={isBusy}
-                                onChange={(event) =>
-                                  handlePermissionChange(
-                                    permission.moduleId ?? permission.ModuleId,
-                                    action.key,
-                                    event.target.checked
-                                  )
-                                }
-                                aria-label={`${permission.moduleName} ${action.label}`} />
-                            </td>
-                          )}
-                          <td className="permission-access-col">
-                            <label
-                              className={`permission-switch ${permission.canAccess === true ? "active" : ""}`
-                              }>
-                              <input
-                                type="checkbox"
-                                checked={Boolean(permission.canAccess)}
-                                disabled={isBusy}
-                                onChange={(event) =>
-                                  handlePermissionChange(
-                                    permission.moduleId ?? permission.ModuleId,
-                                    "canAccess",
-                                    event.target.checked
-                                  )
-                                }
-                                aria-label={`${permission.moduleName} Full Access`} />
-                              <span className="permission-slider" aria-hidden="true" />
-                            </label>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
+      groupedSections.map((section) => (
+        <div key={section.suiteKey} className="permission-group permission-suite-section">
+          <div className="group-header permission-group-header-row">
+            <span>{section.label.toUpperCase()}</span>
+            <span className={`permission-suite-badge ${section.badgeClass}`}>
+              {section.rows.length} {section.rows.length === 1 ? "Module" : "Modules"}
+            </span>
           </div>
-        )) :
-        <div className="permission-group">
-          <div className="group-header">MODULES</div>
 
           <div className="permission-matrix-wrap" aria-busy={isBusy}>
-            {loading && !hasPermissions ? null :
-              <table className="permission-matrix">
-                <colgroup>
-                  <col className="permission-col-module" />
-                  {displayedActions.map((action) => (
-                    <col key={action.key} className="permission-col-action" />
-                  ))}
-                  <col className="permission-col-access" />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th scope="col" className="permission-module-col">Module</th>
-                    {displayedActions.map((action) =>
-                      <th key={action.key} scope="col" className="permission-action-col">{action.label}</th>
-                    )}
-                    <th scope="col" className="permission-access-col">Full Access</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {error ?
-                    <tr>
-                      <td
-                        colSpan={displayedActions.length + 2}
-                        style={{ textAlign: "center", padding: "24px" }}>
-                        Unable to load permissions.
+            <table className={`permission-matrix ${displayedActions.length > 4 ? "has-extended" : ""}`}>
+              <colgroup>
+                <col className="permission-col-module" />
+                {displayedActions.map((action) => (
+                  <col key={action.key} className="permission-col-action" />
+                ))}
+                <col className="permission-col-access" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col" className="permission-module-col">Module</th>
+                  {displayedActions.map((action) =>
+                  <th key={action.key} scope="col" className="permission-action-col">{action.label}</th>
+                  )}
+                  <th scope="col" className="permission-access-col">Full Access</th>
+                </tr>
+              </thead>
+              <tbody>
+                {section.rows.map((permission, rowIndex) => {
+                  const moduleKey =
+                  normalizeId(permission.moduleId ?? permission.ModuleId ?? "") ||
+                  permission.moduleName ||
+                  rowIndex;
+
+                  return (
+                    <tr key={moduleKey}>
+                      <td className="permission-module-col">
+                        <div className="permission-module-meta">
+                          <span>{permission.moduleName}</span>
+                          {permission.category ? (
+                            <span className="permission-module-category">{permission.category}</span>
+                          ) : null}
+                        </div>
                       </td>
-                    </tr> :
-                    <tr>
-                      <td
-                        colSpan={displayedActions.length + 2}
-                        style={{ textAlign: "center", padding: "24px" }}>
-                        No modules were returned for this suite filter.
+                      {displayedActions.map((action) =>
+                      <td key={action.key} className="permission-action-col">
+                        <input
+                          type="checkbox"
+                          className="permission-checkbox"
+                          checked={Boolean(permission[action.key])}
+                          disabled={isBusy}
+                          onChange={(event) =>
+                          handlePermissionChange(
+                            permission.moduleId ?? permission.ModuleId,
+                            action.key,
+                            event.target.checked
+                          )
+                          }
+                          aria-label={`${permission.moduleName} ${action.label}`} />
                       </td>
-                    </tr>}
-                </tbody>
-              </table>
-            }
+                      )}
+                      <td className="permission-access-col">
+                        <label
+                          className={`permission-switch ${
+                          permission.canAccess === true ? "active" : ""}`
+                          }>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(permission.canAccess)}
+                            disabled={isBusy}
+                            onChange={(event) =>
+                            handlePermissionChange(
+                              permission.moduleId ?? permission.ModuleId,
+                              "canAccess",
+                              event.target.checked
+                            )
+                            }
+                            aria-label={`${permission.moduleName} Full Access`} />
+                          <span className="permission-slider" aria-hidden="true" />
+                        </label>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        </div>}
+        </div>
+      )) :
+      <div className="permission-group">
+        <div className="group-header">MODULES</div>
+
+        <div className="permission-matrix-wrap" aria-busy={isBusy}>
+          {loading && !hasPermissions ? null :
+          <table className="permission-matrix">
+              <colgroup>
+                <col className="permission-col-module" />
+                {displayedActions.map((action) => (
+                  <col key={action.key} className="permission-col-action" />
+                ))}
+                <col className="permission-col-access" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col" className="permission-module-col">Module</th>
+                  {displayedActions.map((action) =>
+                <th key={action.key} scope="col" className="permission-action-col">{action.label}</th>
+                )}
+                  <th scope="col" className="permission-access-col">Full Access</th>
+                </tr>
+              </thead>
+              <tbody>
+                {error ?
+                <tr>
+                  <td
+                    colSpan={displayedActions.length + 2}
+                    style={{ textAlign: "center", padding: "24px" }}>
+                    Unable to load permissions.
+                  </td>
+                </tr> :
+                <tr>
+                  <td
+                    colSpan={displayedActions.length + 2}
+                    style={{ textAlign: "center", padding: "24px" }}>
+                    No modules were returned for this suite filter.
+                  </td>
+                </tr>}
+              </tbody>
+            </table>
+          }
+        </div>
+      </div>}
     </div>);
 
 }

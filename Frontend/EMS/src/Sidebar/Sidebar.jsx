@@ -1,4 +1,4 @@
-// import React, { useEffect, useRef, useState } from "react";
+// import React, { useEffect, useMemo, useRef, useState } from "react";
 // import {
 //   FaTachometerAlt,
 //   FaUsers,
@@ -841,7 +841,7 @@
 // }
 
 // export default Sidebar;
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   FaTachometerAlt,
   FaUsers,
@@ -872,7 +872,6 @@ import {
   FaClipboardCheck,
 } from
   "react-icons/fa";
-import { ScanFace } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
 import "./Sidebar.css";
 import pirnavLogo from "../assets/pirnav5.png";
@@ -1022,15 +1021,47 @@ const EXPANDABLE_MENUS = [
       { to: "/logistics/masters", icon: FaList, label: "Logistics Masters", permission: "Logistics Masters", permissionId: 1002, suite: "Logistics" },
       { to: "/logistics/fleet", icon: FaTruck, label: "Fleet Management", permission: "Fleet Management", permissionId: 1003, suite: "Logistics" },
       { to: "/logistics/drivers", icon: FaUsers, label: "Driver Management", permission: "Driver Management", permissionId: 1004, suite: "Logistics" },
-      { to: "/logistics/bookings", icon: FaBoxOpen, label: "Booking Management", permission: "Booking Management", permissionId: 1005, suite: "Logistics" },
+      {
+        to: "/logistics/bookings",
+        icon: FaBoxOpen,
+        label: "Booking Management",
+        permission: "Booking Management",
+        permissionId: 1005,
+        suite: "Logistics",
+        stepPaths: ["/logistics/bookings", "/logistics/consignments"],
+      },
       { to: "/logistics/dispatch", icon: FaRoute, label: "Dispatch & Trips", permission: "Dispatch & Trips", permissionId: 1006, suite: "Logistics" },
       { to: "/logistics/tracking", icon: FaRoute, label: "Live Tracking", permission: "Live Tracking", permissionId: 1007, suite: "Logistics" },
-      { to: "/logistics/driver-app", icon: FaLaptop, label: "Driver Mobile App", permission: "Driver Mobile App", permissionId: 1008, suite: "Logistics" },
-      { to: "/logistics/warehouse", icon: FaWarehouse, label: "Warehouse Management", permission: "Warehouse Management", permissionId: 1009, suite: "Logistics" },
+      {
+        to: "/logistics/driver-app",
+        icon: FaLaptop,
+        label: "Driver Mobile App",
+        permission: "Driver Mobile App",
+        permissionId: 1008,
+        suite: "Logistics",
+        stepPaths: ["/logistics/driver-app", "/logistics/pod-sync", "/logistics/ems-tickets"],
+      },
+      {
+        to: "/logistics/warehouse/inbound",
+        icon: FaWarehouse,
+        label: "Warehouse Management",
+        permission: "Warehouse Management",
+        permissionId: 1009,
+        suite: "Logistics",
+        stepPaths: ["/logistics/warehouse", "/logistics/warehouse/inbound", "/logistics/warehouse/outbound"],
+      },
       { to: "/logistics/expenses", icon: FaMoneyBillWave, label: "Expenses & Settlements", permission: "Expenses & Settlements", permissionId: 1010, suite: "Logistics" },
       { to: "/logistics/billing", icon: FaFileSignature, label: "Freight & Billing", permission: "Freight & Billing", permissionId: 1011, suite: "Logistics" },
       { to: "/logistics/compliance", icon: FaShieldAlt, label: "Compliance & Safety", permission: "Compliance & Safety", permissionId: 1012, suite: "Logistics" },
-      { to: "/logistics/reports", icon: FaChartBar, label: "Logistics Reports", permission: "Logistics Reports", permissionId: 1013, suite: "Logistics" },
+      {
+        to: "/logistics/reports",
+        icon: FaChartBar,
+        label: "Logistics Reports",
+        permission: "Logistics Reports",
+        permissionId: 1013,
+        suite: "Logistics",
+        stepPaths: ["/logistics/reports", "/logistics/documents"],
+      },
       { to: "/logistics/settings", icon: FaCog, label: "Logistics Settings", permission: "Logistics Settings", permissionId: 1014, suite: "Logistics" }
     ]
   },
@@ -1075,10 +1106,10 @@ const EXPANDABLE_MENUS = [
   }];
 
 const EXPANDABLE_MENU_PATHS = EXPANDABLE_MENUS.reduce((acc, menu) => {
-  acc[menu.key] = menu.items.map((item) => item.to);
+  acc[menu.key] = menu.items.flatMap((item) => [item.to, ...(item.stepPaths || [])]);
   return acc;
 }, SUPER_ADMIN_EXPANDABLE_MENUS.reduce((acc, menu) => {
-  acc[menu.key] = menu.items.map((item) => item.to);
+  acc[menu.key] = menu.items.flatMap((item) => [item.to, ...(item.stepPaths || [])]);
   return acc;
 }, {}));
 
@@ -1156,12 +1187,6 @@ const STATIC_MENUS_AFTER_DROPDOWNS = [
     icon: FaCalendarAlt,
     label: "Attendance",
     permission: "Attendance"
-  },
-  {
-    to: "/face-identity",
-    icon: ScanFace,
-    label: "Face Identity",
-    permission: "Face Identity"
   },
   {
     to: "/user-attendance",
@@ -1333,15 +1358,17 @@ function SidebarLink({ to, icon, label, compact, onClick }) {
 
 }
 
-function SubmenuLink({ to, icon, label, onClick }) {
+function SubmenuLink({ to, icon, label, isStepActive = false, onClick }) {
   return (
     <NavLink
       to={to}
-      className={getSubmenuLinkClassName}
+      className={({ isActive }) =>
+        getSubmenuLinkClassName({ isActive: isActive || isStepActive })
+      }
       onClick={onClick}
       data-title={label}
-      data-nav-target={to}>
-
+      data-nav-target={to}
+      title={label}>
 
       <span className="submenu-item-icon">{React.createElement(icon)}</span>
 
@@ -1359,8 +1386,15 @@ function Sidebar({
 }) {
   const location = useLocation();
   const roleName = getUserRole();
-  const { allowedModules: loadedPermissions = [] } = usePermissionScope();
-  const { isLogisticsEnabled } = useTenantFeatures();
+  const {
+    allowedModules: rawLoadedPermissions = [],
+    loadingPermissions = false,
+  } = usePermissionScope();
+  const loadedPermissions = useMemo(
+    () => (Array.isArray(rawLoadedPermissions) ? rawLoadedPermissions : []),
+    [rawLoadedPermissions]
+  );
+  const { isLogisticsEnabled, loadingTenantFeatures = false } = useTenantFeatures();
   const superAdminUser = isSuperAdmin();
   const organizationBrandingUser =
     !superAdminUser && !isOnboardingUser();
@@ -1390,6 +1424,10 @@ function Sidebar({
       routeMenu;
 
   useEffect(() => {
+    if (loadingPermissions || loadingTenantFeatures) {
+      return;
+    }
+
     const permissionControlledItems = [
       ...STATIC_MENUS_BEFORE_DROPDOWNS,
       ...STATIC_MENUS_AFTER_DROPDOWNS,
@@ -1400,7 +1438,7 @@ function Sidebar({
     console.log("SIDEBAR LOADED PERMISSIONS", loadedPermissions);
 
     permissionControlledItems.forEach((item) => {
-      const visible = isSidebarPermissionVisible(item, loadedPermissions);
+      const visible = isSidebarPermissionVisible(item, loadedPermissions, isLogisticsEnabled);
 
       console.log("SIDEBAR ITEM VISIBILITY", {
         label: item.label,
@@ -1409,7 +1447,7 @@ function Sidebar({
         visible
       });
     });
-  }, [loadedPermissions, roleName, location.pathname]);
+  }, [isLogisticsEnabled, loadedPermissions, loadingPermissions, loadingTenantFeatures, roleName, location.pathname]);
 
   const setMenuButtonRef = (menuKey) => (node) => {
     if (node) {
@@ -1694,6 +1732,7 @@ function Sidebar({
                   to={item.to}
                   icon={item.icon}
                   label={item.label}
+                  isStepActive={Boolean(item.stepPaths?.includes(location.pathname))}
                   onClick={handleLinkClick} />
 
               )}

@@ -153,6 +153,7 @@ function DriverManagementPage() {
       <DriverDetailDrawer
         driver={drawerDriver}
         vehicles={vehicles}
+        eligibleEmployees={eligibleEmployees}
         perms={perms}
         onClose={() => setDrawerDriver(null)}
         onReloadDrivers={loadDrivers}

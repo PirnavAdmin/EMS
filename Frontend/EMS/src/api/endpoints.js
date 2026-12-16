@@ -1,5 +1,7 @@
 import { BASE_URL, SERVER_URL } from "./config";
-import LOGISTICS_API from "../Logistics/api/logisticsEndpoints";
+
+/** Base path prefix for all Logistics Suite backend routes (/api/logistics/*). */
+const LOGISTICS_BASE = "/logistics";
 
 const normalizePath = (path) =>
     String(path)
@@ -209,16 +211,8 @@ export const API = {
         RE_REGISTER: "/FaceRecognition/re-register",
         REVOKE: "/FaceRecognition/revoke",
         ADMIN_PROFILES: "/FaceRecognition/admin/profiles",
-        ADMIN_ATTENDANCE_OVERVIEW: "/FaceRecognition/admin/attendance-overview",
         ADMIN_LOGS: "/FaceRecognition/admin/logs",
         ADMIN_ALTERNATIVE_ATTENDANCE: "/FaceRecognition/admin/alternative-attendance",
-        FACE_IDENTITY_SUMMARY: "/FaceRecognition/summary",
-        FACE_IDENTITY_REGISTRATIONS: "/FaceRecognition/registrations",
-        FACE_IDENTITY_DETAIL: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}`,
-        FACE_IDENTITY_IMAGE: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}/image`,
-        FACE_IDENTITY_REGISTER: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}/register`,
-        FACE_IDENTITY_RE_REGISTER: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}/re-register`,
-        FACE_IDENTITY_HISTORY: (employeeId) => `/FaceRecognition/registrations/${encodeURIComponent(employeeId)}/history`,
     },
 
     // ================= ADMIN NOTIFICATIONS =================
@@ -856,7 +850,379 @@ export const API = {
     },
 
     // ================= LOGISTICS =================
-    LOGISTICS: LOGISTICS_API,
+    // Canonical single-source-of-truth endpoint registry for every Logistics Suite module
+    // (Settings, Masters, Fleet, Drivers, Compliance, Bookings, Consignments & Documents).
+    LOGISTICS: {
+        SETTINGS: {
+            GET: `${LOGISTICS_BASE}/settings`,
+            UPDATE: `${LOGISTICS_BASE}/settings`,
+        },
+        NUMBER_SEQUENCES: {
+            LIST: `${LOGISTICS_BASE}/number-sequences`,
+            CREATE: `${LOGISTICS_BASE}/number-sequences`,
+            UPDATE: (id) => `${LOGISTICS_BASE}/number-sequences/${encodePathSegment(id)}`,
+            PREVIEW: (key) => `${LOGISTICS_BASE}/number-sequences/${encodePathSegment(key)}/preview`,
+        },
+        MASTERS: {
+            VEHICLE_TYPES: {
+                LIST: `${LOGISTICS_BASE}/masters/vehicle-types`,
+                CREATE: `${LOGISTICS_BASE}/masters/vehicle-types`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/masters/vehicle-types/${encodePathSegment(id)}`,
+                DELETE: (id) => `${LOGISTICS_BASE}/masters/vehicle-types/${encodePathSegment(id)}`,
+            },
+            MATERIAL_CATEGORIES: {
+                LIST: `${LOGISTICS_BASE}/masters/material-categories`,
+                CREATE: `${LOGISTICS_BASE}/masters/material-categories`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/masters/material-categories/${encodePathSegment(id)}`,
+                DELETE: (id) => `${LOGISTICS_BASE}/masters/material-categories/${encodePathSegment(id)}`,
+            },
+            CUSTOMERS: {
+                LIST: `${LOGISTICS_BASE}/masters/customers`,
+                BY_ID: (id) => `${LOGISTICS_BASE}/masters/customers/${encodePathSegment(id)}`,
+                CREATE: `${LOGISTICS_BASE}/masters/customers`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/masters/customers/${encodePathSegment(id)}`,
+                DELETE: (id) => `${LOGISTICS_BASE}/masters/customers/${encodePathSegment(id)}`,
+                ADDRESSES: (customerId) => `${LOGISTICS_BASE}/masters/customers/${encodePathSegment(customerId)}/addresses`,
+                UPDATE_ADDRESS: (customerId, addressId) =>
+                    `${LOGISTICS_BASE}/masters/customers/${encodePathSegment(customerId)}/addresses/${encodePathSegment(addressId)}`,
+                DELETE_ADDRESS: (customerId, addressId) =>
+                    `${LOGISTICS_BASE}/masters/customers/${encodePathSegment(customerId)}/addresses/${encodePathSegment(addressId)}`,
+            },
+            BRANCHES: `${LOGISTICS_BASE}/masters/branches`,
+            LOCATIONS: {
+                LIST: `${LOGISTICS_BASE}/masters/locations`,
+                BY_ID: (id) => `${LOGISTICS_BASE}/masters/locations/${encodePathSegment(id)}`,
+                CREATE: `${LOGISTICS_BASE}/masters/locations`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/masters/locations/${encodePathSegment(id)}`,
+                DELETE: (id) => `${LOGISTICS_BASE}/masters/locations/${encodePathSegment(id)}`,
+                CHECK_GEOFENCE: (id) => `${LOGISTICS_BASE}/masters/locations/${encodePathSegment(id)}/check-geofence`,
+            },
+            ROUTES: {
+                LIST: `${LOGISTICS_BASE}/masters/routes`,
+                BY_ID: (id) => `${LOGISTICS_BASE}/masters/routes/${encodePathSegment(id)}`,
+                CREATE: `${LOGISTICS_BASE}/masters/routes`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/masters/routes/${encodePathSegment(id)}`,
+                DELETE: (id) => `${LOGISTICS_BASE}/masters/routes/${encodePathSegment(id)}`,
+            },
+            RATE_CARDS: {
+                LIST: `${LOGISTICS_BASE}/masters/rate-cards`,
+                BY_ID: (id) => `${LOGISTICS_BASE}/masters/rate-cards/${encodePathSegment(id)}`,
+                CREATE: `${LOGISTICS_BASE}/masters/rate-cards`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/masters/rate-cards/${encodePathSegment(id)}`,
+                DELETE: (id) => `${LOGISTICS_BASE}/masters/rate-cards/${encodePathSegment(id)}`,
+                CALCULATE_QUOTE: `${LOGISTICS_BASE}/masters/rate-cards/calculate-quote`,
+            },
+            TAX_CHARGES: {
+                LIST: `${LOGISTICS_BASE}/masters/tax-charges`,
+                CREATE: `${LOGISTICS_BASE}/masters/tax-charges`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/masters/tax-charges/${encodePathSegment(id)}`,
+                DELETE: (id) => `${LOGISTICS_BASE}/masters/tax-charges/${encodePathSegment(id)}`,
+            },
+            RATE_OVERRIDE_AUDITS: {
+                LIST: `${LOGISTICS_BASE}/masters/rate-override-audits`,
+                CREATE: `${LOGISTICS_BASE}/masters/rate-override-audits`,
+            },
+        },
+        FLEET: {
+            VEHICLES: {
+                LIST: `${LOGISTICS_BASE}/fleet/vehicles`,
+                BY_ID: (id) => `${LOGISTICS_BASE}/fleet/vehicles/${encodePathSegment(id)}`,
+                CREATE: `${LOGISTICS_BASE}/fleet/vehicles`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/fleet/vehicles/${encodePathSegment(id)}`,
+                DELETE: (id) => `${LOGISTICS_BASE}/fleet/vehicles/${encodePathSegment(id)}`,
+                STATUS: (id) => `${LOGISTICS_BASE}/fleet/vehicles/${encodePathSegment(id)}/status`,
+            },
+            DOCUMENTS: {
+                LIST: (vehicleId) => `${LOGISTICS_BASE}/fleet/vehicles/${encodePathSegment(vehicleId)}/documents`,
+                CREATE: (vehicleId) => `${LOGISTICS_BASE}/fleet/vehicles/${encodePathSegment(vehicleId)}/documents`,
+                VERIFY: (docId) => `${LOGISTICS_BASE}/fleet/documents/${encodePathSegment(docId)}/verify`,
+                DOWNLOAD: (docId) => `${LOGISTICS_BASE}/fleet/documents/${encodePathSegment(docId)}/download`,
+                DELETE: (docId) => `${LOGISTICS_BASE}/fleet/documents/${encodePathSegment(docId)}`,
+            },
+            MAINTENANCE: {
+                LIST: (vehicleId) => `${LOGISTICS_BASE}/fleet/vehicles/${encodePathSegment(vehicleId)}/maintenance`,
+                ALL: `${LOGISTICS_BASE}/fleet/maintenance`,
+                CREATE: (vehicleId) => `${LOGISTICS_BASE}/fleet/vehicles/${encodePathSegment(vehicleId)}/maintenance`,
+                COMPLETE: (id) => `${LOGISTICS_BASE}/fleet/maintenance/${encodePathSegment(id)}/complete`,
+            },
+            FUEL_LOGS: {
+                LIST: (vehicleId) => `${LOGISTICS_BASE}/fleet/vehicles/${encodePathSegment(vehicleId)}/fuel-logs`,
+                CREATE: (vehicleId) => `${LOGISTICS_BASE}/fleet/vehicles/${encodePathSegment(vehicleId)}/fuel-logs`,
+                DELETE: (id) => `${LOGISTICS_BASE}/fleet/fuel-logs/${encodePathSegment(id)}`,
+            },
+        },
+        DRIVERS: {
+            ELIGIBLE_EMPLOYEES: `${LOGISTICS_BASE}/drivers/eligible-employees`,
+            LIST: `${LOGISTICS_BASE}/drivers`,
+            BY_ID: (id) => `${LOGISTICS_BASE}/drivers/${encodePathSegment(id)}`,
+            CREATE: `${LOGISTICS_BASE}/drivers`,
+            UPDATE: (id) => `${LOGISTICS_BASE}/drivers/${encodePathSegment(id)}`,
+            DELETE: (id) => `${LOGISTICS_BASE}/drivers/${encodePathSegment(id)}`,
+            LICENCES: {
+                LIST: (driverId) => `${LOGISTICS_BASE}/drivers/${encodePathSegment(driverId)}/licences`,
+                CREATE: (driverId) => `${LOGISTICS_BASE}/drivers/${encodePathSegment(driverId)}/licences`,
+                VERIFY: (licenceId) => `${LOGISTICS_BASE}/drivers/licences/${encodePathSegment(licenceId)}/verify`,
+                DELETE: (licenceId) => `${LOGISTICS_BASE}/drivers/licences/${encodePathSegment(licenceId)}`,
+            },
+            ASSIGNMENTS: {
+                LIST: (driverId) => `${LOGISTICS_BASE}/drivers/${encodePathSegment(driverId)}/assignments`,
+                CREATE: (driverId) => `${LOGISTICS_BASE}/drivers/${encodePathSegment(driverId)}/assignments`,
+                RELEASE: (assignmentId) => `${LOGISTICS_BASE}/drivers/assignments/${encodePathSegment(assignmentId)}/end`,
+            },
+            DUTY_LOGS: {
+                LIST: (driverId) => `${LOGISTICS_BASE}/drivers/${encodePathSegment(driverId)}/duty-logs`,
+                START: (driverId) => `${LOGISTICS_BASE}/drivers/${encodePathSegment(driverId)}/duty-logs/start`,
+                END: (dutyLogId) => `${LOGISTICS_BASE}/drivers/duty-logs/${encodePathSegment(dutyLogId)}/end`,
+            },
+        },
+        COMPLIANCE: {
+            TEMPLATES: {
+                LIST: `${LOGISTICS_BASE}/compliance/inspection-templates`,
+                CREATE: `${LOGISTICS_BASE}/compliance/inspection-templates`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/compliance/inspection-templates/${encodePathSegment(id)}`,
+                DELETE: (id) => `${LOGISTICS_BASE}/compliance/inspection-templates/${encodePathSegment(id)}`,
+            },
+            INSPECTIONS: {
+                LIST: `${LOGISTICS_BASE}/compliance/inspections`,
+                CREATE: `${LOGISTICS_BASE}/compliance/inspections`,
+                CLEAR_BLOCK: (id) => `${LOGISTICS_BASE}/compliance/inspections/${encodePathSegment(id)}/signoff`,
+            },
+            INCIDENTS: {
+                LIST: `${LOGISTICS_BASE}/compliance/incidents`,
+                CREATE: `${LOGISTICS_BASE}/compliance/incidents`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/compliance/incidents/${encodePathSegment(id)}`,
+                CLOSE: (id) => `${LOGISTICS_BASE}/compliance/incidents/${encodePathSegment(id)}/close`,
+            },
+            CLAIMS: {
+                LIST: `${LOGISTICS_BASE}/compliance/insurance-claims`,
+                CREATE: `${LOGISTICS_BASE}/compliance/insurance-claims`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/compliance/insurance-claims/${encodePathSegment(id)}`,
+                APPROVE: (id) => `${LOGISTICS_BASE}/compliance/insurance-claims/${encodePathSegment(id)}/approve`,
+            },
+            VIOLATIONS: {
+                LIST: `${LOGISTICS_BASE}/compliance/safety-violations`,
+                CREATE: `${LOGISTICS_BASE}/compliance/safety-violations`,
+                UPDATE: (id) => `${LOGISTICS_BASE}/compliance/safety-violations/${encodePathSegment(id)}`,
+                CLOSE: (id) => `${LOGISTICS_BASE}/compliance/safety-violations/${encodePathSegment(id)}/close`,
+            },
+            EXPIRY_ALERTS: {
+                LIST: `${LOGISTICS_BASE}/compliance/expiry-alerts`,
+                SCAN: `${LOGISTICS_BASE}/compliance/expiry-alerts/scan`,
+                ACKNOWLEDGE: (id) => `${LOGISTICS_BASE}/compliance/expiry-alerts/${encodePathSegment(id)}/resolve`,
+            },
+        },
+        ELIGIBILITY: {
+            CHECK: `${LOGISTICS_BASE}/eligibility/check`,
+        },
+        /** Warehouse structure, item catalog, and goods receipt note APIs. */
+        WAREHOUSES: {
+            LIST: `${LOGISTICS_BASE}/warehouses`,
+            CREATE: `${LOGISTICS_BASE}/warehouses`,
+            STATUS: (warehouseId) => `${LOGISTICS_BASE}/warehouses/${encodePathSegment(warehouseId)}/status`,
+            ZONES: (warehouseId) => `${LOGISTICS_BASE}/warehouses/${encodePathSegment(warehouseId)}/zones`,
+            RACKS: (zoneId) => `${LOGISTICS_BASE}/warehouses/zones/${encodePathSegment(zoneId)}/racks`,
+            BINS: (rackId) => `${LOGISTICS_BASE}/warehouses/racks/${encodePathSegment(rackId)}/bins`,
+            ITEMS: `${LOGISTICS_BASE}/warehouses/items`,
+            GRNS: `${LOGISTICS_BASE}/warehouses/grns`,
+            GRN_BY_ID: (grnId) => `${LOGISTICS_BASE}/warehouses/grns/${encodePathSegment(grnId)}`,
+            CREATE_GRN: `${LOGISTICS_BASE}/warehouses/grns`,
+            UPDATE_GRN: (grnId) => `${LOGISTICS_BASE}/warehouses/grns/${encodePathSegment(grnId)}`,
+            POST_GRN: (grnId) => `${LOGISTICS_BASE}/warehouses/grns/${encodePathSegment(grnId)}/post`,
+            REVERSE_GRN: (grnId) => `${LOGISTICS_BASE}/warehouses/grns/${encodePathSegment(grnId)}/reverse`,
+        },
+        /**
+         * LogisticsBookings APIs (/api/logistics/bookings/*)
+         * Covers paginated booking listing, creation, detail lookup, update,
+         * cancellation, multipart CSV / JSON bulk import, and batch history.
+         */
+        BOOKINGS: {
+            /** GET /api/logistics/bookings?page=1&pageSize=20&search=&status= — paginated bookings list */
+            LIST: `${LOGISTICS_BASE}/bookings`,
+            /** POST /api/logistics/bookings — create booking with RateCard pricing (201 Created) */
+            CREATE: `${LOGISTICS_BASE}/bookings`,
+            /** GET /api/logistics/bookings/{id} — single booking details with line items */
+            BY_ID: (id) => `${LOGISTICS_BASE}/bookings/${encodePathSegment(id)}`,
+            /** PUT /api/logistics/bookings/{id} — update booking route, vehicleType, notes, and items */
+            UPDATE: (id) => `${LOGISTICS_BASE}/bookings/${encodePathSegment(id)}`,
+            /** POST /api/logistics/bookings/{id}/cancel — cancel an active booking (204 No Content) */
+            CANCEL: (id) => `${LOGISTICS_BASE}/bookings/${encodePathSegment(id)}/cancel`,
+            /** POST /api/logistics/bookings/bulk-import — multipart/form-data upload (clientBatchId, file) */
+            BULK_IMPORT: `${LOGISTICS_BASE}/bookings/bulk-import`,
+            /** POST /api/logistics/bookings/bulk-import/json — JSON batch import (clientBatchId, originalFileName, rows) */
+            BULK_IMPORT_JSON: `${LOGISTICS_BASE}/bookings/bulk-import/json`,
+            /** GET /api/logistics/bookings/bulk-import/batches?page=1&pageSize=20 — bulk import history batches */
+            BULK_IMPORT_BATCHES: `${LOGISTICS_BASE}/bookings/bulk-import/batches`,
+            /** GET /api/logistics/bookings/bulk-import/batches/{batchId} — single bulk import batch status & rowErrors */
+            BULK_IMPORT_BATCH_BY_ID: (batchId) =>
+                `${LOGISTICS_BASE}/bookings/bulk-import/batches/${encodePathSegment(batchId)}`,
+            /** DELETE /api/logistics/bookings/{id} — delete draft/cancelled booking */
+            DELETE: (id) => `${LOGISTICS_BASE}/bookings/${encodePathSegment(id)}`,
+            /** PATCH /api/logistics/bookings/{id}/status — transition workflow status */
+            STATUS: (id) => `${LOGISTICS_BASE}/bookings/${encodePathSegment(id)}/status`,
+            /** POST /api/logistics/bookings/calculate-freight — live RateCard quote preview */
+            CALCULATE_FREIGHT: `${LOGISTICS_BASE}/bookings/calculate-freight`,
+            /** POST /api/logistics/bookings/import/validate — validate CSV import rows */
+            IMPORT_VALIDATE: `${LOGISTICS_BASE}/bookings/import/validate`,
+            /** POST /api/logistics/bookings/import — legacy CSV commit fallback */
+            IMPORT_CSV: `${LOGISTICS_BASE}/bookings/import`,
+            /** GET /api/logistics/bookings/export — export bookings CSV */
+            EXPORT_CSV: `${LOGISTICS_BASE}/bookings/export`,
+        },
+        /** Logistics Consignments & Lorry Receipt (LR) APIs */
+        CONSIGNMENTS: {
+            /** GET /api/logistics/consignments?page=1&pageSize=20&search=&status= — paginated consignments */
+            LIST: `${LOGISTICS_BASE}/consignments`,
+            /** POST /api/logistics/consignments — generate a consignment / LR from { bookingId } */
+            CREATE: `${LOGISTICS_BASE}/consignments`,
+            /** GET /api/logistics/consignments/{id} — single consignment detail by ID */
+            BY_ID: (id) => `${LOGISTICS_BASE}/consignments/${encodePathSegment(id)}`,
+            /** GET /api/logistics/consignments/{id}/lr-pdf — binary application/pdf LR stream */
+            LR_PDF: (id) => `${LOGISTICS_BASE}/consignments/${encodePathSegment(id)}/lr-pdf`,
+        },
+        /** Logistics Document Repository PDF Streaming APIs */
+        DOCUMENTS: {
+            /** GET /api/logistics/documents/lr/{consignmentId} — binary application/pdf Lorry Receipt document */
+            LR_PDF: (consignmentId) => `${LOGISTICS_BASE}/documents/lr/${encodePathSegment(consignmentId)}`,
+            /** GET /api/logistics/documents/trip-sheet/{tripId} — binary application/pdf Trip Sheet document */
+            TRIP_SHEET_PDF: (tripId) => `${LOGISTICS_BASE}/documents/trip-sheet/${encodePathSegment(tripId)}`,
+        },
+        /**
+         * LogisticsTrips APIs (/api/logistics/trips/*)
+         * Covers trip listing, creation, detail lookup, vehicle/driver assignment,
+         * consignment attachment, and trip cancellation.
+         */
+        TRIPS: {
+            /** GET /api/logistics/trips?page=1&pageSize=20&search=&status= — paginated trips list */
+            LIST: `${LOGISTICS_BASE}/trips`,
+            /** POST /api/logistics/trips — create a new planned trip (201 Created) */
+            CREATE: `${LOGISTICS_BASE}/trips`,
+            /** GET /api/logistics/trips/{id} — single trip details with stops, consignments & statusHistory */
+            BY_ID: (id) => `${LOGISTICS_BASE}/trips/${encodePathSegment(id)}`,
+            /** POST /api/logistics/trips/{id}/assign — assign { vehicleId, driverProfileId } to trip */
+            ASSIGN: (id) => `${LOGISTICS_BASE}/trips/${encodePathSegment(id)}/assign`,
+            /** POST /api/logistics/trips/{id}/consignments — attach { consignmentIds } to trip */
+            CONSIGNMENTS: (id) => `${LOGISTICS_BASE}/trips/${encodePathSegment(id)}/consignments`,
+            /** POST /api/logistics/trips/{id}/cancel — cancel trip with { reason } */
+            CANCEL: (id) => `${LOGISTICS_BASE}/trips/${encodePathSegment(id)}/cancel`,
+        },
+        /**
+         * LogisticsDriverMobile APIs (/api/logistics/driver-mobile/*)
+         * Covers driver trips, pre-trip inspection, trip start, stop arrival & pickup,
+         * GPS pings/batch, POD OTP issue/verify, POD submission, and idempotent offline sync.
+         */
+        DRIVER_MOBILE: {
+            /** GET /api/logistics/driver-mobile/my-trips â€” authenticated linked driver's trips only */
+            MY_TRIPS: `${LOGISTICS_BASE}/driver-mobile/my-trips`,
+            /** GET /api/logistics/driver-mobile/trips?page=1&pageSize=20&status= — paginated driver trips */
+            TRIPS: `${LOGISTICS_BASE}/driver-mobile/trips`,
+            /** GET /api/logistics/driver-mobile/trips/{tripId} — single trip with stops & inspections */
+            TRIP_BY_ID: (tripId) =>
+                `${LOGISTICS_BASE}/driver-mobile/trips/${encodePathSegment(tripId)}`,
+            /** POST /api/logistics/driver-mobile/trips/{tripId}/pre-trip-inspection — submit vehicle checklist */
+            PRE_TRIP_INSPECTION: (tripId) =>
+                `${LOGISTICS_BASE}/driver-mobile/trips/${encodePathSegment(tripId)}/pre-trip-inspection`,
+            /** POST /api/logistics/driver-mobile/trips/{tripId}/start — transition trip to InTransit */
+            START_TRIP: (tripId) =>
+                `${LOGISTICS_BASE}/driver-mobile/trips/${encodePathSegment(tripId)}/start`,
+            /** POST /api/logistics/driver-mobile/trips/{tripId}/stops/{stopId}/arrive — mark stop arrival */
+            STOP_ARRIVE: (tripId, stopId) =>
+                `${LOGISTICS_BASE}/driver-mobile/trips/${encodePathSegment(tripId)}/stops/${encodePathSegment(stopId)}/arrive`,
+            /** POST /api/logistics/driver-mobile/trips/{tripId}/stops/{stopId}/confirm-pickup — confirm pickup */
+            STOP_CONFIRM_PICKUP: (tripId, stopId) =>
+                `${LOGISTICS_BASE}/driver-mobile/trips/${encodePathSegment(tripId)}/stops/${encodePathSegment(stopId)}/confirm-pickup`,
+            /** POST /api/logistics/driver-mobile/trips/{tripId}/gps — record single GPS ping */
+            GPS: (tripId) =>
+                `${LOGISTICS_BASE}/driver-mobile/trips/${encodePathSegment(tripId)}/gps`,
+            /** POST /api/logistics/driver-mobile/trips/{tripId}/gps/batch — record batched GPS points */
+            GPS_BATCH: (tripId) =>
+                `${LOGISTICS_BASE}/driver-mobile/trips/${encodePathSegment(tripId)}/gps/batch`,
+            /** POST /api/logistics/driver-mobile/trips/{tripId}/pod/otp/issue — issue recipient OTP challenge */
+            POD_OTP_ISSUE: (tripId) =>
+                `${LOGISTICS_BASE}/driver-mobile/trips/${encodePathSegment(tripId)}/pod/otp/issue`,
+            /** POST /api/logistics/driver-mobile/trips/{tripId}/pod/otp/verify — verify recipient OTP challenge */
+            POD_OTP_VERIFY: (tripId) =>
+                `${LOGISTICS_BASE}/driver-mobile/trips/${encodePathSegment(tripId)}/pod/otp/verify`,
+            /** POST /api/logistics/driver-mobile/trips/{tripId}/pod — submit delivery proof */
+            POD: (tripId) =>
+                `${LOGISTICS_BASE}/driver-mobile/trips/${encodePathSegment(tripId)}/pod`,
+            /** POST /api/logistics/driver-mobile/offline-sync — idempotent offline operations sync */
+            OFFLINE_SYNC: `${LOGISTICS_BASE}/driver-mobile/offline-sync`,
+        },
+        /** Tenant-scoped admin/dispatcher views; protected by Driver Mobile App View permission. */
+        DRIVER_APP_ADMIN: {
+            ACTIVITY: `${LOGISTICS_BASE}/driver-app/activity`,
+            PODS: `${LOGISTICS_BASE}/driver-app/pod`,
+            OFFLINE_QUEUE: `${LOGISTICS_BASE}/driver-app/offline-queue`,
+            EXCEPTIONS: `${LOGISTICS_BASE}/driver-app/exceptions`,
+        },
+        /**
+         * LogisticsTracking APIs (/api/logistics/tracking/*)
+         * Covers live trip tracking status with stale-GPS threshold evaluation,
+         * chronological GPS trail points, trip geofence Enter/Exit events,
+         * and organization geofence management (GET/POST).
+         */
+        TRACKING: {
+            /**
+             * GET /api/logistics/tracking/trips/{tripId}?staleThresholdMinutes=15
+             * Returns latest telemetry coordinates, speed, recorded timestamp, and Active/Stale status.
+             */
+            TRIP_STATUS: (tripId) =>
+                `${LOGISTICS_BASE}/tracking/trips/${encodePathSegment(tripId)}`,
+            /**
+             * GET /api/logistics/tracking/trips/{tripId}/trail?limit=200
+             * Returns historical GPS breadcrumbs ordered for trail replay.
+             */
+            TRIP_TRAIL: (tripId) =>
+                `${LOGISTICS_BASE}/tracking/trips/${encodePathSegment(tripId)}/trail`,
+            /**
+             * GET /api/logistics/tracking/trips/{tripId}/geofence-events
+             * Returns Enter/Exit geofence checkpoint events for a specific trip.
+             */
+            TRIP_GEOFENCE_EVENTS: (tripId) =>
+                `${LOGISTICS_BASE}/tracking/trips/${encodePathSegment(tripId)}/geofence-events`,
+            /**
+             * GET  /api/logistics/tracking/geofences — list active geofence zones
+             * POST /api/logistics/tracking/geofences — create geofence { locationId, name, centerLatitude, centerLongitude, radiusMeters }
+             */
+            GEOFENCES: `${LOGISTICS_BASE}/tracking/geofences`,
+        },
+        /**
+         * LogisticsPod & Exceptions APIs (/api/logistics/pod/*)
+         * Covers Proof-of-Delivery inspection, multipart photo/signature media upload & download,
+         * transit exception listing/creation, and EMS ticket adapter retry integration.
+         */
+        POD: {
+            /**
+             * GET /api/logistics/pod/{podId}
+             * Returns ProofOfDeliveryDto including items, media, OTP verification, and signature flags.
+             */
+            BY_ID: (podId) =>
+                `${LOGISTICS_BASE}/pod/${encodePathSegment(podId)}`,
+            /**
+             * POST /api/logistics/pod/{podId}/media?mediaType=photo
+             * Uploads multipart/form-data proof media (photo/signature) and returns SHA-256 metadata.
+             */
+            MEDIA_UPLOAD: (podId) =>
+                `${LOGISTICS_BASE}/pod/${encodePathSegment(podId)}/media`,
+            /**
+             * GET /api/logistics/pod/{podId}/media/{mediaId}
+             * Streams stored POD media binary attachment with content-disposition filename.
+             */
+            MEDIA_BY_ID: (podId, mediaId) =>
+                `${LOGISTICS_BASE}/pod/${encodePathSegment(podId)}/media/${encodePathSegment(mediaId)}`,
+            /**
+             * GET  /api/logistics/pod/exceptions?tripId=&consignmentId= — list POD/transit exceptions
+             * POST /api/logistics/pod/exceptions — report exception { clientOperationId, tripId, consignmentId, exceptionType, severity, description, createEmsTicket }
+             */
+            EXCEPTIONS: `${LOGISTICS_BASE}/pod/exceptions`,
+            /**
+             * POST /api/logistics/pod/exceptions/{exceptionId}/retry-ticket
+             * Retries creating/linking an EMS ticket via the configured ticket adapter.
+             */
+            RETRY_EXCEPTION_TICKET: (exceptionId) =>
+                `${LOGISTICS_BASE}/pod/exceptions/${encodePathSegment(exceptionId)}/retry-ticket`,
+        },
+    },
 };
 
 export const API_ENDPOINTS = {
@@ -1171,16 +1537,8 @@ export const API_ENDPOINTS = {
         reRegister: API.FACE_RECOGNITION.RE_REGISTER,
         revoke: API.FACE_RECOGNITION.REVOKE,
         adminProfiles: API.FACE_RECOGNITION.ADMIN_PROFILES,
-        adminAttendanceOverview: API.FACE_RECOGNITION.ADMIN_ATTENDANCE_OVERVIEW,
         adminLogs: API.FACE_RECOGNITION.ADMIN_LOGS,
         adminAlternativeAttendance: API.FACE_RECOGNITION.ADMIN_ALTERNATIVE_ATTENDANCE,
-        faceIdentitySummary: API.FACE_RECOGNITION.FACE_IDENTITY_SUMMARY,
-        faceIdentityRegistrations: API.FACE_RECOGNITION.FACE_IDENTITY_REGISTRATIONS,
-        faceIdentityDetail: API.FACE_RECOGNITION.FACE_IDENTITY_DETAIL,
-        faceIdentityImage: API.FACE_RECOGNITION.FACE_IDENTITY_IMAGE,
-        faceIdentityRegister: API.FACE_RECOGNITION.FACE_IDENTITY_REGISTER,
-        faceIdentityReRegister: API.FACE_RECOGNITION.FACE_IDENTITY_RE_REGISTER,
-        faceIdentityHistory: API.FACE_RECOGNITION.FACE_IDENTITY_HISTORY,
     },
     leave: {
         list: API.LEAVE.LIST,
@@ -1509,7 +1867,10 @@ export const API_ENDPOINTS = {
         byEmployee: API.LEAVE_BALANCE.BALANCE,
         myLeaveBalance: API.LEAVE_BALANCE.MY_LEAVE_BALANCE,
     },
-    logistics: LOGISTICS_API,
+    // Normalized Logistics Suite API map pointing directly to API.LOGISTICS in this file.
+    get logistics() {
+        return API.LOGISTICS;
+    },
 };
 
 export const buildApiUrl = (path) =>
