@@ -29,7 +29,7 @@ namespace EmployeeManagementSystem.Models.Logistics
         [MaxLength(32)]
         public string AvailabilityStatus { get; set; } = "AVAILABLE"; // AVAILABLE, ON_DUTY, ON_TRIP, OFF_DUTY, SUSPENDED
 
-        public int? ExperienceYears { get; set; }
+        public decimal ExperienceYears { get; set; } = 0m;
         public bool IsHazmatCertified { get; set; }
 
         [MaxLength(500)]

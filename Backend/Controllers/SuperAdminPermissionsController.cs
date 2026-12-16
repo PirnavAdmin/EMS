@@ -7,6 +7,7 @@ using EmployeeManagementSystem.Models.Master;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace EmployeeManagementSystem.Controllers
 {
@@ -17,11 +18,13 @@ namespace EmployeeManagementSystem.Controllers
     {
         private readonly MasterDbContext _masterDb;
         private readonly ITenantProvider _tenantProvider;
+        private readonly IMemoryCache _cache;
 
-        public SuperAdminPermissionsController(MasterDbContext masterDb, ITenantProvider tenantProvider)
+        public SuperAdminPermissionsController(MasterDbContext masterDb, ITenantProvider tenantProvider, IMemoryCache cache)
         {
             _masterDb = masterDb;
             _tenantProvider = tenantProvider;
+            _cache = cache;
         }
 
         // ============================================================
@@ -91,6 +94,16 @@ namespace EmployeeManagementSystem.Controllers
             }
 
             await _masterDb.SaveChangesAsync();
+
+            var orgId = await _masterDb.Organizations
+                .AsNoTracking()
+                .Where(o => o.OrganizationCode.ToLower() == normalizedOrgCode.ToLower())
+                .Select(o => o.Id)
+                .FirstOrDefaultAsync();
+            if (orgId > 0)
+            {
+                _cache.Remove($"logistics_enabled_{orgId}");
+            }
 
             return Ok(new
             {

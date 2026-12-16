@@ -108,7 +108,7 @@ namespace EmployeeManagementSystem.Services.Logistics
                 Country = string.IsNullOrWhiteSpace(dto.Country) ? "India" : dto.Country.Trim(),
                 Latitude = dto.Latitude,
                 Longitude = dto.Longitude,
-                GeofenceRadiusMeters = dto.GeofenceRadiusMeters <= 0 ? 250m : dto.GeofenceRadiusMeters,
+                GeofenceRadiusMeters = dto.GeofenceRadiusMeters <= 0 ? 250 : (int)dto.GeofenceRadiusMeters,
                 ContactPerson = LogisticsTenantHelper.TrimOrNull(dto.ContactPerson),
                 ContactPhone = LogisticsTenantHelper.TrimOrNull(dto.ContactPhone),
                 IsActive = dto.IsActive,
@@ -156,7 +156,7 @@ namespace EmployeeManagementSystem.Services.Logistics
             entity.Country = string.IsNullOrWhiteSpace(dto.Country) ? "India" : dto.Country.Trim();
             entity.Latitude = dto.Latitude;
             entity.Longitude = dto.Longitude;
-            entity.GeofenceRadiusMeters = dto.GeofenceRadiusMeters <= 0 ? 250m : dto.GeofenceRadiusMeters;
+            entity.GeofenceRadiusMeters = dto.GeofenceRadiusMeters <= 0 ? 250 : (int)dto.GeofenceRadiusMeters;
             entity.ContactPerson = LogisticsTenantHelper.TrimOrNull(dto.ContactPerson);
             entity.ContactPhone = LogisticsTenantHelper.TrimOrNull(dto.ContactPhone);
             entity.IsActive = dto.IsActive;
