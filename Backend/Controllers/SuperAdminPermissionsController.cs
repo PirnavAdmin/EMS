@@ -7,25 +7,30 @@ using EmployeeManagementSystem.Models.Master;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace EmployeeManagementSystem.Controllers
 {
+    [Authorize]
     [ApiController]
     [Route("api/[controller]")]
     public class SuperAdminPermissionsController : ControllerBase
     {
         private readonly MasterDbContext _masterDb;
         private readonly ITenantProvider _tenantProvider;
+        private readonly IMemoryCache _cache;
 
-        public SuperAdminPermissionsController(MasterDbContext masterDb, ITenantProvider tenantProvider)
+        public SuperAdminPermissionsController(MasterDbContext masterDb, ITenantProvider tenantProvider, IMemoryCache cache)
         {
             _masterDb = masterDb;
             _tenantProvider = tenantProvider;
+            _cache = cache;
         }
 
         // ============================================================
         // GET MODULE PERMISSIONS FOR AN ORGANIZATION (SuperAdmin Only)
         // ============================================================
+        [Authorize(Roles = "SuperAdmin")]
         [HttpGet("{orgCode}")]
         public async Task<IActionResult> GetPermissions(string orgCode)
         {
@@ -55,6 +60,7 @@ namespace EmployeeManagementSystem.Controllers
         // ============================================================
         // TOGGLE MODULE PERMISSION (SuperAdmin Only)
         // ============================================================
+        [Authorize(Roles = "SuperAdmin")]
         [HttpPost("{orgCode}/toggle")]
         public async Task<IActionResult> TogglePermission(string orgCode, [FromBody] ToggleModulePermissionDto dto)
         {
@@ -88,6 +94,16 @@ namespace EmployeeManagementSystem.Controllers
             }
 
             await _masterDb.SaveChangesAsync();
+
+            var orgId = await _masterDb.Organizations
+                .AsNoTracking()
+                .Where(o => o.OrganizationCode.ToLower() == normalizedOrgCode.ToLower())
+                .Select(o => o.Id)
+                .FirstOrDefaultAsync();
+            if (orgId > 0)
+            {
+                _cache.Remove($"logistics_enabled_{orgId}");
+            }
 
             return Ok(new
             {
@@ -186,13 +202,15 @@ namespace EmployeeManagementSystem.Controllers
                 .ToListAsync();
 
             var modules = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-            foreach (var permission in rawPermissions)
+            var groupedPermissions = rawPermissions
+                .Where(p => !string.IsNullOrWhiteSpace(p.ModuleKey))
+                .GroupBy(p => p.ModuleKey.Trim().ToUpperInvariant());
+
+            foreach (var group in groupedPermissions)
             {
-                var key = (permission.ModuleKey ?? string.Empty).Trim().ToUpperInvariant();
-                if (!string.IsNullOrEmpty(key))
-                {
-                    modules[key] = permission.IsEnabled;
-                }
+                var distinctValues = group.Select(g => g.IsEnabled).Distinct().ToList();
+                // Fail closed if conflicting duplicate rows exist for the same module key
+                modules[group.Key] = distinctValues.Count == 1 && distinctValues[0];
             }
 
             modules["HRMS"] = true;

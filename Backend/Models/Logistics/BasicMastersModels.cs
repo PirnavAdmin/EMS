@@ -66,6 +66,9 @@ namespace EmployeeManagementSystem.Models.Logistics
         [MaxLength(200)]
         public string CustomerName { get; set; } = string.Empty;
 
+        [MaxLength(200)]
+        public string? LegalName { get; set; }
+
         [MaxLength(64)]
         public string CustomerType { get; set; } = "CORPORATE";
 
@@ -81,14 +84,67 @@ namespace EmployeeManagementSystem.Models.Logistics
         [MaxLength(64)]
         public string? TaxNumber { get; set; }
 
+        [MaxLength(32)]
+        public string? PanNumber { get; set; }
+
         public decimal CreditLimit { get; set; }
         public int PaymentTermsDays { get; set; } = 30;
 
         [MaxLength(500)]
         public string? BillingAddress { get; set; }
 
+        [MaxLength(120)]
+        public string? City { get; set; }
+
+        [MaxLength(120)]
+        public string? State { get; set; }
+
+        [MaxLength(120)]
+        public string? Country { get; set; } = "India";
+
+        [MaxLength(24)]
+        public string? Pincode { get; set; }
+
         [MaxLength(500)]
         public string? Notes { get; set; }
+
+        public int? CreatedByAdminId { get; set; }
+        public int? UpdatedByAdminId { get; set; }
+
+        [NotMapped]
+        public string? PhoneNumber
+        {
+            get => Phone;
+            set => Phone = value;
+        }
+
+        [NotMapped]
+        public string? TaxRegistrationNumber
+        {
+            get => TaxNumber;
+            set => TaxNumber = value;
+        }
+
+        [NotMapped]
+        public string? PostalCode
+        {
+            get => Pincode;
+            set => Pincode = value;
+        }
+
+        [NotMapped]
+        public DateTime CreatedAtUtc
+        {
+            get => CreatedAt;
+            set => CreatedAt = value;
+        }
+
+        [NotMapped]
+        public DateTime? UpdatedAtUtc
+        {
+            get => UpdatedAt;
+            set => UpdatedAt = value ?? DateTime.UtcNow;
+        }
 
         public ICollection<LogisticsCustomerAddress> Addresses { get; set; } = new List<LogisticsCustomerAddress>();
     }

@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 namespace EmployeeManagementSystem.Controllers
 {
     // varsha - Attendance controller with complete Audit Logging
-    //[Authorize]
+    [Authorize]
     [Route("api/[controller]")]
     [ApiController]
     public class AttendanceController : ControllerBase
@@ -342,11 +342,14 @@ public async Task<IActionResult> GetAttendanceByDate(
 
         [HttpGet("stats/year")]
 
-        public async Task<IActionResult> GetYearlySummary([FromQuery] int year)
+        public async Task<IActionResult> GetYearlySummary([FromQuery] int? year)
 
         {
+            var targetYear = year ?? DateTime.UtcNow.Year;
+            if (targetYear < 2000 || targetYear > 2100)
+                return BadRequest("Invalid year.");
 
-            var result = await _attendanceService.GetYearlySummary(year);
+            var result = await _attendanceService.GetYearlySummary(targetYear);
 
             return Ok(result);
 

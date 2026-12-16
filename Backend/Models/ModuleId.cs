@@ -56,5 +56,17 @@ namespace EmployeeManagementSystem.Constants
         public const int ComplianceAndSafety = 1012;
         public const int LogisticsReports = 1013;
         public const int LogisticsSettings = 1014;
+
+        // Compatibility aliases for Logistics controllers
+        public const int LogisticsOrders = BookingManagement;
+        public const int LogisticsShipments = DispatchAndTrips;
+        public const int LogisticsWarehouse = WarehouseManagement;
+        public const int LogisticsInventory = WarehouseManagement;
+        public const int LogisticsDeliveryProof = DriverMobileApp;
+        public const int LogisticsDrivers = DriverManagement;
+        public const int LogisticsFleet = FleetManagement;
+        public const int LogisticsRoutes = LogisticsMasters;
+        public const int LogisticsTracking = LiveTracking;
+        public const int LogisticsBilling = FreightAndBilling;
     }
 }

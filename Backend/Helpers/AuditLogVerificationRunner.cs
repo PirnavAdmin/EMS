@@ -670,6 +670,11 @@ namespace EmployeeManagementSystem.Helpers
                 });
             }
 
+            public Task<object> GetModuleCatalogAsync()
+            {
+                return Task.FromResult<object>(Array.Empty<object>());
+            }
+
             public Task<string> SavePermissions(SaveAdminPermissionDto dto)
             {
                 var auditLogMod = dto.Modules.FirstOrDefault(m => m.ModuleId == ModuleIds.AuditLogs);
@@ -687,10 +692,6 @@ namespace EmployeeManagementSystem.Helpers
             public Task<object> GetPermissions(int adminId)
             {
                 return Task.FromResult<object>(new { AdminId = adminId });
-            }
-            public Task<object> GetModuleCatalogAsync()
-            {
-                return Task.FromResult<object>(new List<object>());
             }
             public Task<object> GetAllowedModules(int adminId)
             {

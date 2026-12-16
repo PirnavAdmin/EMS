@@ -29,6 +29,7 @@ namespace EmployeeManagementSystem.Models.Logistics
         [MaxLength(120)]
         public string? State { get; set; }
 
+        [Column("Pincode")]
         [MaxLength(32)]
         public string? PostalCode { get; set; }
 
@@ -37,13 +38,38 @@ namespace EmployeeManagementSystem.Models.Logistics
 
         public decimal? Latitude { get; set; }
         public decimal? Longitude { get; set; }
-        public decimal GeofenceRadiusMeters { get; set; } = 250m;
+        public int GeofenceRadiusMeters { get; set; } = 250;
+        public string? GeofencePolygonJson { get; set; }
 
         [MaxLength(150)]
         public string? ContactPerson { get; set; }
 
         [MaxLength(32)]
         public string? ContactPhone { get; set; }
+
+        public int? CreatedByAdminId { get; set; }
+        public int? UpdatedByAdminId { get; set; }
+
+        [NotMapped]
+        public string Address
+        {
+            get => AddressLine1 ?? string.Empty;
+            set => AddressLine1 = value;
+        }
+
+        [NotMapped]
+        public DateTime CreatedAtUtc
+        {
+            get => CreatedAt;
+            set => CreatedAt = value;
+        }
+
+        [NotMapped]
+        public DateTime? UpdatedAtUtc
+        {
+            get => UpdatedAt;
+            set => UpdatedAt = value ?? DateTime.UtcNow;
+        }
     }
 
     [Table("logistics_routes")]
@@ -62,11 +88,44 @@ namespace EmployeeManagementSystem.Models.Logistics
         public decimal TotalDistanceKm { get; set; }
         public int EstimatedDurationMinutes { get; set; }
 
+        [MaxLength(500)]
+        public string? Description { get; set; }
+
         [MaxLength(64)]
         public string RouteType { get; set; } = "STANDARD";
 
         [MaxLength(500)]
         public string? Notes { get; set; }
+
+        public int? CreatedByAdminId { get; set; }
+        public int? UpdatedByAdminId { get; set; }
+
+        [NotMapped]
+        public decimal? EstimatedDistanceKm
+        {
+            get => TotalDistanceKm;
+            set => TotalDistanceKm = value ?? 0m;
+        }
+
+        [NotMapped]
+        public DateTime CreatedAtUtc
+        {
+            get => CreatedAt;
+            set => CreatedAt = value;
+        }
+
+        [NotMapped]
+        public DateTime? UpdatedAtUtc
+        {
+            get => UpdatedAt;
+            set => UpdatedAt = value ?? DateTime.UtcNow;
+        }
+
+        [ForeignKey(nameof(OriginLocationId))]
+        public LogisticsLocation? OriginLocation { get; set; }
+
+        [ForeignKey(nameof(DestinationLocationId))]
+        public LogisticsLocation? DestinationLocation { get; set; }
 
         public ICollection<LogisticsRouteStop> Stops { get; set; } = new List<LogisticsRouteStop>();
     }
@@ -78,6 +137,7 @@ namespace EmployeeManagementSystem.Models.Logistics
         public int LocationId { get; set; }
         public int StopOrder { get; set; }
         public decimal DistanceFromPreviousKm { get; set; }
+        public int EstimatedTransitMinutes { get; set; }
         public int EstimatedMinutesFromPrevious { get; set; }
 
         [Required]
@@ -85,10 +145,21 @@ namespace EmployeeManagementSystem.Models.Logistics
         public string StopType { get; set; } = "TRANSIT";
 
         public int DwellMinutes { get; set; }
+        public bool IsMandatory { get; set; } = true;
 
         [MaxLength(300)]
         public string? Notes { get; set; }
 
+        [NotMapped]
+        public int? EstimatedArrivalOffsetMinutes
+        {
+            get => EstimatedMinutesFromPrevious;
+            set => EstimatedMinutesFromPrevious = value ?? 0;
+        }
+
         public LogisticsRoute? Route { get; set; }
+
+        [ForeignKey(nameof(LocationId))]
+        public LogisticsLocation? Location { get; set; }
     }
 }

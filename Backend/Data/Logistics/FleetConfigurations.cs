@@ -29,6 +29,9 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.HasKey(x => x.Id);
             builder.HasIndex(x => new { x.OrganizationId, x.VehicleId, x.ExpiryDate });
             builder.Property(x => x.OriginalFileName).HasColumnName("FileName");
+            builder.Property(x => x.RejectionReason).HasColumnName("Remarks");
+            builder.Ignore(x => x.IsActive);
+            builder.Ignore(x => x.VerifiedBy);
         }
     }
 
@@ -49,6 +52,8 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.Description).HasColumnName("WorkSummary");
             builder.Property(x => x.StartDate).HasColumnName("StartedAt");
             builder.Property(x => x.NextServiceDueOdometerKm).HasColumnName("NextServiceDueKm");
+            builder.Ignore(x => x.IsActive);
+            builder.Ignore(x => x.Notes);
         }
     }
 

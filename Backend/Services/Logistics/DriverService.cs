@@ -175,7 +175,7 @@ namespace EmployeeManagementSystem.Services.Logistics
                 BloodGroup = LogisticsTenantHelper.TrimOrNull(dto.BloodGroup),
                 HomeLocationId = dto.HomeLocationId,
                 AvailabilityStatus = string.IsNullOrWhiteSpace(dto.AvailabilityStatus) ? "AVAILABLE" : dto.AvailabilityStatus.Trim().ToUpperInvariant(),
-                ExperienceYears = dto.ExperienceYears,
+                ExperienceYears = dto.ExperienceYears ?? 0,
                 IsHazmatCertified = dto.IsHazmatCertified,
                 Notes = LogisticsTenantHelper.TrimOrNull(dto.Notes),
                 IsActive = dto.IsActive,
@@ -208,7 +208,7 @@ namespace EmployeeManagementSystem.Services.Logistics
             profile.BloodGroup = LogisticsTenantHelper.TrimOrNull(dto.BloodGroup);
             profile.HomeLocationId = dto.HomeLocationId;
             profile.AvailabilityStatus = string.IsNullOrWhiteSpace(dto.AvailabilityStatus) ? profile.AvailabilityStatus : dto.AvailabilityStatus.Trim().ToUpperInvariant();
-            profile.ExperienceYears = dto.ExperienceYears;
+            profile.ExperienceYears = dto.ExperienceYears ?? 0;
             profile.IsHazmatCertified = dto.IsHazmatCertified;
             profile.Notes = LogisticsTenantHelper.TrimOrNull(dto.Notes);
             profile.IsActive = dto.IsActive;
@@ -656,7 +656,7 @@ namespace EmployeeManagementSystem.Services.Logistics
             HomeLocationId = p.HomeLocationId,
             HomeLocationName = locName,
             AvailabilityStatus = p.AvailabilityStatus,
-            ExperienceYears = p.ExperienceYears,
+            ExperienceYears = (int)p.ExperienceYears,
             IsHazmatCertified = p.IsHazmatCertified,
             Notes = p.Notes,
             IsActive = p.IsActive

@@ -26,6 +26,10 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.HasKey(x => x.Id);
             builder.HasIndex(x => new { x.OrganizationId, x.DriverProfileId, x.ExpiryDate });
             builder.Property(x => x.OriginalFileName).HasColumnName("FileName");
+            builder.Ignore(x => x.IsActive);
+            builder.Ignore(x => x.VerifiedBy);
+            builder.Ignore(x => x.VerifiedAt);
+            builder.Ignore(x => x.RejectionReason);
         }
     }
 

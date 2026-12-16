@@ -3014,6 +3014,9 @@ namespace EmployeeManagementSystem.Services
 
         public async Task<object> GetYearlySummary(int year)
         {
+            if (year < 1 || year > 9999)
+                year = DateTime.UtcNow.Year;
+
             await CheckMissingCheckouts();
 
             var startDate = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
