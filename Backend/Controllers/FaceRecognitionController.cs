@@ -215,6 +215,14 @@ namespace EmployeeManagementSystem.Controllers
             [FromQuery] string? status = null,
             CancellationToken cancellationToken = default)
         {
+            if (!await HasFaceIdentityAccessAsync(ModuleIds.Attendance, "View") &&
+                !await HasFaceIdentityAccessAsync(ModuleIds.Attendance, "Access") &&
+                !await HasFaceIdentityAccessAsync(ModuleIds.FaceIdentity, "View") &&
+                !await HasFaceIdentityAccessAsync(ModuleIds.FaceIdentity, "Access"))
+            {
+                return Forbid();
+            }
+
             return await ExecuteSafeAsync(async () =>
             {
                 var profiles = await _registrationService.GetOrganizationProfilesAsync(User, search, status, cancellationToken);
@@ -227,7 +235,8 @@ namespace EmployeeManagementSystem.Controllers
             [FromQuery] AttendanceFaceOverviewQueryDto query,
             CancellationToken cancellationToken = default)
         {
-            if (!await HasFaceIdentityAccessAsync(ModuleIds.Attendance, PermissionAction.View))
+            if (!await HasFaceIdentityAccessAsync(ModuleIds.Attendance, "View") &&
+                !await HasFaceIdentityAccessAsync(ModuleIds.Attendance, "Access"))
             {
                 return Forbid();
             }
@@ -436,14 +445,17 @@ namespace EmployeeManagementSystem.Controllers
             });
         }
 
-        private async Task<bool> HasFaceIdentityAccessAsync(int moduleId, PermissionAction action)
+        private Task<bool> HasFaceIdentityAccessAsync(int moduleId, PermissionAction action)
+            => HasFaceIdentityAccessAsync(moduleId, action.ToString());
+
+        private async Task<bool> HasFaceIdentityAccessAsync(int moduleId, string action)
         {
             if (FaceRecognitionContextHelper.IsHrOrAdmin(User))
             {
                 return true;
             }
 
-            return await _permissionService.HasPermission(User, moduleId, action.ToString());
+            return await _permissionService.HasPermission(User, moduleId, action);
         }
 
         private async Task<IActionResult> ExecuteSafeAsync(Func<Task<IActionResult>> action)

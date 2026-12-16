@@ -621,8 +621,8 @@ namespace EmployeeManagementSystem.Services
         {
             await _schemaInitializer.EnsureSchemaAsync(cancellationToken);
 
-            var (orgId, adminIds) = await FaceRecognitionContextHelper
-                .RequireHrOrAdminTenantAsync(_context, user, cancellationToken);
+            var (orgId, adminIds) = await CurrentUserHelper
+                .GetTenantContextAsync(_context, user);
 
             var employeesQuery = CurrentUserHelper
                 .FilterEmployeesByTenant(_context, orgId, adminIds)

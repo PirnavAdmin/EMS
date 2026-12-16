@@ -3,7 +3,8 @@ import { useLocation } from "react-router-dom";
 import AppMonthPicker from "../components/AppMonthPicker";
 import AttendanceTable from "./AttendanceTable";
 import FaceManagementSection from "./FaceManagementSection";
-import { hasRole, isAdmin, isSuperAdmin } from "../utils/authorization";
+import { usePermissionScope } from "../context/usePermissionScope";
+import { hasPermission, isSuperAdmin } from "../utils/authorization";
 import useDebouncedValue from "../hooks/useDebouncedValue";
 import "./AttendanceTable.css";
 
@@ -94,7 +95,25 @@ const getInitialAttendanceState = (searchString) => {
 function Attendance() {
 
   const location = useLocation();
-  const canManageFaces = hasPermission("Attendance", "View");
+  const {
+    canAccessModule,
+    canViewModule,
+    getPermissionForModule,
+  } = usePermissionScope();
+  const attendancePermission = getPermissionForModule?.("Attendance");
+  const canManageFaces = Boolean(
+    isSuperAdmin() ||
+    canViewModule?.("Attendance") ||
+    canAccessModule?.("Attendance") ||
+    (attendancePermission &&
+      (attendancePermission.canAccess ||
+        attendancePermission.canView ||
+        attendancePermission.canAdd ||
+        attendancePermission.canEdit ||
+        attendancePermission.canDelete ||
+        attendancePermission.canApprove)) ||
+    hasPermission("Attendance")
+  );
 
   const [viewMode, setViewMode] = useState(
     () =>
