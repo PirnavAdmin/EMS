@@ -10,5 +10,10 @@ namespace EmployeeManagementSystem.DTOs // varsha
         public string Date { get; set; } = string.Empty; // varsha
         public string? Distance { get; set; } // varsha
         public bool WarningSent { get; set; } // varsha
+        public string Status { get; set; } = "Pending";
+        public string? RejectionReason { get; set; }
+        public bool IsFirstMismatch { get; set; }
+        public bool EmployeeWarningSent { get; set; }
+        public bool CanSendWarning { get; set; }
     } // varsha
 } // varsha

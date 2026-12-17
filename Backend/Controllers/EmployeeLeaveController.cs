@@ -368,10 +368,10 @@ public class EmployeeLeaveController : ControllerBase
         return result; // varsha
     } // varsha
 
-    // varsha - Reject an attendance location mismatch record and update attendance to Leave
+    // varsha - Reject an attendance location mismatch record and mark attendance as LOP
     [Authorize] // varsha
     [HttpPut("mismatch/{id:int}/reject")] // varsha
-    public async Task<IActionResult> RejectLocationMismatch(int id) // varsha
+    public async Task<IActionResult> RejectLocationMismatch(int id, [FromBody] RejectLocationMismatchDto? dto = null) // varsha
     { // varsha
         var existingAttendance = await _context.Attendance.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id); // varsha
         var oldValues = existingAttendance != null ? new // varsha
@@ -380,7 +380,11 @@ public class EmployeeLeaveController : ControllerBase
             existingAttendance.Status // varsha
         } : null; // varsha
 
-        var result = await _service.RejectLocationMismatch(id, User); // varsha
+        string? rejectionReason = !string.IsNullOrWhiteSpace(dto?.Reason)
+            ? dto!.Reason
+            : dto?.RejectionReason;
+
+        var result = await _service.RejectLocationMismatch(id, rejectionReason, User); // varsha
 
         if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 }) // varsha
         { // varsha
@@ -388,9 +392,9 @@ public class EmployeeLeaveController : ControllerBase
                 module: "LeaveManagement", // varsha
                 entityName: "AttendanceLocationMismatch", // varsha
                 entityId: id.ToString(), // varsha
-                description: $"Rejected attendance location mismatch {id} and updated attendance to Leave", // varsha
+                description: $"Rejected attendance location mismatch {id} and marked attendance as LOP", // varsha
                 oldValues: oldValues, // varsha
-                newValues: new { LocationStatus = "REJECTED", Status = "OL" }, // varsha
+                newValues: new { LocationStatus = "REJECTED", Status = "LOP", RejectionReason = rejectionReason?.Trim() }, // varsha
                 user: User); // varsha
         } // varsha
 

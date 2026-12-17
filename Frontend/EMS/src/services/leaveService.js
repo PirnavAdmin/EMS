@@ -13,8 +13,8 @@ export const getLeaveMismatchRequests = (config = {}) =>
 export const approveLocationMismatch = (attendanceId, config = {}) =>
   api.put(API_ENDPOINTS.leave.approveMismatch(attendanceId), {}, config);
 
-export const rejectLocationMismatch = (attendanceId, config = {}) =>
-  api.put(API_ENDPOINTS.leave.rejectMismatch(attendanceId), {}, config);
+export const rejectLocationMismatch = (attendanceId, payload = {}, config = {}) =>
+  api.put(API_ENDPOINTS.leave.rejectMismatch(attendanceId), payload, config);
 
 export const sendLocationMismatchWarning = (attendanceId, config = {}) =>
   api.post(API_ENDPOINTS.leave.warnMismatch(attendanceId), {}, config);

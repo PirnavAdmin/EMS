@@ -16,6 +16,32 @@ const ROWS_PER_PAGE = 5;
 
 const normalizeText = (value) => String(value ?? "").toLowerCase().trim();
 
+const normalizeMismatchStatus = (record) => {
+  const rawStatus = String(record?.status ?? record?.Status ?? "").trim().toLowerCase();
+
+  if (rawStatus === "approved") {
+    return "Approved";
+  }
+
+  if (rawStatus === "rejected") {
+    return "Rejected";
+  }
+
+  return "Pending";
+};
+
+const getMismatchStatusBadgeClass = (status) => {
+  if (status === "Approved") {
+    return "attendance-mismatch-status-badge status-approved";
+  }
+
+  if (status === "Rejected") {
+    return "attendance-mismatch-status-badge status-rejected";
+  }
+
+  return "attendance-mismatch-status-badge status-pending";
+};
+
 const formatMismatchDate = (value) => {
   const parsedDate = parseDate(value);
 
@@ -72,17 +98,6 @@ const getMismatchConfirmConfig = (actionType) => {
     };
   }
 
-  if (actionType === "reject") {
-    return {
-      title: "Reject Attendance Mismatch",
-      message:
-        "Are you sure you want to reject this attendance mismatch? The employee's attendance for this date will be considered Leave.",
-      confirmLabel: "Reject",
-      loadingLabel: "Rejecting...",
-      buttonClass: "attendance-mismatch-btn attendance-mismatch-btn-reject",
-    };
-  }
-
   return {
     title: "Send Warning Email",
     message: "Are you sure you want to send a warning email to this employee?",
@@ -99,6 +114,9 @@ function AttendanceMismatchSection({ search = "" }) {
   const [mismatchRequestVersion, setMismatchRequestVersion] = useState(0);
   const [selectedMismatchReason, setSelectedMismatchReason] = useState(null);
   const [mismatchConfirmAction, setMismatchConfirmAction] = useState(null);
+  const [rejectModalRecord, setRejectModalRecord] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [rejectionReasonError, setRejectionReasonError] = useState("");
   const [mismatchActionLoading, setMismatchActionLoading] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -157,7 +175,9 @@ function AttendanceMismatchSection({ search = "" }) {
             record.employeeName,
             record.employeeId,
             record.reason,
+            record.rejectionReason,
             record.distance,
+            normalizeMismatchStatus(record),
           ].some((value) => normalizeText(value).includes(normalizedSearch))
       ),
     [mismatchData, normalizedSearch]
@@ -191,8 +211,100 @@ function AttendanceMismatchSection({ search = "" }) {
       employeeId: record?.employeeId || "-",
       date: record?.date,
       distance: record?.distance,
+      status: normalizeMismatchStatus(record),
       reason: record?.reason ?? "",
+      rejectionReason: record?.rejectionReason ?? "",
     });
+  };
+
+  const openRejectModal = (record) => {
+    if (mismatchActionLoading) {
+      return;
+    }
+
+    setRejectModalRecord(record);
+    setRejectionReason("");
+    setRejectionReasonError("");
+  };
+
+  const closeRejectModal = () => {
+    if (mismatchActionLoading) {
+      return;
+    }
+
+    setRejectModalRecord(null);
+    setRejectionReason("");
+    setRejectionReasonError("");
+  };
+
+  const handleRejectSubmit = async (event) => {
+    event?.preventDefault?.();
+
+    if (!rejectModalRecord?.id || mismatchActionLoading) {
+      return;
+    }
+
+    const trimmedReason = rejectionReason.trim();
+    if (!trimmedReason) {
+      setRejectionReasonError("Rejection reason is required.");
+      return;
+    }
+
+    const token = getStoredToken();
+    const requestConfig = {
+      headers: token
+        ? {
+            Authorization: `Bearer ${token}`,
+          }
+        : {},
+    };
+
+    try {
+      setMismatchActionLoading(`${rejectModalRecord.id}-reject`);
+      const res = await rejectLocationMismatch(
+        rejectModalRecord.id,
+        { reason: trimmedReason },
+        requestConfig
+      );
+
+      if (res?.data?.emailSent === false) {
+        toast.warning(
+          res?.data?.message ||
+            "Attendance mismatch rejected, but the rejection notification email could not be sent."
+        );
+      } else {
+        toast.success(
+          res?.data?.message ||
+            "Attendance mismatch rejected successfully. The employee's attendance has been marked as LOP (Loss of Pay)."
+        );
+      }
+
+      setMismatchData((prev) =>
+        prev.map((item) =>
+          item.id === rejectModalRecord.id
+            ? {
+                ...item,
+                status: "Rejected",
+                rejectionReason: trimmedReason,
+                canSendWarning: false,
+              }
+            : item
+        )
+      );
+      setRejectModalRecord(null);
+      setRejectionReason("");
+      setRejectionReasonError("");
+      setMismatchRequestVersion((version) => version + 1);
+    } catch (error) {
+      toast.error(
+        extractMismatchErrorMessage(
+          error,
+          "Unable to reject attendance mismatch."
+        )
+      );
+    } finally {
+      setMismatchActionLoading("");
+    }
   };
 
   const handleMismatchActionConfirm = async () => {
@@ -220,24 +332,42 @@ function AttendanceMismatchSection({ search = "" }) {
         toast.success(
           res?.data?.message || "Attendance mismatch approved successfully."
         );
-        setMismatchData((prev) => prev.filter((item) => item.id !== record.id));
-        setMismatchRequestVersion((version) => version + 1);
-      } else if (actionType === "reject") {
-        const res = await rejectLocationMismatch(record.id, requestConfig);
-        toast.success(
-          res?.data?.message ||
-            "Attendance mismatch rejected successfully. The employee's attendance has been updated to Leave."
+        setMismatchData((prev) =>
+          prev.map((item) =>
+            item.id === record.id
+              ? { ...item, status: "Approved", canSendWarning: false }
+              : item
+          )
         );
-        setMismatchData((prev) => prev.filter((item) => item.id !== record.id));
         setMismatchRequestVersion((version) => version + 1);
       } else if (actionType === "warning") {
         const res = await sendLocationMismatchWarning(record.id, requestConfig);
         toast.success(res?.data?.message || "Warning email sent successfully.");
         setMismatchData((prev) =>
-          prev.map((item) =>
-            item.id === record.id ? { ...item, warningSent: true } : item
-          )
+          prev.map((item) => {
+            if (item.id === record.id) {
+              return {
+                ...item,
+                warningSent: true,
+                employeeWarningSent: true,
+                canSendWarning: false,
+              };
+            }
+
+            if (
+              normalizeText(item.employeeId) === normalizeText(record.employeeId)
+            ) {
+              return {
+                ...item,
+                employeeWarningSent: true,
+                canSendWarning: false,
+              };
+            }
+
+            return item;
+          })
         );
+        setMismatchRequestVersion((version) => version + 1);
       }
 
       setMismatchConfirmAction(null);
@@ -245,9 +375,7 @@ function AttendanceMismatchSection({ search = "" }) {
       const fallbackMessage =
         actionType === "approve"
           ? "Unable to approve attendance mismatch."
-          : actionType === "reject"
-            ? "Unable to reject attendance mismatch."
-            : "Unable to send warning email.";
+          : "Unable to send warning email.";
       toast.error(extractMismatchErrorMessage(error, fallbackMessage));
     } finally {
       setMismatchActionLoading("");
@@ -260,11 +388,12 @@ function AttendanceMismatchSection({ search = "" }) {
         <TableSkeleton
           rows={5}
           columns={[
-            { width: "22%", type: "text", headerWidth: "58%" },
-            { width: "24%", type: "text", headerWidth: "62%" },
-            { width: "13%", type: "text", headerWidth: "54%" },
-            { width: "11%", type: "text", headerWidth: "54%" },
-            { width: "30%", type: "actions", headerWidth: "54%" },
+            { width: "20%", type: "text", headerWidth: "58%" },
+            { width: "22%", type: "text", headerWidth: "62%" },
+            { width: "12%", type: "text", headerWidth: "54%" },
+            { width: "10%", type: "text", headerWidth: "54%" },
+            { width: "12%", type: "text", headerWidth: "54%" },
+            { width: "24%", type: "actions", headerWidth: "54%" },
           ]}
         />
       ) : (
@@ -277,6 +406,7 @@ function AttendanceMismatchSection({ search = "" }) {
                   <th scope="col">Reason</th>
                   <th scope="col">Date</th>
                   <th scope="col">Distance</th>
+                  <th scope="col">Status</th>
                   <th scope="col">Action</th>
                 </tr>
               </thead>
@@ -284,7 +414,7 @@ function AttendanceMismatchSection({ search = "" }) {
                 {mismatchError ? (
                   <tr>
                     <td
-                      colSpan={5}
+                      colSpan={6}
                       role="alert"
                       className="attendance-empty attendance-empty-table"
                     >
@@ -303,7 +433,7 @@ function AttendanceMismatchSection({ search = "" }) {
                 ) : filteredMismatchRecords.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={5}
+                      colSpan={6}
                       className="attendance-empty attendance-empty-table"
                     >
                       {normalizedSearch
@@ -323,9 +453,25 @@ function AttendanceMismatchSection({ search = "" }) {
                     const isRowActionLoading = mismatchActionLoading.startsWith(
                       `${record.id}-`
                     );
+                    const statusLabel = normalizeMismatchStatus(record);
+                    const isPending = statusLabel === "Pending";
+                    const isFirstMismatch = Boolean(
+                      record.isFirstMismatch ?? record.IsFirstMismatch
+                    );
                     const isWarningSent = Boolean(
                       record.warningSent ?? record.WarningSent
                     );
+                    const isEmployeeWarned = Boolean(
+                      record.employeeWarningSent ?? record.EmployeeWarningSent
+                    );
+                    const canSendWarning = Boolean(
+                      record.canSendWarning ??
+                        record.CanSendWarning ??
+                        (isPending && isFirstMismatch && !isEmployeeWarned)
+                    );
+                    const showWarningButton =
+                      isPending &&
+                      (canSendWarning || (isFirstMismatch && isWarningSent));
 
                     return (
                       <tr key={record.id} className="attendance-daily-row">
@@ -368,70 +514,81 @@ function AttendanceMismatchSection({ search = "" }) {
                         <td className="attendance-mismatch-distance-cell">
                           {distanceText}
                         </td>
+                        <td className="attendance-mismatch-status-cell">
+                          <span className={getMismatchStatusBadgeClass(statusLabel)}>
+                            {statusLabel}
+                          </span>
+                        </td>
                         <td
                           className="attendance-mismatch-action-cell"
                           onClick={(event) => event.stopPropagation()}
                         >
-                          <button
-                            type="button"
-                            className="attendance-mismatch-btn attendance-mismatch-btn-approve"
-                            disabled={
-                              isRowActionLoading || Boolean(mismatchActionLoading)
-                            }
-                            onClick={() =>
-                              setMismatchConfirmAction({
-                                type: "approve",
-                                record,
-                              })
-                            }
-                          >
-                            {mismatchActionLoading === `${record.id}-approve`
-                              ? "Processing..."
-                              : "Approve"}
-                          </button>
+                          {isPending ? (
+                            <>
+                              <button
+                                type="button"
+                                className="attendance-mismatch-btn attendance-mismatch-btn-approve"
+                                disabled={
+                                  isRowActionLoading || Boolean(mismatchActionLoading)
+                                }
+                                onClick={() =>
+                                  setMismatchConfirmAction({
+                                    type: "approve",
+                                    record,
+                                  })
+                                }
+                              >
+                                {mismatchActionLoading === `${record.id}-approve`
+                                  ? "Processing..."
+                                  : "Approve"}
+                              </button>
 
-                          <button
-                            type="button"
-                            className="attendance-mismatch-btn attendance-mismatch-btn-reject"
-                            disabled={
-                              isRowActionLoading || Boolean(mismatchActionLoading)
-                            }
-                            onClick={() =>
-                              setMismatchConfirmAction({
-                                type: "reject",
-                                record,
-                              })
-                            }
-                          >
-                            {mismatchActionLoading === `${record.id}-reject`
-                              ? "Processing..."
-                              : "Reject"}
-                          </button>
+                              <button
+                                type="button"
+                                className="attendance-mismatch-btn attendance-mismatch-btn-reject"
+                                disabled={
+                                  isRowActionLoading || Boolean(mismatchActionLoading)
+                                }
+                                onClick={() => openRejectModal(record)}
+                              >
+                                {mismatchActionLoading === `${record.id}-reject`
+                                  ? "Processing..."
+                                  : "Reject"}
+                              </button>
 
-                          <button
-                            type="button"
-                            className="attendance-mismatch-btn attendance-mismatch-btn-warning"
-                            disabled={
-                              isRowActionLoading ||
-                              Boolean(mismatchActionLoading) ||
-                              isWarningSent
-                            }
-                            title={
-                              isWarningSent
-                                ? "Warning email already sent"
-                                : "Send warning email"
-                            }
-                            onClick={() =>
-                              setMismatchConfirmAction({
-                                type: "warning",
-                                record,
-                              })
-                            }
-                          >
-                            {mismatchActionLoading === `${record.id}-warning`
-                              ? "Sending..."
-                              : "Warning"}
-                          </button>
+                              {showWarningButton && (
+                                <button
+                                  type="button"
+                                  className="attendance-mismatch-btn attendance-mismatch-btn-warning"
+                                  disabled={
+                                    isRowActionLoading ||
+                                    Boolean(mismatchActionLoading) ||
+                                    isWarningSent ||
+                                    !canSendWarning
+                                  }
+                                  title={
+                                    isWarningSent
+                                      ? "First-time warning email already sent"
+                                      : "Send first-time warning email"
+                                  }
+                                  onClick={() =>
+                                    setMismatchConfirmAction({
+                                      type: "warning",
+                                      record,
+                                    })
+                                  }
+                                >
+                                  {mismatchActionLoading === `${record.id}-warning`
+                                    ? "Sending..."
+                                    : isWarningSent
+                                      ? "Warning Sent"
+                                      : "Warning"}
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <span className="attendance-mismatch-action-completed">-</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -467,7 +624,7 @@ function AttendanceMismatchSection({ search = "" }) {
             <div className="location-modal-header">
               <div className="location-modal-title-group">
                 <h3 id="attendance-mismatch-reason-title">
-                  Attendance Mismatch Reason
+                  Attendance Mismatch Details
                 </h3>
                 <p>
                   {selectedMismatchReason.employeeName || "-"} (
@@ -507,11 +664,15 @@ function AttendanceMismatchSection({ search = "" }) {
                       : "-"}
                   </strong>
                 </div>
+                <div className="attendance-location-summary-item">
+                  <span>Status</span>
+                  <strong>{selectedMismatchReason.status || "Pending"}</strong>
+                </div>
               </div>
 
               <div className="attendance-mismatch-full-reason-section">
                 <span className="attendance-mismatch-full-reason-label">
-                  Reason
+                  Employee Reason
                 </span>
                 <div className="attendance-mismatch-full-reason-box">
                   {String(selectedMismatchReason.reason ?? "").trim()
@@ -519,6 +680,18 @@ function AttendanceMismatchSection({ search = "" }) {
                     : "No reason provided."}
                 </div>
               </div>
+
+              {selectedMismatchReason.status === "Rejected" &&
+                String(selectedMismatchReason.rejectionReason ?? "").trim() && (
+                  <div className="attendance-mismatch-full-reason-section">
+                    <span className="attendance-mismatch-full-reason-label">
+                      Rejection Reason
+                    </span>
+                    <div className="attendance-mismatch-full-reason-box">
+                      {String(selectedMismatchReason.rejectionReason)}
+                    </div>
+                  </div>
+                )}
 
               <div className="attendance-mismatch-modal-footer">
                 <button
@@ -530,6 +703,118 @@ function AttendanceMismatchSection({ search = "" }) {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {rejectModalRecord && (
+        <div
+          className="attendance-modal-overlay location-modal-overlay"
+          role="presentation"
+          onClick={closeRejectModal}
+        >
+          <div
+            className="location-modal attendance-mismatch-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="attendance-mismatch-reject-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="location-modal-header">
+              <div className="location-modal-title-group">
+                <h3 id="attendance-mismatch-reject-title">
+                  Reject Attendance Mismatch
+                </h3>
+                <p>
+                  {rejectModalRecord.employeeName || "-"} (
+                  {rejectModalRecord.employeeId || "-"})
+                </p>
+              </div>
+              <button
+                type="button"
+                className="location-modal-close"
+                onClick={closeRejectModal}
+                disabled={Boolean(mismatchActionLoading)}
+                aria-label="Close rejection dialog"
+              >
+                ×
+              </button>
+            </div>
+
+            <form className="location-modal-body" onSubmit={handleRejectSubmit}>
+              <p className="attendance-mismatch-confirm-message">
+                Please provide a mandatory reason for rejecting this attendance
+                location mismatch. The employee&apos;s attendance for this date
+                will be marked as LOP (Loss of Pay) and notified by email.
+              </p>
+
+              <div className="attendance-mismatch-detail-grid">
+                <div className="attendance-location-summary-item">
+                  <span>Employee</span>
+                  <strong>
+                    {rejectModalRecord.employeeName || "-"} (
+                    {rejectModalRecord.employeeId || "-"})
+                  </strong>
+                </div>
+                <div className="attendance-location-summary-item">
+                  <span>Date</span>
+                  <strong>{formatMismatchDate(rejectModalRecord.date)}</strong>
+                </div>
+              </div>
+
+              <div className="attendance-mismatch-reject-field">
+                <label
+                  htmlFor="attendance-mismatch-reject-reason"
+                  className="attendance-mismatch-full-reason-label"
+                >
+                  Rejection Reason <span aria-hidden="true">*</span>
+                </label>
+                <textarea
+                  id="attendance-mismatch-reject-reason"
+                  className={`attendance-mismatch-reject-textarea${
+                    rejectionReasonError ? " has-error" : ""
+                  }`}
+                  rows={4}
+                  maxLength={1000}
+                  value={rejectionReason}
+                  disabled={Boolean(mismatchActionLoading)}
+                  placeholder="Enter the reason for rejecting this location mismatch..."
+                  onChange={(event) => {
+                    const nextValue = event.target.value;
+                    setRejectionReason(nextValue);
+                    if (rejectionReasonError && nextValue.trim()) {
+                      setRejectionReasonError("");
+                    }
+                  }}
+                />
+                {rejectionReasonError && (
+                  <p className="attendance-mismatch-reject-error" role="alert">
+                    {rejectionReasonError}
+                  </p>
+                )}
+              </div>
+
+              <div className="attendance-mismatch-confirm-actions">
+                <button
+                  type="button"
+                  className="attendance-mismatch-cancel-btn"
+                  onClick={closeRejectModal}
+                  disabled={Boolean(mismatchActionLoading)}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className="attendance-mismatch-btn attendance-mismatch-btn-reject"
+                  disabled={Boolean(mismatchActionLoading)}
+                >
+                  {mismatchActionLoading === `${rejectModalRecord.id}-reject`
+                    ? "Rejecting..."
+                    : "Reject"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

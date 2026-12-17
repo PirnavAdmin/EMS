@@ -4607,8 +4607,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using OpenXmlPowerTools;
+using System.Collections.Concurrent;
 using System.Net.Mail;
 using System.Security.Claims;
+using System.Text.Json;
 
 public class EmployeeLeaveService : IEmployeeLeaveService
 {
@@ -7533,6 +7535,94 @@ Pirnav Software Solutions Pvt. Ltd.
         }
     }
 
+    private static readonly ConcurrentDictionary<int, SemaphoreSlim> MismatchRecordLocks = new();
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> MismatchEmployeeLocks = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class LocationMismatchRejectionMetadata
+    {
+        public string RejectionReason { get; set; } = string.Empty;
+        public string? PreviousAttendanceStatus { get; set; }
+        public int? CreatedLeaveId { get; set; }
+        public string? RejectedBy { get; set; }
+        public DateTime RejectedAtUtc { get; set; }
+    }
+
+    private static SemaphoreSlim GetMismatchRecordLock(int attendanceId) =>
+        MismatchRecordLocks.GetOrAdd(attendanceId, _ => new SemaphoreSlim(1, 1));
+
+    private static SemaphoreSlim GetMismatchEmployeeLock(string employeeId) =>
+        MismatchEmployeeLocks.GetOrAdd(employeeId.Trim(), _ => new SemaphoreSlim(1, 1));
+
+    private static string LocationMismatchWarningKey(int attendanceId) => $"LocationMismatchWarning_{attendanceId}";
+    private static string LocationMismatchEmployeeWarningKey(string employeeId) => $"LocationMismatchFirstWarning_{employeeId.Trim()}";
+    private static string LocationMismatchRejectionKey(int attendanceId) => $"LocationMismatchRejection_{attendanceId}";
+
+    private static string NormalizeMismatchStatus(string? locationStatus)
+    {
+        if (string.Equals(locationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Approved";
+        }
+
+        if (string.Equals(locationStatus, "REJECTED", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Rejected";
+        }
+
+        return "Pending";
+    }
+
+    private static T? TryDeserializeMetadata<T>(string? rawValue) where T : class
+    {
+        if (string.IsNullOrWhiteSpace(rawValue))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(rawValue);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task UpsertSystemSettingAsync(
+        string settingKey,
+        string settingValue,
+        string groupName,
+        string description,
+        string? actorIdentifier)
+    {
+        var existing = await _context.SystemSettings.FirstOrDefaultAsync(s => s.SettingKey == settingKey);
+        if (existing != null)
+        {
+            existing.SettingValue = settingValue;
+            existing.GroupName = groupName;
+            existing.Description = description;
+            existing.UpdatedAt = DateTime.UtcNow;
+            existing.UpdatedBy = actorIdentifier;
+            return;
+        }
+
+        _context.SystemSettings.Add(new SystemSetting
+        {
+            SettingKey = settingKey,
+            SettingValue = settingValue,
+            GroupName = groupName,
+            Description = description,
+            UpdatedAt = DateTime.UtcNow,
+            UpdatedBy = actorIdentifier
+        });
+    }
+
+    private static string? ResolveActorIdentifier(ClaimsPrincipal user) =>
+        user.FindFirst(ClaimTypes.Email)?.Value?.Trim()
+        ?? user.FindFirst("AdminId")?.Value
+        ?? user.FindFirst("EmployeeId")?.Value;
+
     // varsha - Retrieve attendance location mismatch records for Admin Leave Management
     public async Task<IActionResult> GetAllLocationMismatches(ClaimsPrincipal user) // varsha
     { // varsha
@@ -7550,9 +7640,11 @@ Pirnav Software Solutions Pvt. Ltd.
                 join e in _context.Employees.AsNoTracking() // varsha
                     on a.Employee_Id equals e.Employee_Id // varsha
                 where tenantEmployeeIds.Contains(a.Employee_Id) && // varsha
-                      (a.IsLocationMismatch || (a.LocationStatus != null && a.LocationStatus.ToUpper() == "MISMATCH")) && // varsha
-                      (a.LocationStatus == null || // varsha
-                       (a.LocationStatus.ToUpper() != "APPROVED" && a.LocationStatus.ToUpper() != "REJECTED")) // varsha
+                      (a.IsLocationMismatch || // varsha
+                       (a.LocationStatus != null && // varsha
+                        (a.LocationStatus.ToUpper() == "MISMATCH" || // varsha
+                         a.LocationStatus.ToUpper() == "APPROVED" || // varsha
+                         a.LocationStatus.ToUpper() == "REJECTED"))) // varsha
                 orderby a.Attendance_Date descending, (a.Check_Out ?? a.Check_In) descending, a.Id descending // varsha
                 select new // varsha
                 { // varsha
@@ -7561,6 +7653,9 @@ Pirnav Software Solutions Pvt. Ltd.
                     EmployeeId = a.Employee_Id, // varsha
                     Reason = string.IsNullOrWhiteSpace(a.LocationChangeReason) ? null : a.LocationChangeReason, // varsha
                     a.Attendance_Date, // varsha
+                    a.Check_In, // varsha
+                    a.Check_Out, // varsha
+                    a.LocationStatus, // varsha
                     a.CheckInLatitude, // varsha
                     a.CheckInLongitude, // varsha
                     a.CheckOutLatitude, // varsha
@@ -7568,27 +7663,97 @@ Pirnav Software Solutions Pvt. Ltd.
                 } // varsha
             ).ToListAsync(); // varsha
 
-            var warningKeys = mismatches // varsha
-                .Select(m => $"LocationMismatchWarning_{m.Id}") // varsha
-                .ToList(); // varsha
+            if (mismatches.Count == 0)
+            {
+                return new OkObjectResult(new List<AttendanceLocationMismatchResponseDto>());
+            }
 
-            var warnedSettingKeys = warningKeys.Count == 0 // varsha
-                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) // varsha
-                : (await _context.SystemSettings.AsNoTracking() // varsha
-                    .Where(s => warningKeys.Contains(s.SettingKey)) // varsha
-                    .Select(s => s.SettingKey) // varsha
-                    .ToListAsync()) // varsha
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase); // varsha
+            var firstMismatchIdByEmployee = mismatches
+                .GroupBy(m => m.EmployeeId, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.OrderBy(m => m.Attendance_Date)
+                          .ThenBy(m => m.Check_Out ?? m.Check_In ?? m.Attendance_Date)
+                          .ThenBy(m => m.Id)
+                          .First().Id,
+                    StringComparer.OrdinalIgnoreCase);
 
-            var result = mismatches.Select(m => new AttendanceLocationMismatchResponseDto // varsha
-            { // varsha
-                Id = m.Id, // varsha
-                EmployeeName = m.EmployeeName, // varsha
-                EmployeeId = m.EmployeeId, // varsha
-                Reason = m.Reason, // varsha
-                Date = m.Attendance_Date.ToString("yyyy-MM-dd"), // varsha
-                Distance = FormatMismatchDistance(m.CheckInLatitude, m.CheckInLongitude, m.CheckOutLatitude, m.CheckOutLongitude), // varsha
-                WarningSent = warnedSettingKeys.Contains($"LocationMismatchWarning_{m.Id}") // varsha
+            var recordWarningKeys = mismatches
+                .Select(m => LocationMismatchWarningKey(m.Id))
+                .ToList();
+
+            var employeeWarningKeys = mismatches
+                .Select(m => m.EmployeeId)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(LocationMismatchEmployeeWarningKey)
+                .ToList();
+
+            var rejectionKeys = mismatches
+                .Where(m => string.Equals(m.LocationStatus, "REJECTED", StringComparison.OrdinalIgnoreCase))
+                .Select(m => LocationMismatchRejectionKey(m.Id))
+                .ToList();
+
+            var allSettingKeys = recordWarningKeys
+                .Concat(employeeWarningKeys)
+                .Concat(rejectionKeys)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var matchingSettings = allSettingKeys.Count == 0
+                ? new List<SystemSetting>()
+                : await _context.SystemSettings.AsNoTracking()
+                    .Where(s => allSettingKeys.Contains(s.SettingKey))
+                    .ToListAsync();
+
+            var settingsByKey = matchingSettings
+                .GroupBy(s => s.SettingKey, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            var warnedEmployeeIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var mismatch in mismatches)
+            {
+                if (settingsByKey.ContainsKey(LocationMismatchEmployeeWarningKey(mismatch.EmployeeId)) ||
+                    settingsByKey.ContainsKey(LocationMismatchWarningKey(mismatch.Id)))
+                {
+                    warnedEmployeeIds.Add(mismatch.EmployeeId);
+                }
+            }
+
+            var result = mismatches.Select(m =>
+            {
+                string status = NormalizeMismatchStatus(m.LocationStatus);
+                bool isFirstMismatch = firstMismatchIdByEmployee.TryGetValue(m.EmployeeId, out int firstId) && firstId == m.Id;
+                bool warningSent = settingsByKey.ContainsKey(LocationMismatchWarningKey(m.Id));
+                bool employeeWarningSent = warnedEmployeeIds.Contains(m.EmployeeId);
+                bool canSendWarning = string.Equals(status, "Pending", StringComparison.OrdinalIgnoreCase)
+                    && isFirstMismatch
+                    && !employeeWarningSent;
+
+                string? rejectionReason = null;
+                if (string.Equals(status, "Rejected", StringComparison.OrdinalIgnoreCase) &&
+                    settingsByKey.TryGetValue(LocationMismatchRejectionKey(m.Id), out var rejectionSetting))
+                {
+                    var rejectionMetadata = TryDeserializeMetadata<LocationMismatchRejectionMetadata>(rejectionSetting.SettingValue);
+                    rejectionReason = string.IsNullOrWhiteSpace(rejectionMetadata?.RejectionReason)
+                        ? null
+                        : rejectionMetadata.RejectionReason.Trim();
+                }
+
+                return new AttendanceLocationMismatchResponseDto // varsha
+                { // varsha
+                    Id = m.Id, // varsha
+                    EmployeeName = m.EmployeeName, // varsha
+                    EmployeeId = m.EmployeeId, // varsha
+                    Reason = m.Reason, // varsha
+                    Date = m.Attendance_Date.ToString("yyyy-MM-dd"), // varsha
+                    Distance = FormatMismatchDistance(m.CheckInLatitude, m.CheckInLongitude, m.CheckOutLatitude, m.CheckOutLongitude), // varsha
+                    WarningSent = warningSent, // varsha
+                    Status = status,
+                    RejectionReason = rejectionReason,
+                    IsFirstMismatch = isFirstMismatch,
+                    EmployeeWarningSent = employeeWarningSent,
+                    CanSendWarning = canSendWarning
+                }; // varsha
             }).ToList(); // varsha
 
             return new OkObjectResult(result); // varsha
@@ -7732,319 +7897,452 @@ Pirnav Software Solutions Pvt. Ltd.
             return errorResult!; // varsha
         } // varsha
 
-        if (string.Equals(attendanceSnapshot.LocationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase)) // varsha
-        { // varsha
-            return new BadRequestObjectResult(new { message = "This attendance location mismatch has already been approved." }); // varsha
-        } // varsha
+        var recordLock = GetMismatchRecordLock(id);
+        await recordLock.WaitAsync();
 
-        if (string.Equals(attendanceSnapshot.LocationStatus, "REJECTED", StringComparison.OrdinalIgnoreCase)) // varsha
-        { // varsha
-            return new BadRequestObjectResult(new { message = "Cannot approve an attendance location mismatch that has already been rejected." }); // varsha
-        } // varsha
+        try
+        {
+            var strategy = _context.Database.CreateExecutionStrategy(); // varsha
 
-        var strategy = _context.Database.CreateExecutionStrategy(); // varsha
-
-        return await strategy.ExecuteAsync<IActionResult>(async () => // varsha
-        { // varsha
-            _context.ChangeTracker.Clear(); // varsha
-            await using var transaction = await _context.Database.BeginTransactionAsync(); // varsha
-
-            try // varsha
+            return await strategy.ExecuteAsync<IActionResult>(async () => // varsha
             { // varsha
-                var attendance = await _context.Attendance.FirstOrDefaultAsync(a => a.Id == id); // varsha
-                if (attendance == null) // varsha
+                _context.ChangeTracker.Clear(); // varsha
+                await using var transaction = await _context.Database.BeginTransactionAsync(); // varsha
+
+                try // varsha
+                { // varsha
+                    var attendance = await _context.Attendance.FirstOrDefaultAsync(a => a.Id == id); // varsha
+                    if (attendance == null) // varsha
+                    { // varsha
+                        await transaction.RollbackAsync(); // varsha
+                        return new NotFoundObjectResult(new { message = "Attendance mismatch record not found." }); // varsha
+                    } // varsha
+
+                    if (string.Equals(attendance.LocationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase)) // varsha
+                    { // varsha
+                        await transaction.RollbackAsync(); // varsha
+                        return new BadRequestObjectResult(new { message = "This attendance location mismatch has already been approved." }); // varsha
+                    } // varsha
+
+                    if (string.Equals(attendance.LocationStatus, "REJECTED", StringComparison.OrdinalIgnoreCase)) // varsha
+                    { // varsha
+                        await transaction.RollbackAsync(); // varsha
+                        return new BadRequestObjectResult(new { message = "Cannot approve an attendance location mismatch that has already been rejected." }); // varsha
+                    } // varsha
+
+                    string preservedStatus = attendance.Status ?? string.Empty; // varsha
+                    if (string.IsNullOrWhiteSpace(preservedStatus) || // varsha
+                        string.Equals(preservedStatus, "Absent", StringComparison.OrdinalIgnoreCase) || // varsha
+                        string.Equals(preservedStatus, "A", StringComparison.OrdinalIgnoreCase) || // varsha
+                        string.Equals(preservedStatus, "OL", StringComparison.OrdinalIgnoreCase) || // varsha
+                        string.Equals(preservedStatus, "On Leave", StringComparison.OrdinalIgnoreCase) || // varsha
+                        string.Equals(preservedStatus, "Leave", StringComparison.OrdinalIgnoreCase) || // varsha
+                        string.Equals(preservedStatus, "LOP", StringComparison.OrdinalIgnoreCase)) // varsha
+                    { // varsha
+                        preservedStatus = "Present"; // varsha
+                    } // varsha
+
+                    attendance.LocationStatus = "APPROVED"; // varsha
+                    attendance.Status = preservedStatus; // varsha
+
+                    _context.UserNotifications.Add(new UserNotification // varsha
+                    { // varsha
+                        Employee_Id = attendance.Employee_Id, // varsha
+                        Title = "Attendance Location Mismatch Approved", // varsha
+                        Message = $"Your attendance location mismatch for {attendance.Attendance_Date:dd/MM/yyyy} has been approved.", // varsha
+                        IsRead = false, // varsha
+                        CreatedAt = DateTime.UtcNow // varsha
+                    }); // varsha
+
+                    await _context.SaveChangesAsync(); // varsha
+                    await transaction.CommitAsync(); // varsha
+
+                    return new OkObjectResult(new // varsha
+                    { // varsha
+                        message = "Attendance mismatch approved successfully.", // varsha
+                        id = attendance.Id, // varsha
+                        status = "Approved", // varsha
+                        attendanceStatus = attendance.Status,
+                        locationStatus = attendance.LocationStatus // varsha
+                    }); // varsha
+                } // varsha
+                catch (Exception ex) // varsha
                 { // varsha
                     await transaction.RollbackAsync(); // varsha
-                    return new NotFoundObjectResult(new { message = "Attendance mismatch record not found." }); // varsha
+                    return new ObjectResult(new { message = $"Unable to approve attendance mismatch: {ex.Message}" }) // varsha
+                    { // varsha
+                        StatusCode = StatusCodes.Status500InternalServerError // varsha
+                    }; // varsha
                 } // varsha
-
-                if (string.Equals(attendance.LocationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase)) // varsha
-                { // varsha
-                    await transaction.RollbackAsync(); // varsha
-                    return new BadRequestObjectResult(new { message = "This attendance location mismatch has already been approved." }); // varsha
-                } // varsha
-
-                if (string.Equals(attendance.LocationStatus, "REJECTED", StringComparison.OrdinalIgnoreCase)) // varsha
-                { // varsha
-                    await transaction.RollbackAsync(); // varsha
-                    return new BadRequestObjectResult(new { message = "Cannot approve an attendance location mismatch that has already been rejected." }); // varsha
-                } // varsha
-
-                string preservedStatus = attendance.Status ?? string.Empty; // varsha
-                if (string.IsNullOrWhiteSpace(preservedStatus) || // varsha
-                    string.Equals(preservedStatus, "Absent", StringComparison.OrdinalIgnoreCase) || // varsha
-                    string.Equals(preservedStatus, "A", StringComparison.OrdinalIgnoreCase) || // varsha
-                    string.Equals(preservedStatus, "OL", StringComparison.OrdinalIgnoreCase) || // varsha
-                    string.Equals(preservedStatus, "On Leave", StringComparison.OrdinalIgnoreCase) || // varsha
-                    string.Equals(preservedStatus, "Leave", StringComparison.OrdinalIgnoreCase) || // varsha
-                    string.Equals(preservedStatus, "LOP", StringComparison.OrdinalIgnoreCase)) // varsha
-                { // varsha
-                    preservedStatus = "Present"; // varsha
-                } // varsha
-
-                attendance.LocationStatus = "APPROVED"; // varsha
-                attendance.Status = preservedStatus; // varsha
-
-                _context.UserNotifications.Add(new UserNotification // varsha
-                { // varsha
-                    Employee_Id = attendance.Employee_Id, // varsha
-                    Title = "Attendance Location Mismatch Approved", // varsha
-                    Message = $"Your attendance location mismatch for {attendance.Attendance_Date:dd/MM/yyyy} has been approved.", // varsha
-                    IsRead = false, // varsha
-                    CreatedAt = DateTime.UtcNow // varsha
-                }); // varsha
-
-                await _context.SaveChangesAsync(); // varsha
-                await transaction.CommitAsync(); // varsha
-
-                return new OkObjectResult(new // varsha
-                { // varsha
-                    message = "Attendance mismatch approved successfully.", // varsha
-                    id = attendance.Id, // varsha
-                    status = attendance.Status, // varsha
-                    locationStatus = attendance.LocationStatus // varsha
-                }); // varsha
-            } // varsha
-            catch (Exception ex) // varsha
-            { // varsha
-                await transaction.RollbackAsync(); // varsha
-                return new ObjectResult(new { message = $"Unable to approve attendance mismatch: {ex.Message}" }) // varsha
-                { // varsha
-                    StatusCode = StatusCodes.Status500InternalServerError // varsha
-                }; // varsha
-            } // varsha
-        }); // varsha
+            }); // varsha
+        }
+        finally
+        {
+            recordLock.Release();
+        }
     } // varsha
 
-    // varsha - Reject an attendance location mismatch, mark attendance as Leave, and record leave in Leave Management
-    public async Task<IActionResult> RejectLocationMismatch(int id, ClaimsPrincipal user) // varsha
+    // varsha - Reject an attendance location mismatch and mark attendance as LOP (Loss of Pay)
+    public Task<IActionResult> RejectLocationMismatch(int id, ClaimsPrincipal user) // varsha
     { // varsha
-        var (errorResult, attendanceSnapshot, employee, targetOrgId) = await ValidateLocationMismatchActionAsync(id, user); // varsha
+        return RejectLocationMismatch(id, null, user);
+    } // varsha
+
+    public async Task<IActionResult> RejectLocationMismatch(int id, string? rejectionReason, ClaimsPrincipal user)
+    {
+        string trimmedRejectionReason = rejectionReason?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmedRejectionReason))
+        {
+            return new BadRequestObjectResult(new { message = "Rejection reason is required." });
+        }
+
+        var (errorResult, attendanceSnapshot, employee, _) = await ValidateLocationMismatchActionAsync(id, user); // varsha
         if (errorResult != null || attendanceSnapshot == null || employee == null) // varsha
         { // varsha
             return errorResult!; // varsha
         } // varsha
 
-        if (string.Equals(attendanceSnapshot.LocationStatus, "REJECTED", StringComparison.OrdinalIgnoreCase)) // varsha
-        { // varsha
-            return new BadRequestObjectResult(new { message = "This attendance location mismatch has already been rejected." }); // varsha
-        } // varsha
+        var recordLock = GetMismatchRecordLock(id);
+        await recordLock.WaitAsync();
 
-        if (string.Equals(attendanceSnapshot.LocationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase)) // varsha
-        { // varsha
-            return new BadRequestObjectResult(new { message = "Cannot reject an attendance location mismatch that has already been approved." }); // varsha
-        } // varsha
+        IActionResult dbResult;
+        DateTime targetDate = attendanceSnapshot.Attendance_Date.Date;
+        string appliedAttendanceStatus = "LOP";
 
-        string approverName = await ResolveMismatchApproverNameAsync(user); // varsha
-        var strategy = _context.Database.CreateExecutionStrategy(); // varsha
+        try
+        {
+            string approverName = await ResolveMismatchApproverNameAsync(user); // varsha
+            string? actorIdentifier = ResolveActorIdentifier(user);
+            var strategy = _context.Database.CreateExecutionStrategy(); // varsha
 
-        return await strategy.ExecuteAsync<IActionResult>(async () => // varsha
-        { // varsha
-            _context.ChangeTracker.Clear(); // varsha
-            await using var transaction = await _context.Database.BeginTransactionAsync(); // varsha
-
-            try // varsha
+            dbResult = await strategy.ExecuteAsync<IActionResult>(async () => // varsha
             { // varsha
-                var attendance = await _context.Attendance.FirstOrDefaultAsync(a => a.Id == id); // varsha
-                if (attendance == null) // varsha
+                _context.ChangeTracker.Clear(); // varsha
+                await using var transaction = await _context.Database.BeginTransactionAsync(); // varsha
+
+                try // varsha
                 { // varsha
-                    await transaction.RollbackAsync(); // varsha
-                    return new NotFoundObjectResult(new { message = "Attendance mismatch record not found." }); // varsha
-                } // varsha
-
-                if (string.Equals(attendance.LocationStatus, "REJECTED", StringComparison.OrdinalIgnoreCase)) // varsha
-                { // varsha
-                    await transaction.RollbackAsync(); // varsha
-                    return new BadRequestObjectResult(new { message = "This attendance location mismatch has already been rejected." }); // varsha
-                } // varsha
-
-                if (string.Equals(attendance.LocationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase)) // varsha
-                { // varsha
-                    await transaction.RollbackAsync(); // varsha
-                    return new BadRequestObjectResult(new { message = "Cannot reject an attendance location mismatch that has already been approved." }); // varsha
-                } // varsha
-
-                var targetDate = attendance.Attendance_Date.Date; // varsha
-
-                attendance.LocationStatus = "REJECTED"; // varsha
-                attendance.Status = "OL"; // varsha
-
-                var existingLeave = await _context.EmployeeLeaves // varsha
-                    .FirstOrDefaultAsync(l => // varsha
-                        l.EmployeeId == attendance.Employee_Id && // varsha
-                        l.Status != null && // varsha
-                        !l.Status.StartsWith("Rejected") && // varsha
-                        !l.Status.StartsWith("Cancelled") && // varsha
-                        l.FromDate.Date <= targetDate && // varsha
-                        l.ToDate.Date >= targetDate); // varsha
-
-                if (existingLeave == null) // varsha
-                { // varsha
-                    var mismatchLeave = new EmployeeLeave // varsha
+                    var attendance = await _context.Attendance.FirstOrDefaultAsync(a => a.Id == id); // varsha
+                    if (attendance == null) // varsha
                     { // varsha
-                        OrganizationId = employee.OrganizationId ?? targetOrgId, // varsha
-                        EmployeeId = employee.Employee_Id, // varsha
-                        EmployeeName = !string.IsNullOrWhiteSpace(employee.Name) ? employee.Name : employee.Email, // varsha
-                        LeaveType = "Location Mismatch", // varsha
-                        RequestedType = "Location Mismatch", // varsha
-                        ApprovedType = "Leave", // varsha
-                        ApprovalRemarks = "Converted to Leave due to rejected attendance location mismatch.", // varsha
-                        FromDate = targetDate, // varsha
-                        ToDate = targetDate, // varsha
-                        Reason = !string.IsNullOrWhiteSpace(attendance.LocationChangeReason) // varsha
-                            ? attendance.LocationChangeReason.Trim() // varsha
-                            : "Attendance location mismatch rejected by admin.", // varsha
-                        Status = $"Approved By {approverName}", // varsha
-                        ManagerStatus = "Approved", // varsha
-                        HRStatus = "Approved", // varsha
-                        ApprovedBy = approverName, // varsha
-                        ApprovedOn = DateTime.UtcNow, // varsha
-                        AppliedDate = DateOnly.FromDateTime(targetDate), // varsha
-                        CreatedAt = DateTime.UtcNow, // varsha
-                        PaidLeaveDays = 0, // varsha
-                        LOPDays = 0 // varsha
-                    }; // varsha
+                        await transaction.RollbackAsync(); // varsha
+                        return new NotFoundObjectResult(new { message = "Attendance mismatch record not found." }); // varsha
+                    } // varsha
 
-                    await _context.EmployeeLeaves.AddAsync(mismatchLeave); // varsha
+                    if (string.Equals(attendance.LocationStatus, "REJECTED", StringComparison.OrdinalIgnoreCase)) // varsha
+                    { // varsha
+                        await transaction.RollbackAsync(); // varsha
+                        return new BadRequestObjectResult(new { message = "This attendance location mismatch has already been rejected." }); // varsha
+                    } // varsha
+
+                    if (string.Equals(attendance.LocationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase)) // varsha
+                    { // varsha
+                        await transaction.RollbackAsync(); // varsha
+                        return new BadRequestObjectResult(new { message = "Cannot reject an attendance location mismatch that has already been approved." }); // varsha
+                    } // varsha
+
+                    targetDate = attendance.Attendance_Date.Date; // varsha
+                    string? previousAttendanceStatus = attendance.Status;
+
+                    attendance.LocationStatus = "REJECTED"; // varsha
+                    attendance.Status = "LOP";
+                    appliedAttendanceStatus = attendance.Status;
+
+                    var rejectionMetadata = new LocationMismatchRejectionMetadata
+                    {
+                        RejectionReason = trimmedRejectionReason,
+                        PreviousAttendanceStatus = previousAttendanceStatus,
+                        CreatedLeaveId = null,
+                        RejectedBy = approverName,
+                        RejectedAtUtc = DateTime.UtcNow
+                    };
+
+                    await UpsertSystemSettingAsync(
+                        LocationMismatchRejectionKey(attendance.Id),
+                        JsonSerializer.Serialize(rejectionMetadata),
+                        "LocationMismatchRejection",
+                        $"Rejection metadata for attendance mismatch #{attendance.Id}",
+                        actorIdentifier);
+
+                    _context.UserNotifications.Add(new UserNotification // varsha
+                    { // varsha
+                        Employee_Id = attendance.Employee_Id, // varsha
+                        Title = "Attendance Location Mismatch Rejected", // varsha
+                        Message = $"Your attendance location mismatch for {targetDate:dd/MM/yyyy} was rejected and marked as LOP (Loss of Pay). Reason: {trimmedRejectionReason}", // varsha
+                        IsRead = false, // varsha
+                        CreatedAt = DateTime.UtcNow // varsha
+                    }); // varsha
+
+                    await _context.SaveChangesAsync(); // varsha
+                    await transaction.CommitAsync(); // varsha
+
+                    return new OkObjectResult(new // varsha
+                    { // varsha
+                        id = attendance.Id, // varsha
+                        attendanceStatus = attendance.Status, // varsha
+                        locationStatus = attendance.LocationStatus // varsha
+                    }); // varsha
                 } // varsha
-
-                _context.UserNotifications.Add(new UserNotification // varsha
+                catch (Exception ex) // varsha
                 { // varsha
-                    Employee_Id = attendance.Employee_Id, // varsha
-                    Title = "Attendance Location Mismatch Rejected", // varsha
-                    Message = $"Your attendance location mismatch for {targetDate:dd/MM/yyyy} was rejected and marked as Leave.", // varsha
-                    IsRead = false, // varsha
-                    CreatedAt = DateTime.UtcNow // varsha
-                }); // varsha
+                    await transaction.RollbackAsync(); // varsha
+                    return new ObjectResult(new { message = $"Unable to reject attendance mismatch: {ex.Message}" }) // varsha
+                    { // varsha
+                        StatusCode = StatusCodes.Status500InternalServerError // varsha
+                    }; // varsha
+                } // varsha
+            }); // varsha
+        }
+        finally
+        {
+            recordLock.Release();
+        }
 
-                await _context.SaveChangesAsync(); // varsha
-                await transaction.CommitAsync(); // varsha
+        if (dbResult is not OkObjectResult)
+        {
+            return dbResult;
+        }
 
-                return new OkObjectResult(new // varsha
-                { // varsha
-                    message = "Attendance mismatch rejected successfully. The employee's attendance has been updated to Leave.", // varsha
-                    id = attendance.Id, // varsha
-                    status = attendance.Status, // varsha
-                    locationStatus = attendance.LocationStatus // varsha
-                }); // varsha
-            } // varsha
-            catch (Exception ex) // varsha
-            { // varsha
-                await transaction.RollbackAsync(); // varsha
-                return new ObjectResult(new { message = $"Unable to reject attendance mismatch: {ex.Message}" }) // varsha
-                { // varsha
-                    StatusCode = StatusCodes.Status500InternalServerError // varsha
-                }; // varsha
-            } // varsha
-        }); // varsha
-    } // varsha
+        bool emailSent = false;
+        string? emailError = null;
+
+        if (!string.Equals(employee.Status?.Trim(), "Active", StringComparison.OrdinalIgnoreCase))
+        {
+            emailError = "Employee is inactive.";
+        }
+        else if (!IsValidEmail(employee.Email))
+        {
+            emailError = "Employee email address is missing or invalid.";
+        }
+        else
+        {
+            string employeeDisplayName = !string.IsNullOrWhiteSpace(employee.Name)
+                ? employee.Name.Trim()
+                : employee.Employee_Id;
+            string formattedDate = targetDate.ToString("dd-MMM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            string encodedName = System.Net.WebUtility.HtmlEncode(employeeDisplayName);
+            string encodedRejectionReason = System.Net.WebUtility.HtmlEncode(trimmedRejectionReason)
+                .Replace("\r\n", "<br/>")
+                .Replace("\n", "<br/>");
+
+            const string subject = "Attendance Location Mismatch – Rejection Notification";
+            string body = string.Concat(
+                "<div style='font-family: Segoe UI, Arial, sans-serif; color: #1f2937; line-height: 1.6;'>",
+                $"<p>Dear {encodedName},</p>",
+                $"<p>Your attendance location mismatch request for <strong>{formattedDate}</strong> has been rejected by the HR/Admin team.</p>",
+                $"<p><strong>Reason for Rejection:</strong><br/>{encodedRejectionReason}</p>",
+                "<p>As your request has been rejected, your attendance for the above-mentioned date has been marked as LOP (Loss of Pay).</p>",
+                "<p>Please contact HR/Admin if you need any clarification.</p>",
+                "<p>Regards,<br/>HR/Admin Team</p>",
+                "</div>");
+
+            try
+            {
+                await _emailService.SendEmailAsync(employee.Email!.Trim(), subject, body);
+                emailSent = true;
+            }
+            catch (Exception ex)
+            {
+                emailError = ex.Message;
+                Console.WriteLine($"Failed to send location mismatch rejection email to {employee.Email}: {ex.Message}");
+            }
+        }
+
+        return new OkObjectResult(new
+        {
+            message = emailSent
+                ? "Attendance mismatch rejected successfully. The employee's attendance has been marked as LOP (Loss of Pay)."
+                : $"Attendance mismatch rejected and attendance marked as LOP (Loss of Pay), but the rejection notification email could not be sent: {emailError}",
+            id = id,
+            status = "Rejected",
+            attendanceStatus = appliedAttendanceStatus,
+            locationStatus = "REJECTED",
+            rejectionReason = trimmedRejectionReason,
+            emailSent,
+            emailError
+        });
+    }
 
     // varsha - Send a warning email to the employee for an attendance location mismatch without altering attendance or leave status
     public async Task<IActionResult> SendLocationMismatchWarning(int id, ClaimsPrincipal user) // varsha
     { // varsha
-        var (errorResult, attendance, employee, _) = await ValidateLocationMismatchActionAsync(id, user); // varsha
-        if (errorResult != null || attendance == null || employee == null) // varsha
+        var (errorResult, attendanceSnapshot, employee, _) = await ValidateLocationMismatchActionAsync(id, user); // varsha
+        if (errorResult != null || attendanceSnapshot == null || employee == null) // varsha
         { // varsha
             return errorResult!; // varsha
         } // varsha
 
-        if (string.Equals(attendance.LocationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase)) // varsha
-        { // varsha
-            return new BadRequestObjectResult(new { message = "Cannot send a warning for an attendance location mismatch that has already been approved." }); // varsha
-        } // varsha
+        var employeeLock = GetMismatchEmployeeLock(employee.Employee_Id);
+        await employeeLock.WaitAsync();
 
-        if (string.Equals(attendance.LocationStatus, "REJECTED", StringComparison.OrdinalIgnoreCase)) // varsha
-        { // varsha
-            return new BadRequestObjectResult(new { message = "Cannot send a warning for an attendance location mismatch that has already been rejected." }); // varsha
-        } // varsha
+        try
+        {
+            var attendance = await _context.Attendance
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == id);
 
-        string warningSettingKey = $"LocationMismatchWarning_{attendance.Id}"; // varsha
-        bool alreadyWarned = await _context.SystemSettings // varsha
-            .AsNoTracking() // varsha
-            .AnyAsync(s => s.SettingKey == warningSettingKey); // varsha
+            if (attendance == null)
+            {
+                return new NotFoundObjectResult(new { message = "Attendance mismatch record not found." });
+            }
 
-        if (alreadyWarned) // varsha
-        { // varsha
-            return new ConflictObjectResult(new { message = "A warning email has already been sent for this attendance location mismatch." }); // varsha
-        } // varsha
-
-        if (!string.Equals(employee.Status?.Trim(), "Active", StringComparison.OrdinalIgnoreCase)) // varsha
-        { // varsha
-            return new BadRequestObjectResult(new { message = "Cannot send warning email to an inactive employee." }); // varsha
-        } // varsha
-
-        if (!IsValidEmail(employee.Email)) // varsha
-        { // varsha
-            return new BadRequestObjectResult(new { message = "Employee email address is missing or invalid." }); // varsha
-        } // varsha
-
-        string employeeDisplayName = !string.IsNullOrWhiteSpace(employee.Name) // varsha
-            ? employee.Name.Trim() // varsha
-            : employee.Employee_Id; // varsha
-        string formattedDate = attendance.Attendance_Date.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture); // varsha
-        string rawReason = string.IsNullOrWhiteSpace(attendance.LocationChangeReason) // varsha
-            ? "No reason provided." // varsha
-            : attendance.LocationChangeReason.Trim(); // varsha
-        string encodedName = System.Net.WebUtility.HtmlEncode(employeeDisplayName); // varsha
-        string encodedReason = System.Net.WebUtility.HtmlEncode(rawReason) // varsha
-            .Replace("\r\n", "<br/>") // varsha
-            .Replace("\n", "<br/>"); // varsha
-
-        const string subject = "Attendance Location Mismatch Warning"; // varsha
-        string body = string.Concat( // varsha
-            "<div style='font-family: Segoe UI, Arial, sans-serif; color: #1f2937; line-height: 1.6;'>", // varsha
-            $"<p>Dear {encodedName},</p>", // varsha
-            "<p>An attendance location mismatch was identified in your attendance record.</p>", // varsha
-            $"<p><strong>Date:</strong> {formattedDate}</p>", // varsha
-            $"<p><strong>Reason submitted:</strong><br/>{encodedReason}</p>", // varsha
-            "<p>Please ensure that your attendance check-in and check-out locations follow the organization's attendance policy.</p>", // varsha
-            "<p>If you have any clarification, please contact your HR or reporting manager.</p>", // varsha
-            "<p>Regards,<br/>HR Team</p>", // varsha
-            "</div>"); // varsha
-
-        try // varsha
-        { // varsha
-            await _emailService.SendEmailAsync(employee.Email!.Trim(), subject, body); // varsha
-        } // varsha
-        catch (Exception ex) // varsha
-        { // varsha
-            return new ObjectResult(new { message = $"Failed to send warning email: {ex.Message}" }) // varsha
+            if (string.Equals(attendance.LocationStatus, "APPROVED", StringComparison.OrdinalIgnoreCase)) // varsha
             { // varsha
-                StatusCode = StatusCodes.Status500InternalServerError // varsha
-            }; // varsha
-        } // varsha
+                return new BadRequestObjectResult(new { message = "Cannot send a warning for an attendance location mismatch that has already been approved." }); // varsha
+            } // varsha
 
-        string? actorIdentifier = user.FindFirst(ClaimTypes.Email)?.Value?.Trim() // varsha
-            ?? user.FindFirst("AdminId")?.Value // varsha
-            ?? user.FindFirst("EmployeeId")?.Value; // varsha
+            if (string.Equals(attendance.LocationStatus, "REJECTED", StringComparison.OrdinalIgnoreCase)) // varsha
+            { // varsha
+                return new BadRequestObjectResult(new { message = "Cannot send a warning for an attendance location mismatch that has already been rejected." }); // varsha
+            } // varsha
 
-        _context.SystemSettings.Add(new SystemSetting // varsha
-        { // varsha
-            SettingKey = warningSettingKey, // varsha
-            SettingValue = DateTime.UtcNow.ToString("O"), // varsha
-            GroupName = "LocationMismatchWarning", // varsha
-            Description = $"Warning email sent to {employee.Email!.Trim()} for attendance mismatch #{attendance.Id}", // varsha
-            UpdatedAt = DateTime.UtcNow, // varsha
-            UpdatedBy = actorIdentifier // varsha
-        }); // varsha
+            var employeeMismatches = await _context.Attendance
+                .AsNoTracking()
+                .Where(a =>
+                    a.Employee_Id == employee.Employee_Id &&
+                    (a.IsLocationMismatch ||
+                     (a.LocationStatus != null &&
+                      (a.LocationStatus.ToUpper() == "MISMATCH" ||
+                       a.LocationStatus.ToUpper() == "APPROVED" ||
+                       a.LocationStatus.ToUpper() == "REJECTED"))))
+                .Select(a => new
+                {
+                    a.Id,
+                    a.Attendance_Date,
+                    a.Check_In,
+                    a.Check_Out
+                })
+                .ToListAsync();
 
-        _context.UserNotifications.Add(new UserNotification // varsha
-        { // varsha
-            Employee_Id = attendance.Employee_Id, // varsha
-            Title = "Attendance Location Mismatch Warning", // varsha
-            Message = $"A warning email has been issued regarding your attendance location mismatch on {formattedDate}.", // varsha
-            IsRead = false, // varsha
-            CreatedAt = DateTime.UtcNow // varsha
-        }); // varsha
+            var earliestMismatch = employeeMismatches
+                .OrderBy(a => a.Attendance_Date)
+                .ThenBy(a => a.Check_Out ?? a.Check_In ?? a.Attendance_Date)
+                .ThenBy(a => a.Id)
+                .FirstOrDefault();
 
-        await _context.SaveChangesAsync(); // varsha
+            if (earliestMismatch == null || earliestMismatch.Id != attendance.Id)
+            {
+                return new BadRequestObjectResult(new
+                {
+                    message = "Warning can only be sent for the employee's first location mismatch."
+                });
+            }
 
-        return new OkObjectResult(new // varsha
-        { // varsha
-            message = "Warning email sent successfully.", // varsha
-            id = attendance.Id, // varsha
-            warningSent = true // varsha
-        }); // varsha
+            string employeeWarningKey = LocationMismatchEmployeeWarningKey(employee.Employee_Id);
+            string warningSettingKey = LocationMismatchWarningKey(attendance.Id);
+            var allEmployeeWarningKeys = employeeMismatches
+                .Select(m => LocationMismatchWarningKey(m.Id))
+                .Append(employeeWarningKey)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            bool alreadyWarned = await _context.SystemSettings // varsha
+                .AsNoTracking() // varsha
+                .AnyAsync(s => allEmployeeWarningKeys.Contains(s.SettingKey)); // varsha
+
+            if (alreadyWarned) // varsha
+            { // varsha
+                return new ConflictObjectResult(new { message = "A first-time warning email has already been sent to this employee." }); // varsha
+            } // varsha
+
+            if (!string.Equals(employee.Status?.Trim(), "Active", StringComparison.OrdinalIgnoreCase)) // varsha
+            { // varsha
+                return new BadRequestObjectResult(new { message = "Cannot send warning email to an inactive employee." }); // varsha
+            } // varsha
+
+            if (!IsValidEmail(employee.Email)) // varsha
+            { // varsha
+                return new BadRequestObjectResult(new { message = "Employee email address is missing or invalid." }); // varsha
+            } // varsha
+
+            string employeeDisplayName = !string.IsNullOrWhiteSpace(employee.Name) // varsha
+                ? employee.Name.Trim() // varsha
+                : employee.Employee_Id; // varsha
+            string formattedDate = attendance.Attendance_Date.ToString("dd-MMM-yyyy", System.Globalization.CultureInfo.InvariantCulture); // varsha
+            string? distanceText = FormatMismatchDistance(
+                attendance.CheckInLatitude,
+                attendance.CheckInLongitude,
+                attendance.CheckOutLatitude,
+                attendance.CheckOutLongitude);
+            string encodedName = System.Net.WebUtility.HtmlEncode(employeeDisplayName); // varsha
+            string encodedEmployeeId = System.Net.WebUtility.HtmlEncode(employee.Employee_Id);
+            string optionalDistanceRow = string.IsNullOrWhiteSpace(distanceText)
+                ? string.Empty
+                : $"<tr><td><strong>Distance</strong></td><td>{System.Net.WebUtility.HtmlEncode(distanceText)}</td></tr>";
+            string optionalReasonRow = string.IsNullOrWhiteSpace(attendance.LocationChangeReason)
+                ? string.Empty
+                : $"<tr><td><strong>Submitted Reason</strong></td><td>{System.Net.WebUtility.HtmlEncode(attendance.LocationChangeReason.Trim()).Replace("\r\n", "<br/>").Replace("\n", "<br/>")}</td></tr>";
+
+            const string subject = "Attendance Location Mismatch – Warning"; // varsha
+            string body = string.Concat( // varsha
+                "<div style='font-family: Segoe UI, Arial, sans-serif; color: #1f2937; line-height: 1.6;'>", // varsha
+                $"<p>Dear {encodedName},</p>", // varsha
+                $"<p>A location mismatch was detected during your attendance check-in/check-out on <strong>{formattedDate}</strong>.</p>", // varsha
+                "<table border='1' cellpadding='8' cellspacing='0' style='border-collapse: collapse; margin: 16px 0; border-color: #d1d5db;'>",
+                $"<tr><td><strong>Employee ID</strong></td><td>{encodedEmployeeId}</td></tr>",
+                $"<tr><td><strong>Date</strong></td><td>{formattedDate}</td></tr>",
+                optionalDistanceRow,
+                optionalReasonRow,
+                "</table>",
+                "<p>Please ensure that you mark your attendance from the permitted work location and follow the company's attendance policy.</p>", // varsha
+                "<p>Please treat this as a warning and ensure that this issue does not happen again.</p>", // varsha
+                "<p>Repeated location mismatches may result in further action as per company policy.</p>", // varsha
+                "<p>Regards,<br/>HR/Admin Team</p>", // varsha
+                "</div>"); // varsha
+
+            try // varsha
+            { // varsha
+                await _emailService.SendEmailAsync(employee.Email!.Trim(), subject, body); // varsha
+            } // varsha
+            catch (Exception ex) // varsha
+            { // varsha
+                return new ObjectResult(new { message = $"Failed to send warning email: {ex.Message}" }) // varsha
+                { // varsha
+                    StatusCode = StatusCodes.Status500InternalServerError // varsha
+                }; // varsha
+            } // varsha
+
+            string? actorIdentifier = ResolveActorIdentifier(user);
+            string sentTimestamp = DateTime.UtcNow.ToString("O");
+
+            await UpsertSystemSettingAsync(
+                warningSettingKey,
+                sentTimestamp,
+                "LocationMismatchWarning",
+                $"Warning email sent to {employee.Email!.Trim()} for attendance mismatch #{attendance.Id}",
+                actorIdentifier);
+
+            await UpsertSystemSettingAsync(
+                employeeWarningKey,
+                JsonSerializer.Serialize(new { attendanceId = attendance.Id, sentAtUtc = sentTimestamp }),
+                "LocationMismatchWarning",
+                $"First-time mismatch warning email sent to employee {employee.Employee_Id} ({employee.Email!.Trim()})",
+                actorIdentifier);
+
+            _context.UserNotifications.Add(new UserNotification // varsha
+            { // varsha
+                Employee_Id = attendance.Employee_Id, // varsha
+                Title = "Attendance Location Mismatch Warning", // varsha
+                Message = $"A warning email has been issued regarding your attendance location mismatch on {formattedDate}.", // varsha
+                IsRead = false, // varsha
+                CreatedAt = DateTime.UtcNow // varsha
+            }); // varsha
+
+            await _context.SaveChangesAsync(); // varsha
+
+            return new OkObjectResult(new // varsha
+            { // varsha
+                message = "Warning email sent successfully.", // varsha
+                id = attendance.Id, // varsha
+                warningSent = true, // varsha
+                employeeWarningSent = true,
+                canSendWarning = false
+            }); // varsha
+        }
+        finally
+        {
+            employeeLock.Release();
+        }
     } // varsha
 
     public async Task<IActionResult> GetMyWFH(ClaimsPrincipal user)

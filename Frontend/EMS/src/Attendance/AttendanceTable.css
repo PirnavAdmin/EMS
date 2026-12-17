@@ -3043,41 +3043,75 @@
 
 /* ================= ATTENDANCE MISMATCH ================= */
 .attendance-mismatch-wrapper .attendance-daily-table {
-  min-width: 820px;
+  min-width: 920px;
   table-layout: fixed;
 }
 
 .attendance-mismatch-table thead th:nth-child(1),
 .attendance-mismatch-table tbody td:nth-child(1) {
-  width: 22%;
+  width: 20%;
   text-align: left;
 }
 
 .attendance-mismatch-table thead th:nth-child(2),
 .attendance-mismatch-table tbody td:nth-child(2) {
-  width: 24%;
+  width: 21%;
   text-align: left;
 }
 
 .attendance-mismatch-table thead th:nth-child(3),
 .attendance-mismatch-table tbody td:nth-child(3) {
-  width: 13%;
+  width: 12%;
   text-align: center;
   white-space: nowrap;
 }
 
 .attendance-mismatch-table thead th:nth-child(4),
 .attendance-mismatch-table tbody td:nth-child(4) {
-  width: 11%;
+  width: 10%;
   text-align: center;
   white-space: nowrap;
 }
 
 .attendance-mismatch-table thead th:nth-child(5),
 .attendance-mismatch-table tbody td:nth-child(5) {
-  width: 30%;
-  min-width: 270px;
+  width: 12%;
   text-align: center;
+  white-space: nowrap;
+}
+
+.attendance-mismatch-table thead th:nth-child(6),
+.attendance-mismatch-table tbody td:nth-child(6) {
+  width: 25%;
+  min-width: 240px;
+  text-align: center;
+}
+
+.attendance-mismatch-status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 82px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.attendance-mismatch-status-badge.status-approved {
+  background: var(--surface-success-soft);
+  color: var(--theme-success-strong);
+}
+
+.attendance-mismatch-status-badge.status-rejected {
+  background: var(--surface-danger-soft);
+  color: var(--theme-danger-strong);
+}
+
+.attendance-mismatch-status-badge.status-pending {
+  background: var(--surface-warning-soft);
+  color: var(--theme-warning-strong);
 }
 
 .attendance-mismatch-employee-meta {
@@ -3201,6 +3235,55 @@
   border-color: var(--theme-warning-strong);
   transform: translateY(-1px);
   box-shadow: none;
+}
+
+.attendance-mismatch-action-completed {
+  color: var(--attendance-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.attendance-mismatch-reject-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.attendance-mismatch-reject-textarea {
+  width: 100%;
+  min-height: 110px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--attendance-border);
+  background: var(--attendance-card);
+  color: var(--attendance-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+  box-sizing: border-box;
+  outline: none;
+}
+
+.attendance-mismatch-reject-textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(0, 128, 128, 0.08);
+}
+
+.attendance-mismatch-reject-textarea.has-error {
+  border-color: var(--theme-danger-strong);
+}
+
+.attendance-mismatch-reject-textarea:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.attendance-mismatch-reject-error {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--theme-danger-strong);
 }
 
 .attendance-mismatch-retry-btn {
