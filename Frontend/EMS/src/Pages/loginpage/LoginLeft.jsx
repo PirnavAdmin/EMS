@@ -11,8 +11,8 @@ import api from "../../api/axiosInstance";
 import { API_ENDPOINTS } from "../../api/endpoints";
 import { clearAuthData, getAuthStorage } from "../../utils/authStorage";
 import { normalizeRole } from "../../utils/authorization";
-import { useAdminPermissions } from "../../context/AdminPermissionContext";
-import { useEmployeePermissions } from "../../context/EmployeePermissionContext";
+import { useOptionalAdminPermissions } from "../../context/AdminPermissionContext";
+import { useOptionalEmployeePermissions } from "../../context/EmployeePermissionContext";
 import { startSessionTimer } from "../../utils/sessionManager";
 import AuthField from "./AuthField";
 import { isValidEmail } from "./authUtils";
@@ -88,8 +88,10 @@ const isSubscriptionExpiredError = (error) => {
 
 export default function LoginLeft() {
   const navigate = useNavigate();
-  const { refreshPermissions: refreshAdminPermissions } = useAdminPermissions();
-  const { refreshPermissions: refreshEmployeePermissions } = useEmployeePermissions();
+  const adminPermissions = useOptionalAdminPermissions();
+  const employeePermissions = useOptionalEmployeePermissions();
+  const refreshAdminPermissions = adminPermissions?.refreshPermissions;
+  const refreshEmployeePermissions = employeePermissions?.refreshPermissions;
 
   const [form, setForm] = useState({
     email: "",
@@ -504,8 +506,10 @@ export default function LoginLeft() {
       // Normal flow if subscription is active:
       if (!isOnboardingLogin) {
         if (shouldUseAdminPermissions) {
-          await refreshAdminPermissions({ force: true });
-        } else {
+          if (typeof refreshAdminPermissions === "function") {
+            await refreshAdminPermissions({ force: true });
+          }
+        } else if (typeof refreshEmployeePermissions === "function") {
           await refreshEmployeePermissions({ force: true });
         }
       }

@@ -133,12 +133,10 @@ function TaxChargesTab({ items, perms, onReload }) {
                   </select>
                 </div>
                 <div className="logistics-field"><label>Rate Value *</label><input required type="number" step="0.01" className="logistics-input" value={form.rateValue} onChange={(e) => setForm({ ...form, rateValue: e.target.value })} /></div>
+                <div className="logistics-field" style={{ justifyContent: "flex-end" }}><label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(form.isActive)} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Active</label></div>
                 <div className="logistics-field" style={{ justifyContent: "flex-end" }}>
                   <label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(form.isDefault)} onChange={(e) => setForm({ ...form, isDefault: e.target.checked })} /> Apply by default on quotes</label>
                 </div>
-              </div>
-              <div style={{ marginTop: "12px" }}>
-                <label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(form.isActive)} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Active</label>
               </div>
             </div>
             <div className="logistics-modal-footer">

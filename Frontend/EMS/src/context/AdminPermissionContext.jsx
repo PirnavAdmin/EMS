@@ -1,6 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
 import React, {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -8,6 +7,7 @@ import React, {
   useRef,
   useState } from
 "react";
+import { AdminPermissionContext } from "./adminPermissionContextState";
 import { ticketPermissionMatches } from "../TicketManagement/ticketConfig";
 import {
   clearAdminPermissionCache,
@@ -44,8 +44,6 @@ import {
 "../utils/authorization";
 import { logPermissionCollection } from "../utils/debugLogging";
 import { getAuthenticatedAdminAuditLogsPermission } from "../services/auditLogsPermissionService";
-
-const AdminPermissionContext = createContext(null);
 
 const normalizeModuleName = (value) =>
 String(value ?? "").
@@ -623,6 +621,12 @@ export const AdminPermissionProvider = ({ children }) => {
     </AdminPermissionContext.Provider>);
 
 };
+
+/**
+ * Optional variant returning null outside AdminPermissionProvider (intended only for
+ * public or unauthenticated routes such as the login screen).
+ */
+export const useOptionalAdminPermissions = () => useContext(AdminPermissionContext);
 
 export const useAdminPermissions = () => {
   const context = useContext(AdminPermissionContext);

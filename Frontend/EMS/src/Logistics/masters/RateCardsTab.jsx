@@ -177,6 +177,7 @@ function RateCardsTab({ items, customers, routes, vehicleTypes, categories, perm
                 <div className="logistics-field"><label>Route (Optional)</label><select className="logistics-select" value={form.routeId} onChange={(e) => setForm({ ...form, routeId: e.target.value })}><option value="">-- Any Route --</option>{routes.map((r) => <option key={r.id} value={r.id}>{r.routeName}</option>)}</select></div>
                 <div className="logistics-field"><label>Vehicle Type (Optional)</label><select className="logistics-select" value={form.vehicleTypeId} onChange={(e) => setForm({ ...form, vehicleTypeId: e.target.value })}><option value="">-- Any Vehicle Type --</option>{vehicleTypes.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></div>
                 <div className="logistics-field"><label>Material Category (Optional)</label><select className="logistics-select" value={form.materialCategoryId} onChange={(e) => setForm({ ...form, materialCategoryId: e.target.value })}><option value="">-- Any Material --</option>{categories.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></div>
+                <div className="logistics-field" style={{ justifyContent: "flex-end" }}><label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(form.isActive)} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Active Rate Card</label></div>
                 <div className="logistics-field"><label>Effective From *</label><input required type="date" className="logistics-input" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} /></div>
                 <div className="logistics-field"><label>Effective To (Optional)</label><input type="date" className="logistics-input" value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} /></div>
               </div>
@@ -194,9 +195,6 @@ function RateCardsTab({ items, customers, routes, vehicleTypes, categories, perm
                 </div>
               ))}
 
-              <div style={{ marginTop: "12px" }}>
-                <label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(form.isActive)} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Active Rate Card</label>
-              </div>
             </div>
             <div className="logistics-modal-footer">
               <button type="button" className="logistics-btn" onClick={() => setModalOpen(false)}>Cancel</button>

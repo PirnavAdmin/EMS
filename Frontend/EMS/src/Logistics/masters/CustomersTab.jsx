@@ -177,10 +177,10 @@ function CustomersTab({ items, perms, onReload }) {
                 <div className="logistics-field"><label>Phone</label><input className="logistics-input" value={custForm.phone || ""} onChange={(e) => setCustForm({ ...custForm, phone: e.target.value })} /></div>
                 <div className="logistics-field"><label>Email</label><input type="email" className="logistics-input" value={custForm.email || ""} onChange={(e) => setCustForm({ ...custForm, email: e.target.value })} /></div>
                 <div className="logistics-field"><label>Tax / GST #</label><input className="logistics-input" value={custForm.taxNumber || ""} onChange={(e) => setCustForm({ ...custForm, taxNumber: e.target.value })} /></div>
+                <div className="logistics-field" style={{ justifyContent: "flex-end" }}><label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(custForm.isActive)} onChange={(e) => setCustForm({ ...custForm, isActive: e.target.checked })} /> Active</label></div>
                 <div className="logistics-field"><label>Payment Terms (Days)</label><input type="number" className="logistics-input" value={custForm.paymentTermsDays} onChange={(e) => setCustForm({ ...custForm, paymentTermsDays: e.target.value })} /></div>
               </div>
               <div className="logistics-field" style={{ marginTop: "12px" }}><label>Billing Address</label><textarea rows={2} className="logistics-textarea" value={custForm.billingAddress || ""} onChange={(e) => setCustForm({ ...custForm, billingAddress: e.target.value })} /></div>
-              <div style={{ marginTop: "12px" }}><label className="logistics-checkbox-row"><input type="checkbox" checked={Boolean(custForm.isActive)} onChange={(e) => setCustForm({ ...custForm, isActive: e.target.checked })} /> Active</label></div>
             </div>
             <div className="logistics-modal-footer">
               <button type="button" className="logistics-btn" onClick={() => setCustModal(false)}>Cancel</button>

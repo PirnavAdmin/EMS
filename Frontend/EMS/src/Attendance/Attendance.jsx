@@ -3,7 +3,8 @@ import { useLocation } from "react-router-dom";
 import AppMonthPicker from "../components/AppMonthPicker";
 import AttendanceTable from "./AttendanceTable";
 import FaceManagementSection from "./FaceManagementSection";
-import { hasRole, isAdmin, isSuperAdmin } from "../utils/authorization";
+import { usePermissionScope } from "../context/usePermissionScope";
+import { hasPermission, isSuperAdmin } from "../utils/authorization";
 import useDebouncedValue from "../hooks/useDebouncedValue";
 import "./AttendanceTable.css";
 
@@ -94,7 +95,25 @@ const getInitialAttendanceState = (searchString) => {
 function Attendance() {
 
   const location = useLocation();
-  const canManageFaces = hasPermission("Attendance", "View");
+  const {
+    canAccessModule,
+    canViewModule,
+    getPermissionForModule,
+  } = usePermissionScope();
+  const attendancePermission = getPermissionForModule?.("Attendance");
+  const canManageFaces = Boolean(
+    isSuperAdmin() ||
+    canViewModule?.("Attendance") ||
+    canAccessModule?.("Attendance") ||
+    (attendancePermission &&
+      (attendancePermission.canAccess ||
+        attendancePermission.canView ||
+        attendancePermission.canAdd ||
+        attendancePermission.canEdit ||
+        attendancePermission.canDelete ||
+        attendancePermission.canApprove)) ||
+    hasPermission("Attendance")
+  );
 
   const [viewMode, setViewMode] = useState(
     () =>
@@ -128,7 +147,7 @@ function Attendance() {
       today.getMonth() + 1
     ).padStart(2, "0")}-${String(
       today.getDate()
-    ).padStart(2, "0")}`;
+      ).padStart(2, "0")}`;
   });
 
   const dailyDateOptions = useMemo(() => {
@@ -242,7 +261,7 @@ function Attendance() {
 
           </select>
 
-          {(viewMode === "daily" || viewMode === "face-management") && (
+          {viewMode === "daily" && (
             <select
               className="attendance-select"
               value={selectedDate}
@@ -280,7 +299,7 @@ function Attendance() {
       {/* ================= TOOLBAR & CONTENT ================= */}
 
       {viewMode === "face-management" && canManageFaces ? (
-        <FaceManagementSection selectedDate={selectedDate} />
+        <FaceManagementSection />
       ) : (
         <>
           <div className="attendance-toolbar">

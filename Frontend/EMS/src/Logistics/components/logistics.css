@@ -14,7 +14,7 @@
   gap: 16px;
   padding: 20px 24px;
   border-radius: 14px;
-  background: var(--theme-surface, #ffffff);
+  background: var(--bg-card, #ffffff);
   border: 1px solid var(--border-soft, #e2e8f0);
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
   margin-bottom: 18px;
@@ -110,7 +110,7 @@
 }
 
 .logistics-card {
-  background: var(--theme-surface, #ffffff);
+  background: var(--bg-card, #ffffff);
   border: 1px solid var(--border-soft, #e2e8f0);
   border-radius: 14px;
   padding: 20px;
@@ -156,7 +156,16 @@
 .logistics-grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  row-gap: clamp(8px, 1.8vh, 18px);
+  column-gap: 22px;
+}
+
+.logistics-grid-2:has(> .logistics-field:nth-child(n + 11)) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.logistics-grid-2 > .logistics-field:has(textarea) {
+  grid-column: 1 / -1;
 }
 
 .logistics-grid-3 {
@@ -169,6 +178,13 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+}
+
+.logistics-modal .logistics-grid-2,
+.logistics-modal .logistics-grid-3,
+.logistics-modal .logistics-grid-4 {
+  row-gap: clamp(8px, 1.8vh, 18px);
+  column-gap: 22px;
 }
 
 .logistics-field {
@@ -191,9 +207,26 @@
   padding: 8px 11px;
   border-radius: 8px;
   border: 1px solid var(--border-soft, #cbd5e1);
-  background: var(--bg-input, var(--theme-surface, #ffffff));
+  background: var(--bg-input, var(--bg-card, #ffffff));
   color: var(--text-strong, #0f172a);
   font-size: 13.5px;
+}
+
+.logistics-modal .logistics-input,
+.logistics-modal .logistics-select {
+  height: clamp(38px, 5.6vh, 54px);
+  min-height: 0;
+  padding-block: 4px;
+}
+
+.logistics-modal .logistics-textarea {
+  height: calc(clamp(38px, 5.6vh, 54px) * 1.6);
+  min-height: 0;
+  resize: none;
+}
+
+.logistics-modal .logistics-field label {
+  margin-bottom: clamp(4px, 1vh, 8px);
 }
 
 .logistics-input:focus,
@@ -221,7 +254,7 @@
   padding: 8px 14px;
   border-radius: 8px;
   border: 1px solid var(--border-soft, #cbd5e1);
-  background: var(--theme-surface, #ffffff);
+  background: var(--bg-card, #ffffff);
   color: var(--text-strong, #0f172a);
   font-size: 13px;
   font-weight: 600;
@@ -230,7 +263,7 @@
 }
 
 .logistics-btn:hover:not(:disabled) {
-  background: var(--theme-surface-alt, #f8fafc);
+  background: var(--bg-subtle, #f8fafc);
 }
 
 .logistics-btn:disabled {
@@ -276,7 +309,7 @@
   padding: 5px 12px;
   border-radius: 999px;
   border: 1px solid var(--border-soft, #cbd5e1);
-  background: var(--theme-surface, #ffffff);
+  background: var(--bg-card, #ffffff);
   color: var(--text-body, #475569);
   font-size: 12px;
   font-weight: 600;
@@ -372,18 +405,21 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 12px;
   z-index: 1200;
 }
 
 .logistics-modal {
-  width: 100%;
-  max-width: 760px;
-  max-height: 90vh;
-  overflow-y: auto;
-  background: var(--theme-surface, #ffffff);
+  width: min(950px, 94vw);
+  max-width: 950px;
+  height: auto;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-card, #ffffff);
   color: var(--text-body, #334155);
-  border-radius: 14px;
+  border-radius: 20px;
   border: 1px solid var(--border-soft, #e2e8f0);
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
 }
@@ -401,7 +437,7 @@
   width: min(760px, 100vw);
   height: 100%;
   overflow-y: auto;
-  background: var(--theme-surface, #ffffff);
+  background: var(--bg-card, #ffffff);
   color: var(--text-body, #334155);
   border-left: 1px solid var(--border-soft, #e2e8f0);
   box-shadow: -12px 0 40px rgba(15, 23, 42, 0.18);
@@ -412,20 +448,75 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  padding: clamp(10px, 2.2vh, 22px) 26px;
+  flex: 0 0 auto;
   border-bottom: 1px solid var(--border-soft, #e2e8f0);
 }
 
 .logistics-modal-body {
-  padding: 18px 20px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: clamp(12px, 2.4vh, 22px) 26px;
 }
 
 .logistics-modal-footer {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-  padding: 14px 20px;
+  padding: clamp(10px, 2.2vh, 22px) 26px;
+  flex: 0 0 auto;
   border-top: 1px solid var(--border-soft, #e2e8f0);
+  background: var(--bg-card, #ffffff);
+}
+
+.logistics-modal:has(.logistics-grid-2 > .logistics-field:nth-child(n + 11)) {
+  width: min(1100px, 96vw);
+  max-width: 1100px;
+}
+
+.logistics-modal .logistics-field:has(textarea) {
+  width: 100%;
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 699px) {
+  .logistics-modal-backdrop {
+    overflow-y: auto;
+    align-items: flex-start;
+  }
+
+  .logistics-modal,
+  .logistics-modal:has(.logistics-grid-2 > .logistics-field:nth-child(n + 11)) {
+    width: min(560px, 100%);
+    max-width: 100%;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    border-radius: 14px;
+  }
+
+  .logistics-modal .logistics-modal-body {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+
+  .logistics-modal .logistics-modal-header,
+  .logistics-modal .logistics-modal-body,
+  .logistics-modal .logistics-modal-footer {
+    padding-inline: 16px;
+  }
+
+  .logistics-grid-2,
+  .logistics-grid-2:has(> .logistics-field:nth-child(n + 11)),
+  .logistics-grid-3,
+  .logistics-grid-4 {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+
+  .logistics-grid-2 > .logistics-field:has(textarea) {
+    grid-column: auto;
+  }
 }
 
 .logistics-alert-banner {
@@ -469,5 +560,26 @@
 @media (max-width: 768px) {
   .logistics-grid-2 {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Modal forms keep their configured desktop/tablet column count. The app's
+   general content grids may collapse at tablet widths, but dialogs need to
+   use the available width to keep the complete form visible. */
+@media (min-width: 700px) and (max-width: 1024px) {
+  .logistics-modal .logistics-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .logistics-modal .logistics-grid-2:has(> .logistics-field:nth-child(n + 11)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .logistics-modal .logistics-grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .logistics-modal .logistics-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

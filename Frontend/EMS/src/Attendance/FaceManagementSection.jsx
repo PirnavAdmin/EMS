@@ -1,20 +1,23 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  FaImage,
+  FaHistory,
   FaRedo,
+  FaShieldAlt,
   FaSpinner,
   FaTimes,
+  FaUserCheck,
+  FaUserSlash,
 } from "react-icons/fa";
-import { toastError } from "@/components/common/Toast/toastService";
-import AppPagination from "../components/AppPagination";
-import { buildServerUrl } from "../api/endpoints";
-import { getTodayAttendance } from "../services/attendanceService";
+import { toastError, toastSuccess } from "@/components/common/Toast/toastService";
 import {
-  getAdminAttendanceFaceOverview,
+  getAdminFaceLogs,
   getAdminFaceProfiles,
   getFaceRecognitionErrorMessage,
-  resolveFaceImagePath,
+  reRegisterFace,
+  revokeFaceProfile,
+  setAlternativeAttendance,
 } from "../services/faceRecognitionService";
+import { formatDateTime } from "../utils/date";
 import "./FaceRecognition.css";
 
 const STATUS_OPTIONS = [
@@ -26,216 +29,39 @@ const STATUS_OPTIONS = [
   "Exempt",
 ];
 
-const PAGE_SIZE_OPTIONS = [5, 10, 20, 50, 100];
-
-const getTodayInputDate = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-    now.getDate()
-  ).padStart(2, "0")}`;
-};
-
-const formatTimeOnly = (value) => {
-  if (!value) return "";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "";
-  return parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-};
-
-function FaceOverviewThumb({ imageUrl, label, subLabel = "", emptyTitle, onPreview }) {
-  const resolvedUrl = buildServerUrl(imageUrl);
-  const [failedUrl, setFailedUrl] = useState("");
-
-  if (!resolvedUrl || failedUrl === resolvedUrl) {
-    return (
-      <div className="face-thumb-cell">
-        <span className="face-thumb-dash" title={emptyTitle}>
-          —
-        </span>
-        {subLabel ? <span className="face-thumb-time">{subLabel}</span> : null}
-      </div>
-    );
-  }
-
-  return (
-    <div className="face-thumb-cell">
-      <button
-        type="button"
-        className="face-thumb-btn"
-        onClick={() => onPreview?.({ url: resolvedUrl, label, subLabel })}
-        title={`View ${label}`}
-      >
-        <img
-          src={resolvedUrl}
-          alt={label}
-          className="face-thumb-img"
-          loading="lazy"
-          onError={() => setFailedUrl(resolvedUrl)}
-        />
-      </button>
-      {subLabel ? <span className="face-thumb-time">{subLabel}</span> : null}
-    </div>
-  );
-}
-
-function FaceManagementSection({ selectedDate: propSelectedDate }) {
-  const [defaultDate] = useState(getTodayInputDate);
-  const activeDate = propSelectedDate || defaultDate;
-
+function FaceManagementSection() {
   const [profiles, setProfiles] = useState([]);
-  const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [departmentFilter, setDepartmentFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
-  const [pagination, setPagination] = useState({ date: activeDate, page: 1 });
-  const [pageSize, setPageSize] = useState(10);
-  const pageNumber = pagination.date === activeDate ? pagination.page : 1;
-  const setPageNumber = (nextOrUpdater) => {
-    setPagination((prev) => {
-      const current = prev.date === activeDate ? prev.page : 1;
-      const nextPage =
-        typeof nextOrUpdater === "function" ? nextOrUpdater(current) : nextOrUpdater;
-      return { date: activeDate, page: nextPage };
-    });
-  };
-  const [totalCount, setTotalCount] = useState(0);
 
-  const [previewModal, setPreviewModal] = useState(null); // { employeeName, employeeId, url, label, subLabel }
+  const [actionModal, setActionModal] = useState(null); // { type: 'reRegister'|'revoke'|'alternative', profile }
+  const [actionReason, setActionReason] = useState("");
+  const [actionSubmitting, setActionSubmitting] = useState(false);
+
+  const [logsModal, setLogsModal] = useState(null); // { employeeId, employeeName, logs, loading }
 
   const fetchProfiles = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await getAdminAttendanceFaceOverview({
-        date: activeDate,
+      const res = await getAdminFaceProfiles({
         search: search.trim(),
-        department: departmentFilter,
         status: statusFilter,
-        pageNumber,
-        pageSize,
       });
-      const payload = res?.data || {};
-      const list = Array.isArray(payload.items)
-        ? payload.items
-        : Array.isArray(payload)
-          ? payload
-          : [];
+      const list = Array.isArray(res?.data) ? res.data : [];
       setProfiles(list);
-      setTotalCount(Number(payload.totalCount ?? list.length));
-      if (Array.isArray(payload.departments)) {
-        setDepartments(payload.departments);
-      }
     } catch (error) {
-      const httpStatus = error?.response?.status;
-      if (httpStatus === 404 || httpStatus === 405) {
-        try {
-          const [profilesRes, attendanceRes] = await Promise.all([
-            getAdminFaceProfiles({ search: "", status: "All" }),
-            getTodayAttendance({ params: { date: activeDate } }),
-          ]);
-
-          const rawProfiles = Array.isArray(profilesRes?.data)
-            ? profilesRes.data
-            : Array.isArray(profilesRes?.data?.data)
-              ? profilesRes.data.data
-              : [];
-          const rawAttendance = Array.isArray(attendanceRes?.data)
-            ? attendanceRes.data
-            : Array.isArray(attendanceRes?.data?.data)
-              ? attendanceRes.data.data
-              : [];
-
-          const attendanceByEmp = new Map();
-          for (const row of rawAttendance) {
-            const empId = String(row?.employee_Id ?? row?.employeeId ?? "").trim();
-            if (empId) {
-              attendanceByEmp.set(empId.toLowerCase(), row);
-            }
-          }
-
-          const merged = rawProfiles.map((p) => {
-            const empId = String(p?.employeeId ?? "").trim();
-            const att = attendanceByEmp.get(empId.toLowerCase());
-            return {
-              employeeId: empId,
-              employeeName: p?.employeeName ?? att?.name ?? empId,
-              department: p?.department ?? att?.department ?? "",
-              status: p?.status ?? "Pending",
-              registeredFaceImageUrl: resolveFaceImagePath(
-                p?.registeredFaceImageUrl ?? p?.faceReferenceKey ?? null
-              ),
-              checkInImageUrl: att?.checkInSelfie ?? att?.CheckInSelfie ?? null,
-              checkOutImageUrl: att?.checkOutSelfie ?? att?.CheckOutSelfie ?? null,
-              checkInTime: att?.checkIn ?? att?.CheckIn ?? null,
-              checkOutTime: att?.checkOut ?? att?.CheckOut ?? null,
-              registeredAt: p?.registeredAt ?? null,
-              lastVerifiedAt: p?.lastVerifiedAt ?? null,
-              failureCount: p?.failureCount ?? 0,
-              allowAlternativeAttendance: Boolean(p?.allowAlternativeAttendance),
-              alternativeAttendanceReason: p?.alternativeAttendanceReason ?? null,
-            };
-          });
-
-          const deptSet = Array.from(
-            new Set(merged.map((x) => String(x.department || "").trim()).filter(Boolean))
-          ).sort((a, b) => a.localeCompare(b));
-          setDepartments(deptSet);
-
-          const term = search.trim().toLowerCase();
-          const filteredRows = merged.filter((row) => {
-            if (term) {
-              const matchesSearch =
-                row.employeeId.toLowerCase().includes(term) ||
-                String(row.employeeName || "").toLowerCase().includes(term) ||
-                String(row.department || "").toLowerCase().includes(term);
-              if (!matchesSearch) return false;
-            }
-            if (departmentFilter) {
-              if (String(row.department || "").trim().toLowerCase() !== departmentFilter.toLowerCase()) {
-                return false;
-              }
-            }
-            if (statusFilter && statusFilter !== "All") {
-              if (String(row.status || "").trim().toLowerCase() !== statusFilter.toLowerCase()) {
-                return false;
-              }
-            }
-            return true;
-          });
-
-          const nextTotal = filteredRows.length;
-          const nextPages = Math.max(1, Math.ceil(nextTotal / pageSize));
-          const safePage = Math.min(Math.max(1, pageNumber), nextPages);
-          const paged = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
-
-          setProfiles(paged);
-          setTotalCount(nextTotal);
-          return;
-        } catch (fallbackError) {
-          toastError(
-            getFaceRecognitionErrorMessage(
-              fallbackError,
-              "Unable to load employee daily face recognition overview."
-            )
-          );
-          setProfiles([]);
-          setTotalCount(0);
-          return;
-        }
-      }
-
       toastError(
         getFaceRecognitionErrorMessage(
           error,
-          "Unable to load employee daily face recognition overview."
+          "Unable to load employee face registration records."
         )
       );
       setProfiles([]);
-      setTotalCount(0);
     } finally {
       setLoading(false);
     }
-  }, [activeDate, departmentFilter, pageNumber, pageSize, search, statusFilter]);
+  }, [search, statusFilter]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -244,68 +70,114 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
     return () => window.clearTimeout(timer);
   }, [fetchProfiles]);
 
-  useEffect(() => {
-    const handleUpdated = () => {
-      void fetchProfiles();
-    };
-    const handleVisible = () => {
-      if (document.visibilityState === "visible") {
-        void fetchProfiles();
+  const openLogsModal = async (profile) => {
+    setLogsModal({
+      employeeId: profile.employeeId,
+      employeeName: profile.employeeName,
+      logs: [],
+      loading: true,
+    });
+
+    try {
+      const res = await getAdminFaceLogs({
+        employeeId: profile.employeeId,
+        limit: 50,
+      });
+      setLogsModal({
+        employeeId: profile.employeeId,
+        employeeName: profile.employeeName,
+        logs: Array.isArray(res?.data) ? res.data : [],
+        loading: false,
+      });
+    } catch (error) {
+      toastError(
+        getFaceRecognitionErrorMessage(
+          error,
+          "Unable to load verification audit history."
+        )
+      );
+      setLogsModal((prev) => (prev ? { ...prev, loading: false } : null));
+    }
+  };
+
+  const handleConfirmAction = async () => {
+    if (!actionModal?.profile || actionSubmitting) {
+      return;
+    }
+
+    const { type, profile } = actionModal;
+    setActionSubmitting(true);
+
+    try {
+      if (type === "reRegister") {
+        await reRegisterFace({
+          employeeId: profile.employeeId,
+          reason: actionReason.trim(),
+        });
+        toastSuccess(`Re-registration initiated for ${profile.employeeName}.`);
+      } else if (type === "revoke") {
+        await revokeFaceProfile({
+          employeeId: profile.employeeId,
+          reason: actionReason.trim(),
+        });
+        toastSuccess(`Face profile revoked for ${profile.employeeName}.`);
+      } else if (type === "alternative") {
+        const nextAllowed = !profile.allowAlternativeAttendance;
+        await setAlternativeAttendance({
+          employeeId: profile.employeeId,
+          allowAlternativeAttendance: nextAllowed,
+          reason: actionReason.trim(),
+        });
+        toastSuccess(
+          `Alternative attendance ${nextAllowed ? "enabled" : "disabled"} for ${
+            profile.employeeName
+          }.`
+        );
       }
-    };
-    window.addEventListener("ems:face-identity-updated", handleUpdated);
-    document.addEventListener("visibilitychange", handleVisible);
-    return () => {
-      window.removeEventListener("ems:face-identity-updated", handleUpdated);
-      document.removeEventListener("visibilitychange", handleVisible);
-    };
-  }, [fetchProfiles]);
+
+      setActionModal(null);
+      setActionReason("");
+      await fetchProfiles();
+    } catch (error) {
+      toastError(
+        getFaceRecognitionErrorMessage(
+          error,
+          "Failed to update employee face profile."
+        )
+      );
+    } finally {
+      setActionSubmitting(false);
+    }
+  };
+
+  const getBadgeClass = (status) =>
+    String(status || "pending")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "");
 
   return (
     <div className="face-mgmt-section">
       <div className="face-mgmt-toolbar">
-        <div className="face-mgmt-heading">
-          <h3>Face Recognition Management</h3>
-          <p>
-            Review daily registered, check-in, and check-out face images.
+        <div>
+          <h3 style={{ margin: 0 }}>Face Recognition Management</h3>
+          <p style={{ margin: "4px 0 0", fontSize: "0.85rem", color: "var(--attendance-muted)" }}>
+            Review biometric registration status, manage revocations, and audit verification attempts.
           </p>
         </div>
 
         <div className="face-mgmt-filters">
           <input
             type="text"
-            className="face-mgmt-input face-mgmt-search-input"
+            className="face-mgmt-input"
             placeholder="Search employee name or ID..."
             value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPageNumber(1);
-            }}
+            onChange={(e) => setSearch(e.target.value)}
           />
           <select
             className="face-mgmt-select"
-            aria-label="Filter by department"
-            value={departmentFilter}
-            onChange={(e) => {
-              setDepartmentFilter(e.target.value);
-              setPageNumber(1);
-            }}
-          >
-            <option value="">All Departments</option>
-            {departments.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
-          <select
-            className="face-mgmt-select"
-            aria-label="Filter by status"
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPageNumber(1);
-            }}
+            onChange={(e) => setStatusFilter(e.target.value)}
           >
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt} value={opt}>
@@ -313,127 +185,125 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            className="face-mgmt-action-btn"
-            onClick={fetchProfiles}
-            disabled={loading}
-            title="Refresh daily overview"
-          >
-            <FaRedo aria-hidden="true" />
-            <span>Refresh</span>
-          </button>
         </div>
       </div>
 
       {loading ? (
         <div className="face-result-panel">
           <FaSpinner className="face-spin" size={24} aria-hidden="true" />
-          <span>Loading daily face recognition overview...</span>
+          <span>Loading face recognition profiles...</span>
         </div>
       ) : profiles.length === 0 ? (
         <div className="face-result-panel">
-          <span>No matching employee records found for {activeDate}.</span>
+          <span>No matching employee face profiles found.</span>
         </div>
       ) : (
-        <>
-          <div className="face-mgmt-table-wrap">
-            <table className="face-mgmt-table">
-              <thead>
-                <tr>
-                  <th>Employee</th>
-                  <th>Department</th>
-                  <th>Registered Face</th>
-                  <th>Check-In Image</th>
-                  <th>Check-Out Image</th>
+        <div className="face-mgmt-table-wrap">
+          <table className="face-mgmt-table">
+            <thead>
+              <tr>
+                <th>Employee</th>
+                <th>Department</th>
+                <th>Status</th>
+                <th>Registered Date</th>
+                <th>Last Verified</th>
+                <th>Failures</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {profiles.map((profile) => (
+                <tr key={profile.employeeId}>
+                  <td>
+                    <strong>{profile.employeeName}</strong>
+                    <div style={{ fontSize: "0.78rem", color: "var(--attendance-muted)" }}>
+                      {profile.employeeId}
+                    </div>
+                  </td>
+                  <td>{profile.department || "-"}</td>
+                  <td>
+                    <span className={`face-badge ${getBadgeClass(profile.status)}`}>
+                      {profile.status}
+                    </span>
+                    {profile.allowAlternativeAttendance && (
+                      <div style={{ fontSize: "0.74rem", color: "var(--attendance-muted)", marginTop: 4 }}>
+                        Alternative mode
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    {profile.registeredAt ? formatDateTime(profile.registeredAt) : "-"}
+                  </td>
+                  <td>
+                    {profile.lastVerifiedAt ? formatDateTime(profile.lastVerifiedAt) : "-"}
+                  </td>
+                  <td>{profile.failureCount ?? 0}</td>
+                  <td>
+                    <div className="face-mgmt-actions">
+                      <button
+                        type="button"
+                        className="face-mgmt-action-btn"
+                        onClick={() => {
+                          setActionReason("");
+                          setActionModal({ type: "reRegister", profile });
+                        }}
+                        title="Initiate re-registration"
+                      >
+                        <FaRedo style={{ marginRight: 4 }} aria-hidden="true" />
+                        Re-Register
+                      </button>
+
+                      {profile.status !== "Revoked" && (
+                        <button
+                          type="button"
+                          className="face-mgmt-action-btn danger"
+                          onClick={() => {
+                            setActionReason("");
+                            setActionModal({ type: "revoke", profile });
+                          }}
+                          title="Revoke face profile"
+                        >
+                          <FaUserSlash style={{ marginRight: 4 }} aria-hidden="true" />
+                          Revoke
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className="face-mgmt-action-btn"
+                        onClick={() => {
+                          setActionReason(profile.alternativeAttendanceReason || "");
+                          setActionModal({ type: "alternative", profile });
+                        }}
+                        title="Toggle alternative attendance fallback"
+                      >
+                        <FaUserCheck style={{ marginRight: 4 }} aria-hidden="true" />
+                        {profile.allowAlternativeAttendance ? "Disable Fallback" : "Allow Fallback"}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="face-mgmt-action-btn"
+                        onClick={() => openLogsModal(profile)}
+                        title="Review verification audit history"
+                      >
+                        <FaHistory style={{ marginRight: 4 }} aria-hidden="true" />
+                        Audit History
+                      </button>
+                    </div>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {profiles.map((profile) => {
-                  const checkInTimeLabel = formatTimeOnly(profile.checkInTime);
-                  const checkOutTimeLabel = formatTimeOnly(profile.checkOutTime);
-
-                  return (
-                    <tr key={profile.employeeId}>
-                      <td>
-                        <strong>{profile.employeeName}</strong>
-                        <div style={{ fontSize: "0.78rem", color: "var(--attendance-muted)" }}>
-                          {profile.employeeId}
-                        </div>
-                      </td>
-                      <td>{profile.department || "-"}</td>
-                      <td>
-                        <FaceOverviewThumb
-                          imageUrl={profile.registeredFaceImageUrl}
-                          label={`${profile.employeeName} — Registered Face`}
-                          emptyTitle="No registered face image"
-                          onPreview={(img) =>
-                            setPreviewModal({
-                              employeeName: profile.employeeName,
-                              employeeId: profile.employeeId,
-                              ...img,
-                            })
-                          }
-                        />
-                      </td>
-                      <td>
-                        <FaceOverviewThumb
-                          imageUrl={profile.checkInImageUrl}
-                          label={`${profile.employeeName} — Check-In Image (${activeDate})`}
-                          subLabel={checkInTimeLabel ? `In: ${checkInTimeLabel}` : ""}
-                          emptyTitle="No check-in image for selected date"
-                          onPreview={(img) =>
-                            setPreviewModal({
-                              employeeName: profile.employeeName,
-                              employeeId: profile.employeeId,
-                              ...img,
-                            })
-                          }
-                        />
-                      </td>
-                      <td>
-                        <FaceOverviewThumb
-                          imageUrl={profile.checkOutImageUrl}
-                          label={`${profile.employeeName} — Check-Out Image (${activeDate})`}
-                          subLabel={checkOutTimeLabel ? `Out: ${checkOutTimeLabel}` : ""}
-                          emptyTitle="No check-out image for selected date"
-                          onPreview={(img) =>
-                            setPreviewModal({
-                              employeeName: profile.employeeName,
-                              employeeId: profile.employeeId,
-                              ...img,
-                            })
-                          }
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <AppPagination
-            className="face-mgmt-pagination"
-            totalItems={totalCount}
-            currentPage={pageNumber}
-            pageSize={pageSize}
-            onPageChange={setPageNumber}
-            onPageSizeChange={(nextSize) => {
-              setPageSize(nextSize);
-              setPageNumber(1);
-            }}
-            pageSizeOptions={PAGE_SIZE_OPTIONS}
-            itemLabel={`employees (${activeDate})`}
-          />
-        </>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
-      {previewModal && (
-        <div className="face-modal-overlay" onClick={() => setPreviewModal(null)}>
+      {actionModal && (
+        <div className="face-modal-overlay" onClick={() => !actionSubmitting && setActionModal(null)}>
           <section
             className="face-modal"
-            style={{ maxWidth: 520 }}
+            style={{ maxWidth: 460 }}
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -441,29 +311,39 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
             <header className="face-modal-header">
               <div>
                 <h2>
-                  <FaImage style={{ marginRight: 8 }} aria-hidden="true" />
-                  {previewModal.label}
+                  {actionModal.type === "reRegister"
+                    ? "Initiate Face Re-Registration"
+                    : actionModal.type === "revoke"
+                      ? "Revoke Face Profile"
+                      : actionModal.profile.allowAlternativeAttendance
+                        ? "Disable Alternative Attendance"
+                        : "Enable Alternative Attendance"}
                 </h2>
                 <p>
-                  {previewModal.employeeName} ({previewModal.employeeId})
-                  {previewModal.subLabel ? ` • ${previewModal.subLabel}` : ""}
+                  {actionModal.profile.employeeName} ({actionModal.profile.employeeId})
                 </p>
               </div>
               <button
                 type="button"
                 className="face-close-btn"
-                onClick={() => setPreviewModal(null)}
-                aria-label="Close image preview"
+                onClick={() => setActionModal(null)}
+                disabled={actionSubmitting}
               >
                 <FaTimes />
               </button>
             </header>
 
-            <div className="face-preview-modal-body">
-              <img
-                src={previewModal.url}
-                alt={previewModal.label}
-                className="face-preview-modal-img"
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <label style={{ fontSize: "0.86rem", fontWeight: 600 }}>
+                Reason / Audit Note
+              </label>
+              <textarea
+                className="face-mgmt-input"
+                rows={3}
+                value={actionReason}
+                onChange={(e) => setActionReason(e.target.value)}
+                placeholder="Enter reason for audit log..."
+                disabled={actionSubmitting}
               />
             </div>
 
@@ -471,11 +351,92 @@ function FaceManagementSection({ selectedDate: propSelectedDate }) {
               <button
                 type="button"
                 className="face-btn-secondary"
-                onClick={() => setPreviewModal(null)}
+                onClick={() => setActionModal(null)}
+                disabled={actionSubmitting}
               >
-                Close
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={actionModal.type === "revoke" ? "face-btn-danger" : "face-btn-primary"}
+                onClick={handleConfirmAction}
+                disabled={actionSubmitting}
+              >
+                {actionSubmitting && <FaSpinner className="face-spin" aria-hidden="true" />}
+                Confirm
               </button>
             </div>
+          </section>
+        </div>
+      )}
+
+      {logsModal && (
+        <div className="face-modal-overlay" onClick={() => setLogsModal(null)}>
+          <section
+            className="face-modal"
+            style={{ maxWidth: 760 }}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <header className="face-modal-header">
+              <div>
+                <h2>
+                  <FaShieldAlt style={{ marginRight: 8 }} aria-hidden="true" />
+                  Verification Audit History
+                </h2>
+                <p>
+                  {logsModal.employeeName} ({logsModal.employeeId})
+                </p>
+              </div>
+              <button
+                type="button"
+                className="face-close-btn"
+                onClick={() => setLogsModal(null)}
+              >
+                <FaTimes />
+              </button>
+            </header>
+
+            {logsModal.loading ? (
+              <div className="face-result-panel">
+                <FaSpinner className="face-spin" size={22} aria-hidden="true" />
+                <span>Loading audit history...</span>
+              </div>
+            ) : logsModal.logs.length === 0 ? (
+              <div className="face-result-panel">
+                <span>No verification attempts logged yet.</span>
+              </div>
+            ) : (
+              <div className="face-mgmt-table-wrap">
+                <table className="face-mgmt-table" style={{ minWidth: 620 }}>
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Action</th>
+                      <th>Blink</th>
+                      <th>Liveness</th>
+                      <th>Match</th>
+                      <th>Score</th>
+                      <th>Failure Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {logsModal.logs.map((log) => (
+                      <tr key={log.id}>
+                        <td>{formatDateTime(log.createdAt)}</td>
+                        <td>{log.attendanceType}</td>
+                        <td>{log.blinkStatus}</td>
+                        <td>{log.livenessStatus}</td>
+                        <td>{log.matchStatus}</td>
+                        <td>{log.matchScore !== null && log.matchScore !== undefined ? `${log.matchScore}%` : "-"}</td>
+                        <td>{log.failureReason || "-"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </div>
       )}

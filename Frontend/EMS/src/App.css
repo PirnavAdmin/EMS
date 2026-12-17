@@ -1,5 +1,5 @@
 .app-layout {
-  --layout-sidebar-width: clamp(220px, 17vw, 248px);
+  --layout-sidebar-width: clamp(256px, 18.5vw, 286px);
   --layout-sidebar-collapsed-width: clamp(72px, 4.5vw, 80px);
   --layout-gutter: clamp(16px, 1.75vw, 28px);
   --layout-transition-duration: 0.34s;
@@ -723,7 +723,7 @@
 @media (max-width: 991px) {
   .app-layout {
     --layout-gutter: clamp(14px, 1.5vw, 20px);
-    --layout-sidebar-width: clamp(200px, 24vw, 232px);
+    --layout-sidebar-width: clamp(224px, 26vw, 256px);
     --layout-sidebar-collapsed-width: 72px;
   }
 }
