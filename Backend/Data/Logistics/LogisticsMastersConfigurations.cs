@@ -166,16 +166,11 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.QuotedAmount).HasPrecision(14, 2);
             builder.Property(x => x.OverriddenAmount).HasPrecision(14, 2);
             builder.HasIndex(x => new { x.OrganizationId, x.OverriddenAt });
+            builder.Ignore(x => x.CreatedAt);
+            builder.Ignore(x => x.UpdatedAt);
             builder.Property(x => x.ReferenceType).HasColumnName("ReferenceEntity");
             builder.Property(x => x.QuotedAmount).HasColumnName("OriginalAmount");
-            builder.Property(x => x.ReferenceType)
-    .HasColumnName("ReferenceEntity");
-
-            builder.Property(x => x.QuotedAmount)
-                .HasColumnName("OriginalAmount");
-
-            builder.Property(x => x.OverriddenBy)
-                .HasColumnName("OverriddenByEmail");
+            builder.Property(x => x.OverriddenBy).HasColumnName("OverriddenByEmail");
         }
     }
 }

@@ -1,9 +1,13 @@
+using EmployeeManagementSystem.Data;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace EmployeeManagementSystem.Migrations
 {
+    [DbContext(typeof(AppDbContext))]
+    [Migration("20261215000000_AddPayrollEwayBillPortalAndTicketSupport")]
     public partial class AddPayrollEwayBillPortalAndTicketSupport : Migration
     {
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -91,12 +95,40 @@ CREATE TABLE IF NOT EXISTS `logistics_customer_portal_users` (
     INDEX `IX_logistics_portal_user_org_cust` (`OrganizationId`, `CustomerId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `Source` VARCHAR(32) NOT NULL DEFAULT 'INTERNAL',
-    ADD COLUMN IF NOT EXISTS `Category` VARCHAR(64) NULL,
-    ADD COLUMN IF NOT EXISTS `CustomerId` INT NULL,
-    ADD COLUMN IF NOT EXISTS `RequesterName` VARCHAR(150) NULL,
-    ADD COLUMN IF NOT EXISTS `RequesterEmail` VARCHAR(150) NULL;
+SET @colSource = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'Source');
+SET @sqlSource = IF(@colSource = 0,
+    'ALTER TABLE `tickets` ADD COLUMN `Source` VARCHAR(32) NOT NULL DEFAULT ''INTERNAL''',
+    'SELECT 1');
+PREPARE stmtSource FROM @sqlSource; EXECUTE stmtSource; DEALLOCATE PREPARE stmtSource;
+
+SET @colCategory = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'Category');
+SET @sqlCategory = IF(@colCategory = 0,
+    'ALTER TABLE `tickets` ADD COLUMN `Category` VARCHAR(64) NULL',
+    'SELECT 1');
+PREPARE stmtCategory FROM @sqlCategory; EXECUTE stmtCategory; DEALLOCATE PREPARE stmtCategory;
+
+SET @colCustomerId = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'CustomerId');
+SET @sqlCustomerId = IF(@colCustomerId = 0,
+    'ALTER TABLE `tickets` ADD COLUMN `CustomerId` INT NULL',
+    'SELECT 1');
+PREPARE stmtCustomerId FROM @sqlCustomerId; EXECUTE stmtCustomerId; DEALLOCATE PREPARE stmtCustomerId;
+
+SET @colReqName = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'RequesterName');
+SET @sqlReqName = IF(@colReqName = 0,
+    'ALTER TABLE `tickets` ADD COLUMN `RequesterName` VARCHAR(150) NULL',
+    'SELECT 1');
+PREPARE stmtReqName FROM @sqlReqName; EXECUTE stmtReqName; DEALLOCATE PREPARE stmtReqName;
+
+SET @colReqEmail = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'RequesterEmail');
+SET @sqlReqEmail = IF(@colReqEmail = 0,
+    'ALTER TABLE `tickets` ADD COLUMN `RequesterEmail` VARCHAR(150) NULL',
+    'SELECT 1');
+PREPARE stmtReqEmail FROM @sqlReqEmail; EXECUTE stmtReqEmail; DEALLOCATE PREPARE stmtReqEmail;
 ");
         }
 
@@ -107,12 +139,40 @@ DROP TABLE IF EXISTS `logistics_customer_portal_users`;
 DROP TABLE IF EXISTS `logistics_eway_bills`;
 DROP TABLE IF EXISTS `logistics_payroll_transfer_logs`;
 
-ALTER TABLE `tickets`
-    DROP COLUMN IF EXISTS `Source`,
-    DROP COLUMN IF EXISTS `Category`,
-    DROP COLUMN IF EXISTS `CustomerId`,
-    DROP COLUMN IF EXISTS `RequesterName`,
-    DROP COLUMN IF EXISTS `RequesterEmail`;
+SET @colSource = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'Source');
+SET @sqlSource = IF(@colSource > 0,
+    'ALTER TABLE `tickets` DROP COLUMN `Source`',
+    'SELECT 1');
+PREPARE stmtSource FROM @sqlSource; EXECUTE stmtSource; DEALLOCATE PREPARE stmtSource;
+
+SET @colCategory = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'Category');
+SET @sqlCategory = IF(@colCategory > 0,
+    'ALTER TABLE `tickets` DROP COLUMN `Category`',
+    'SELECT 1');
+PREPARE stmtCategory FROM @sqlCategory; EXECUTE stmtCategory; DEALLOCATE PREPARE stmtCategory;
+
+SET @colCustomerId = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'CustomerId');
+SET @sqlCustomerId = IF(@colCustomerId > 0,
+    'ALTER TABLE `tickets` DROP COLUMN `CustomerId`',
+    'SELECT 1');
+PREPARE stmtCustomerId FROM @sqlCustomerId; EXECUTE stmtCustomerId; DEALLOCATE PREPARE stmtCustomerId;
+
+SET @colReqName = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'RequesterName');
+SET @sqlReqName = IF(@colReqName > 0,
+    'ALTER TABLE `tickets` DROP COLUMN `RequesterName`',
+    'SELECT 1');
+PREPARE stmtReqName FROM @sqlReqName; EXECUTE stmtReqName; DEALLOCATE PREPARE stmtReqName;
+
+SET @colReqEmail = (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'RequesterEmail');
+SET @sqlReqEmail = IF(@colReqEmail > 0,
+    'ALTER TABLE `tickets` DROP COLUMN `RequesterEmail`',
+    'SELECT 1');
+PREPARE stmtReqEmail FROM @sqlReqEmail; EXECUTE stmtReqEmail; DEALLOCATE PREPARE stmtReqEmail;
 ");
         }
     }

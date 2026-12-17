@@ -75,6 +75,8 @@ namespace EmployeeManagementSystem.Data.Logistics
             builder.Property(x => x.QuantityLiters).HasColumnName("Liters");
             builder.Property(x => x.PricePerLiter).HasColumnName("CostPerLiter");
             builder.Property(x => x.ReceiptReference).HasColumnName("ReceiptNumber");
+            builder.Property(x => x.Notes).HasColumnName("Remarks");
+            builder.Property(x => x.FuelType).HasMaxLength(32).IsRequired();
         }
     }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using EmployeeManagementSystem.Models;
 using EmployeeManagementSystem.Services.Logistics;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -37,6 +38,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                 accessor,
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration(),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
 
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => resolver.ResolveCurrentTenantAsync());
@@ -62,6 +64,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                 LogisticsTestFixture.CreateHttpContextAccessor(user),
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration(),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
 
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => resolver.ResolveCurrentTenantAsync());
@@ -97,6 +100,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                     LogisticsTestFixture.CreateAuthenticatedUser(1, "INACT")),
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration(),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
 
             var deletedResolver = new LogisticsConnectionResolver(
@@ -104,6 +108,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                     LogisticsTestFixture.CreateAuthenticatedUser(2, "DEL")),
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration(),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
 
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => inactiveResolver.ResolveCurrentTenantAsync());
@@ -130,6 +135,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                     LogisticsTestFixture.CreateAuthenticatedUser(1, "BAD")),
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration("ems_master"),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
 
             await Assert.ThrowsAsync<InvalidOperationException>(() => resolver.ResolveCurrentTenantAsync());
@@ -155,6 +161,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                     LogisticsTestFixture.CreateAuthenticatedUser(7, "VAL7")),
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration(),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
 
             var ctx = await resolver.ResolveCurrentTenantAsync();

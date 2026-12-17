@@ -3,6 +3,7 @@ using EmployeeManagementSystem.Models;
 using EmployeeManagementSystem.Models.Master;
 using EmployeeManagementSystem.Services.Logistics;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -18,8 +19,9 @@ namespace EmployeeManagementSystem.Tests.Logistics
                 new HttpContextAccessor(),
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration(),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
-            var flagService = new LogisticsFeatureFlagService(masterDb);
+            var flagService = new LogisticsFeatureFlagService(masterDb, new MemoryCache(new MemoryCacheOptions()));
             var accessor = new LogisticsTenantContextAccessor();
 
             bool nextCalled = false;
@@ -57,8 +59,9 @@ namespace EmployeeManagementSystem.Tests.Logistics
                 new HttpContextAccessor(),
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration(),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
-            var flagService = new LogisticsFeatureFlagService(masterDb);
+            var flagService = new LogisticsFeatureFlagService(masterDb, new MemoryCache(new MemoryCacheOptions()));
 
             bool nextCalled = false;
             var middleware = new LogisticsTenantMiddleware(_ =>
@@ -77,6 +80,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                 LogisticsTestFixture.CreateHttpContextAccessor(superAdminCtx.User),
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration(),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
 
             await middleware.InvokeAsync(superAdminCtx, resolver1, flagService, accessor1);
@@ -92,6 +96,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                 LogisticsTestFixture.CreateHttpContextAccessor(inactiveCtx.User),
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration(),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
 
             await middleware.InvokeAsync(inactiveCtx, resolver2, flagService, accessor2);
@@ -119,7 +124,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
             });
             await masterDb.SaveChangesAsync();
 
-            var flagService = new LogisticsFeatureFlagService(masterDb);
+            var flagService = new LogisticsFeatureFlagService(masterDb, new MemoryCache(new MemoryCacheOptions()));
             bool nextCalled = false;
             var middleware = new LogisticsTenantMiddleware(ctx =>
             {
@@ -137,6 +142,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                 LogisticsTestFixture.CreateHttpContextAccessor(logisticsCtx.User),
                 masterDb,
                 LogisticsTestFixture.CreateConfiguration(),
+                new MemoryCache(new MemoryCacheOptions()),
                 NullLogger<LogisticsConnectionResolver>.Instance);
 
             await middleware.InvokeAsync(logisticsCtx, resolver, flagService, accessor);

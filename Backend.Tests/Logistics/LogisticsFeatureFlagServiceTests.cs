@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using EmployeeManagementSystem.Models;
 using EmployeeManagementSystem.Models.Master;
 using EmployeeManagementSystem.Services.Logistics;
+using Microsoft.Extensions.Caching.Memory;
 using Xunit;
 
 namespace EmployeeManagementSystem.Tests.Logistics
@@ -23,7 +24,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
             });
             await masterDb.SaveChangesAsync();
 
-            var service = new LogisticsFeatureFlagService(masterDb);
+            var service = new LogisticsFeatureFlagService(masterDb, new MemoryCache(new MemoryCacheOptions()));
 
             Assert.False(await service.IsLogisticsEnabledAsync(1));
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.EnsureLogisticsEnabledAsync(1));
@@ -46,7 +47,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                 new OrganizationModulePermission { OrganizationCode = "ORG1", ModuleKey = "LOGISTICS", IsEnabled = false });
             await masterDb.SaveChangesAsync();
 
-            var service = new LogisticsFeatureFlagService(masterDb);
+            var service = new LogisticsFeatureFlagService(masterDb, new MemoryCache(new MemoryCacheOptions()));
 
             Assert.False(await service.IsLogisticsEnabledAsync(1));
         }
@@ -67,7 +68,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
                 new OrganizationModulePermission { OrganizationCode = "ORG1", ModuleKey = "LOGISTICS", IsEnabled = true });
             await masterDb.SaveChangesAsync();
 
-            var service = new LogisticsFeatureFlagService(masterDb);
+            var service = new LogisticsFeatureFlagService(masterDb, new MemoryCache(new MemoryCacheOptions()));
 
             Assert.True(await service.IsLogisticsEnabledAsync(1));
         }

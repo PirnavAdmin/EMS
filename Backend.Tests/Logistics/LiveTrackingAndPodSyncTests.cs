@@ -463,6 +463,21 @@ namespace EmployeeManagementSystem.Tests.Logistics
             public Task<bool> StopWorkAsync(StopWorkDto dto) => throw new NotImplementedException();
             public Task<List<TicketWorkLog>> GetWorkLogsAsync(int ticketId) => throw new NotImplementedException();
             public Task<List<TicketResponseDto>> GetTicketsByEmployeeIdAsync(string employeeId) => throw new NotImplementedException();
+            public Task<CustomerSupportTicketDto> CreateCustomerTicketAsync(int organizationId, int customerId, string customerName, string customerEmail, CreateCustomerSupportTicketDto dto)
+            {
+                WasCalled = true;
+                throw new InvalidOperationException("Should not be called in NeverCalledTicketServiceStub.");
+            }
+            public Task<List<CustomerSupportTicketDto>> GetCustomerTicketsAsync(int organizationId, int customerId, string? status = null)
+            {
+                WasCalled = true;
+                throw new InvalidOperationException("Should not be called in NeverCalledTicketServiceStub.");
+            }
+            public Task<CustomerSupportTicketDto?> GetCustomerTicketByIdAsync(int organizationId, int customerId, int ticketId)
+            {
+                WasCalled = true;
+                throw new InvalidOperationException("Should not be called in NeverCalledTicketServiceStub.");
+            }
         }
     }
 }

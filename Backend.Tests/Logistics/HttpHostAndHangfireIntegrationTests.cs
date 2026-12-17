@@ -474,6 +474,7 @@ namespace EmployeeManagementSystem.Tests.Logistics
             public Task<bool> HasPermission(ClaimsPrincipal user, int moduleId, string permission) => Task.FromResult(_state.GrantPermission);
             public Task<bool> HasModuleAccessAsync(string employeeId, int moduleId) => Task.FromResult(_state.GrantPermission);
             public Task<HashSet<string>> GetEmployeesWithModuleAccessAsync(IEnumerable<string> employeeIds, int moduleId) => Task.FromResult(new HashSet<string>());
+            public Task<bool> HasModulePermissionByNameAsync(ClaimsPrincipal user, string moduleName, string permission = "view", CancellationToken cancellationToken = default) => Task.FromResult(_state.GrantPermission);
         }
 
         private sealed class DisabledTicketAdapter : ILogisticsTicketAdapter
