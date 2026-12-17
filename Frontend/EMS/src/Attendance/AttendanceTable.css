@@ -3042,7 +3042,8 @@
 }
 
 /* ================= ATTENDANCE MISMATCH ================= */
-.attendance-mismatch-wrapper .attendance-daily-table {
+.page-shell .attendance-mismatch-wrapper .attendance-table-scroll .attendance-mismatch-table,
+.attendance-mismatch-wrapper .attendance-daily-table.attendance-mismatch-table {
   min-width: 920px;
   table-layout: fixed;
 }
@@ -3054,9 +3055,13 @@
 }
 
 .attendance-mismatch-table thead th:nth-child(2),
-.attendance-mismatch-table tbody td:nth-child(2) {
+.attendance-mismatch-table tbody td:nth-child(2),
+.attendance-mismatch-table tbody td.attendance-mismatch-reason-cell {
   width: 21%;
+  max-width: 220px;
+  overflow: hidden;
   text-align: left;
+  white-space: nowrap;
 }
 
 .attendance-mismatch-table thead th:nth-child(3),
@@ -3124,6 +3129,7 @@
 .attendance-mismatch-reason-trigger {
   display: block;
   width: 100%;
+  max-width: 100%;
   min-width: 0;
   padding: 0;
   margin: 0;
@@ -3132,12 +3138,16 @@
   color: var(--primary);
   font: inherit;
   text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
 .attendance-mismatch-reason-text {
   display: block;
   width: 100%;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
