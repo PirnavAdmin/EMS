@@ -1,9 +1,14 @@
-import React, { useEffect, useId, useRef } from "react";
+import React, { useId } from "react";
 import { FaTimes } from "react-icons/fa";
+import ConfirmDialog from "./ConfirmDialog";
+import useModalBehavior from "../../hooks/useModalBehavior";
 
 /**
- * Accessible slide-over FormDrawer with Escape key handling, focus restoration,
- * and optional `<form>` wrapper for submit flows.
+ * Standardized centered Logistics modal shell with:
+ * - Horizontal & vertical viewport centering across desktop/tablet/mobile
+ * - Background page scroll lock while open
+ * - Fixed header & footer with a single scrollable body (no nested scrollbars)
+ * - Escape key & safe backdrop closing with unsaved-changes confirmation guard
  */
 function FormDrawer({
   open,
@@ -19,35 +24,26 @@ function FormDrawer({
   headerExtra = null,
   busy = false,
   fitViewport = false,
+  centered = true,
+  isDirty = false,
+  trackFormDirty = true,
   children,
 }) {
   const titleId = useId();
-  const drawerRef = useRef(null);
-  const previousFocusRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-
-    previousFocusRef.current = document.activeElement;
-    const focusTimer = window.setTimeout(() => {
-      drawerRef.current?.focus();
-    }, 10);
-
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !busy) {
-        onClose?.();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.clearTimeout(focusTimer);
-      window.removeEventListener("keydown", handleKeyDown);
-      if (previousFocusRef.current && typeof previousFocusRef.current.focus === "function") {
-        previousFocusRef.current.focus();
-      }
-    };
-  }, [busy, onClose, open]);
+  const {
+    backdropProps,
+    containerProps,
+    requestClose,
+    showDiscardConfirm,
+    confirmDiscard,
+    cancelDiscard,
+  } = useModalBehavior({
+    open,
+    busy,
+    isDirty,
+    trackFormDirty,
+    onClose,
+  });
 
   if (!open) return null;
 
@@ -67,9 +63,9 @@ function FormDrawer({
           <button
             type="button"
             className="log-btn log-btn-sm"
-            onClick={onClose}
+            onClick={requestClose}
             disabled={busy}
-            aria-label="Close drawer"
+            aria-label="Close modal"
           >
             <FaTimes />
           </button>
@@ -83,37 +79,44 @@ function FormDrawer({
   );
 
   return (
-    <div
-      className={`log-drawer-backdrop${fitViewport ? " is-centered" : ""}`}
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) {
-          onClose?.();
-        }
-      }}
-    >
+    <>
       <div
-        ref={drawerRef}
-        className={`log-drawer size-${size}${fitViewport ? " fit-viewport" : ""}`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
+        className={`log-drawer-backdrop${centered || fitViewport ? " is-centered" : ""}`}
+        role="presentation"
+        {...backdropProps}
       >
-        {isForm ? (
-          <form
-            id={formId}
-            onSubmit={onSubmit}
-            onKeyDown={onFormKeyDown}
-            style={{ display: "flex", flexDirection: "column", height: "100%" }}
-          >
-            {content}
-          </form>
-        ) : (
-          content
-        )}
+        <div
+          {...containerProps}
+          className={`log-drawer size-${size}${fitViewport ? " fit-viewport" : ""}${centered || fitViewport ? " is-centered" : ""}`}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+        >
+          {isForm ? (
+            <form
+              id={formId}
+              onSubmit={onSubmit}
+              onKeyDown={onFormKeyDown}
+              style={{ display: "flex", flexDirection: "column", flex: "1 1 auto", minHeight: 0, maxHeight: "100%" }}
+            >
+              {content}
+            </form>
+          ) : (
+            content
+          )}
+        </div>
       </div>
-    </div>
+
+      <ConfirmDialog
+        open={showDiscardConfirm}
+        title="Discard unsaved changes?"
+        message="You have unsaved edits in this form. Closing now will discard your changes."
+        confirmLabel="Discard Changes"
+        confirmTone="bad"
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
+    </>
   );
 }
 

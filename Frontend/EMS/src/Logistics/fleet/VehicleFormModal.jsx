@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { toastError, toastSuccess } from "../../components/common/Toast/toastService";
+import ConfirmActionModal from "../components/ConfirmActionModal";
+import useModalBehavior from "../hooks/useModalBehavior";
 import fleetService from "../services/fleetService";
 
 const EMPTY_VEHICLE = {
@@ -22,6 +24,20 @@ const EMPTY_VEHICLE = {
 function VehicleFormModal({ open, editing, vehicleTypes, locations, onClose, onSaved }) {
   const [form, setForm] = useState(EMPTY_VEHICLE);
   const [saving, setSaving] = useState(false);
+
+  const {
+    backdropProps,
+    containerProps,
+    requestClose,
+    showDiscardConfirm,
+    confirmDiscard,
+    cancelDiscard,
+  } = useModalBehavior({
+    open,
+    busy: saving,
+    trackFormDirty: true,
+    onClose,
+  });
 
   useEffect(() => {
     if (open) {
@@ -73,12 +89,13 @@ function VehicleFormModal({ open, editing, vehicleTypes, locations, onClose, onS
   };
 
   return (
-    <div className="logistics-modal-backdrop" role="dialog" aria-modal="true">
-      <form onSubmit={handleSubmit} className="logistics-modal">
-        <div className="logistics-modal-header">
-          <h3 className="logistics-card-title">{editing ? "Edit Vehicle" : "Add Vehicle"}</h3>
-          <button type="button" className="logistics-btn logistics-btn-sm" onClick={onClose}>Close</button>
-        </div>
+    <>
+      <div className="logistics-modal-backdrop" role="presentation" {...backdropProps}>
+        <form onSubmit={handleSubmit} {...containerProps} className="logistics-modal" role="dialog" aria-modal="true">
+          <div className="logistics-modal-header">
+            <h3 className="logistics-card-title">{editing ? "Edit Vehicle" : "Add Vehicle"}</h3>
+            <button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose} disabled={saving}>Close</button>
+          </div>
         <div className="logistics-modal-body">
           <div className="logistics-grid-2">
             <div className="logistics-field"><label>Registration Number *</label><input required className="logistics-input" value={form.registrationNumber} onChange={(e) => setForm({ ...form, registrationNumber: e.target.value })} /></div>
@@ -124,11 +141,21 @@ function VehicleFormModal({ open, editing, vehicleTypes, locations, onClose, onS
           </div>
         </div>
         <div className="logistics-modal-footer">
-          <button type="button" className="logistics-btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="logistics-btn" onClick={onClose} disabled={saving}>Cancel</button>
           <button type="submit" className="logistics-btn logistics-btn-primary" disabled={saving}>{saving ? "Saving..." : "Save Vehicle"}</button>
         </div>
       </form>
     </div>
+
+    <ConfirmActionModal
+      open={showDiscardConfirm}
+      title="Discard unsaved changes?"
+      message="You have unsaved edits in the vehicle form. Closing now will discard them."
+      confirmLabel="Discard Changes"
+      onConfirm={confirmDiscard}
+      onCancel={cancelDiscard}
+    />
+  </>
   );
 }
 

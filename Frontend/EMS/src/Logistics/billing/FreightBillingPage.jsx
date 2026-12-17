@@ -14,7 +14,9 @@ import EmptyState from "../../components/EmptyState";
 import { toastError, toastSuccess } from "../../components/common/Toast/toastService";
 import LogisticsShell from "../components/LogisticsShell";
 import LogisticsTabs from "../components/LogisticsTabs";
+import ConfirmActionModal from "../components/ConfirmActionModal";
 import useLogisticsPermissions from "../hooks/useLogisticsPermissions";
+import useModalBehavior from "../hooks/useModalBehavior";
 import logisticsBillingService from "../services/logisticsBillingService";
 import logisticsMastersService from "../services/logisticsMastersService";
 import { downloadReportBlob } from "../logisticsReportExports";
@@ -218,7 +220,21 @@ function BillingFormModal({ formType, record, lookups, onClose, onSubmit, busy }
     try { await onSubmit(form); } catch (error) { setFormError(apiErrorMessage(error)); }
   };
 
-  const commonInput = (label, key, type = "text", required = false) => <label className="logistics-field" key={key}>{label}<input className="logistics-input" type={type} value={form[key] ?? ""} required={required} onChange={(e) => set(key, type === "number" ? e.target.value : e.target.value)} /></label>;
+  const {
+    backdropProps,
+    containerProps,
+    requestClose,
+    showDiscardConfirm,
+    confirmDiscard,
+    cancelDiscard,
+  } = useModalBehavior({
+    open: true,
+    busy,
+    trackFormDirty: true,
+    onClose,
+  });
+
+  const commonInput = (label, key, type = "text", required = false) => <label className="logistics-field" key={key}>{label}<input className="logistics-input" type={type} value={form[key] ?? ""} required={required} onChange={(e) => set(key, e.target.value)} /></label>;
   const branchField = <SelectField label="Branch" key="branchId" value={form.branchId || ""} options={lookups.branches} onChange={(value) => set("branchId", value)} />;
   const customerField = <SelectField label="Customer" key="customerId" value={form.customerId || ""} options={lookups.customers} required onChange={(value) => set("customerId", value)} />;
   const transporterField = <SelectField label="Transporter" key="transporterId" value={form.transporterId || ""} options={lookups.transporters} required onChange={(value) => set("transporterId", value)} />;
@@ -230,12 +246,35 @@ function BillingFormModal({ formType, record, lookups, onClose, onSubmit, busy }
   if (formType === "transporterPayment") fields = [transporterField, branchField, commonInput("Payment date", "paymentDate", "date", true), commonInput("Payment method", "paymentMethod", "text", true), commonInput("Transaction reference", "transactionReference"), commonInput("Bank name", "bankName"), commonInput("Amount paid", "amountPaid", "number", true), commonInput("Remarks", "remarks")];
   if (formType === "note") fields = [<label className="logistics-field" key="noteType">Note type<select className="logistics-select" value={form.noteType} onChange={(e) => set("noteType", e.target.value)}><option value="credit">Credit note</option><option value="debit">Debit note</option></select></label>, commonInput("Invoice ID", "invoiceId", "number", true), commonInput("Note date", "noteDate", "date", true), commonInput("Sub total", "subTotal", "number", true), commonInput("Tax rate (%)", "taxRate", "number"), commonInput("Reason", "reason", "text", true)];
 
-  return <div className="fb-modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><section className="fb-form-modal logistics-card" role="dialog" aria-modal="true" aria-labelledby="fb-form-title"><div className="fb-form-heading"><div><span>Freight &amp; Billing</span><h2 id="fb-form-title">{record ? `Edit ${formType}` : `Create ${formType}`}</h2></div><button type="button" onClick={onClose} aria-label="Close">×</button></div>
-    <form onSubmit={submit}><div className="fb-form-grid">{fields}</div>
-      {formType === "invoice" && <div className="fb-line-items"><div className="fb-line-heading"><h3>Invoice line items</h3><button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setForm((current) => ({ ...current, items: [...current.items, CREATE_INVOICE_ITEM()] }))}><FaPlus /> Add item</button></div>{form.items.map((line, index) => <div className="fb-line-row" key={line.id || index}>{[["description", "Description", "text"], ["chargeType", "Charge type", "text"], ["quantity", "Quantity", "number"], ["unit", "Unit", "text"], ["rate", "Rate", "number"], ["taxRate", "Tax rate %", "number"]].map(([key, label, type]) => <label className="logistics-field" key={key}>{label}<input className="logistics-input" type={type} value={line[key] ?? ""} onChange={(e) => updateLine(index, key, type === "number" ? e.target.value : e.target.value)} /></label>)}<button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setForm((current) => ({ ...current, items: current.items.filter((_, i) => i !== index) }))} aria-label="Remove line item"><FaTrash /></button></div>)}</div>}
-      {(formType === "customerPayment" || formType === "transporterPayment") && <div className="fb-line-items"><div className="fb-line-heading"><h3>Allocations</h3><button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setForm((current) => ({ ...current, allocations: [...current.allocations, formType === "customerPayment" ? { invoiceId: "", allocatedAmount: "", notes: "" } : { transporterBillId: "", allocatedAmount: "", notes: "" }] }))}><FaPlus /> Add allocation</button></div>{form.allocations.map((allocation, index) => <div className="fb-line-row" key={index}><label className="logistics-field">{formType === "customerPayment" ? "Invoice" : "Transporter bill"}<select className="logistics-select" value={formType === "customerPayment" ? allocation.invoiceId : allocation.transporterBillId} onChange={(e) => updateAlloc(index, formType === "customerPayment" ? "invoiceId" : "transporterBillId", e.target.value)}><option value="">Choose record</option>{(formType === "customerPayment" ? lookups.invoices : lookups.bills).map((item) => <option key={val(item, "id")} value={val(item, "id")}>{val(item, "invoiceNumber") || val(item, "billNumber") || val(item, "id")} - {val(item, "customerName") || val(item, "transporterName") || ""}</option>)}</select></label><label className="logistics-field">Allocated amount<input className="logistics-input" type="number" min="0" step="0.01" value={allocation.allocatedAmount} onChange={(e) => updateAlloc(index, "allocatedAmount", e.target.value)} /></label><label className="logistics-field">Notes<input className="logistics-input" value={allocation.notes || ""} onChange={(e) => updateAlloc(index, "notes", e.target.value)} /></label><button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setForm((current) => ({ ...current, allocations: current.allocations.filter((_, i) => i !== index) }))}><FaTrash /></button></div>)}</div>}
-      {formError && <p className="fb-form-error" role="alert">{formError}</p>}<div className="fb-modal-actions"><button type="button" className="logistics-btn" onClick={onClose} disabled={busy}>Close</button><button type="submit" className="logistics-btn logistics-btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button></div>
-    </form></section></div>;
+  return (
+    <>
+      <div className="logistics-modal-backdrop" role="presentation" {...backdropProps}>
+        <section {...containerProps} className="logistics-modal fb-form-modal" role="dialog" aria-modal="true" aria-labelledby="fb-form-title">
+          <div className="logistics-modal-header">
+            <div><span style={{ fontSize: "12px", color: "var(--text-muted, #64748b)" }}>Freight &amp; Billing</span><h2 id="fb-form-title" className="logistics-card-title" style={{ margin: "2px 0 0" }}>{record ? `Edit ${formType}` : `Create ${formType}`}</h2></div>
+            <button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose} disabled={busy} aria-label="Close">Close</button>
+          </div>
+          <form onSubmit={submit}>
+            <div className="logistics-modal-body">
+              <div className="logistics-grid-2">{fields}</div>
+              {formType === "invoice" && <div className="fb-line-items" style={{ marginTop: "16px" }}><div className="fb-line-heading"><h3>Invoice line items</h3><button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setForm((current) => ({ ...current, items: [...current.items, CREATE_INVOICE_ITEM()] }))}><FaPlus /> Add item</button></div>{form.items.map((line, index) => <div className="fb-line-row" key={line.id || index}>{[["description", "Description", "text"], ["chargeType", "Charge type", "text"], ["quantity", "Quantity", "number"], ["unit", "Unit", "text"], ["rate", "Rate", "number"], ["taxRate", "Tax rate %", "number"]].map(([key, label, type]) => <label className="logistics-field" key={key}>{label}<input className="logistics-input" type={type} value={line[key] ?? ""} onChange={(e) => updateLine(index, key, e.target.value)} /></label>)}<button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setForm((current) => ({ ...current, items: current.items.filter((_, i) => i !== index) }))} aria-label="Remove line item"><FaTrash /></button></div>)}</div>}
+              {(formType === "customerPayment" || formType === "transporterPayment") && <div className="fb-line-items" style={{ marginTop: "16px" }}><div className="fb-line-heading"><h3>Allocations</h3><button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setForm((current) => ({ ...current, allocations: [...current.allocations, formType === "customerPayment" ? { invoiceId: "", allocatedAmount: "", notes: "" } : { transporterBillId: "", allocatedAmount: "", notes: "" }] }))}><FaPlus /> Add allocation</button></div>{form.allocations.map((allocation, index) => <div className="fb-line-row" key={index}><label className="logistics-field">{formType === "customerPayment" ? "Invoice" : "Transporter bill"}<select className="logistics-select" value={formType === "customerPayment" ? allocation.invoiceId : allocation.transporterBillId} onChange={(e) => updateAlloc(index, formType === "customerPayment" ? "invoiceId" : "transporterBillId", e.target.value)}><option value="">Choose record</option>{(formType === "customerPayment" ? lookups.invoices : lookups.bills).map((item) => <option key={val(item, "id")} value={val(item, "id")}>{val(item, "invoiceNumber") || val(item, "billNumber") || val(item, "id")} - {val(item, "customerName") || val(item, "transporterName") || ""}</option>)}</select></label><label className="logistics-field">Allocated amount<input className="logistics-input" type="number" min="0" step="0.01" value={allocation.allocatedAmount} onChange={(e) => updateAlloc(index, "allocatedAmount", e.target.value)} /></label><label className="logistics-field">Notes<input className="logistics-input" value={allocation.notes || ""} onChange={(e) => updateAlloc(index, "notes", e.target.value)} /></label><button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setForm((current) => ({ ...current, allocations: current.allocations.filter((_, i) => i !== index) }))}><FaTrash /></button></div>)}</div>}
+              {formError && <p className="fb-form-error" role="alert">{formError}</p>}
+            </div>
+            <div className="logistics-modal-footer"><button type="button" className="logistics-btn" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="logistics-btn logistics-btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button></div>
+          </form>
+        </section>
+      </div>
+      <ConfirmActionModal
+        open={showDiscardConfirm}
+        title="Discard unsaved changes?"
+        message="You have unsaved edits in this billing form. Closing now will discard them."
+        confirmLabel="Discard Changes"
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
+    </>
+  );
 }
 
 function makeForm(type, record) {
@@ -252,9 +291,14 @@ function makeForm(type, record) {
 }
 
 function DetailsModal({ data, title, onClose }) {
+  const { backdropProps, containerProps, requestClose } = useModalBehavior({
+    open: Boolean(data),
+    trackFormDirty: false,
+    onClose,
+  });
   if (!data) return null;
   const fields = Object.entries(data).filter(([, value]) => value === null || ["string", "number", "boolean"].includes(typeof value));
-  return <div className="fb-modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><section className="fb-details-modal logistics-card" role="dialog" aria-modal="true"><div className="fb-form-heading"><div><span>Freight &amp; Billing</span><h2>{title}</h2></div><button type="button" onClick={onClose} aria-label="Close">×</button></div><dl className="fb-detail-grid">{fields.map(([key, value]) => <div key={key}><dt>{key.replace(/([A-Z])/g, " $1")}</dt><dd>{formatValue(key, value, val(data, "currency") || "INR")}</dd></div>)}</dl>{Array.isArray(val(data, "items")) && val(data, "items").length > 0 && <div className="fb-detail-items"><h3>Invoice items</h3>{val(data, "items").map((item, index) => <div key={val(item, "id") || index}>{val(item, "description")} · {val(item, "quantity")} × {money(val(item, "rate"))} · Tax {money(val(item, "taxAmount"))} · Total {money(val(item, "totalAmount"))}</div>)}</div>}<div className="fb-modal-actions"><button type="button" className="logistics-btn" onClick={onClose}>Close</button></div></section></div>;
+  return <div className="logistics-modal-backdrop" role="presentation" {...backdropProps}><section {...containerProps} className="logistics-modal fb-details-modal" role="dialog" aria-modal="true"><div className="logistics-modal-header"><div><span style={{ fontSize: "12px", color: "var(--text-muted, #64748b)" }}>Freight &amp; Billing</span><h2 className="logistics-card-title" style={{ margin: "2px 0 0" }}>{title}</h2></div><button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose} aria-label="Close">Close</button></div><div className="logistics-modal-body"><dl className="fb-detail-grid">{fields.map(([key, value]) => <div key={key}><dt>{key.replace(/([A-Z])/g, " $1")}</dt><dd>{formatValue(key, value, val(data, "currency") || "INR")}</dd></div>)}</dl>{Array.isArray(val(data, "items")) && val(data, "items").length > 0 && <div className="fb-detail-items"><h3>Invoice items</h3>{val(data, "items").map((item, index) => <div key={val(item, "id") || index}>{val(item, "description")} · {val(item, "quantity")} × {money(val(item, "rate"))} · Tax {money(val(item, "taxAmount"))} · Total {money(val(item, "totalAmount"))}</div>)}</div>}</div><div className="logistics-modal-footer"><button type="button" className="logistics-btn" onClick={requestClose}>Close</button></div></section></div>;
 }
 
 function FreightBillingPage() {

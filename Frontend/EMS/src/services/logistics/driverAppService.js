@@ -406,12 +406,19 @@ function normalizePodDto(raw = {}) {
   const proofTypes = [];
   if (raw.signatureCaptured) proofTypes.push("Signature");
   if (raw.otpVerified) proofTypes.push("OTP");
-  if (Array.isArray(raw.media) && raw.media.length > 0) proofTypes.push("Photo");
+  if ((Array.isArray(raw.media) && raw.media.length > 0) || Number(raw.mediaCount || 0) > 0) {
+    proofTypes.push("Photo");
+  }
   if (proofTypes.length === 0) proofTypes.push("Signature");
 
   const itemsList = Array.isArray(raw.items) ? raw.items : [];
-  const totalItems = itemsList.reduce((s, it) => s + Number(it.orderedQuantity ?? it.quantity ?? 1), 0) || 1;
-  const deliveredItems = itemsList.reduce((s, it) => s + Number(it.deliveredQuantity ?? it.quantity ?? 1), 0) || totalItems;
+  const totalItems =
+    itemsList.reduce((s, it) => s + Number(it.orderedQuantity ?? it.expectedQuantity ?? it.quantity ?? 1), 0) ||
+    Number(raw.itemCount || 0) ||
+    1;
+  const deliveredItems =
+    itemsList.reduce((s, it) => s + Number(it.deliveredQuantity ?? it.quantity ?? 1), 0) ||
+    totalItems;
   const outcomeUpper = String(raw.deliveryOutcome || "Delivered").toUpperCase();
 
   return {
@@ -419,7 +426,7 @@ function normalizePodDto(raw = {}) {
     id: raw.id,
     idempotencyKey: raw.clientOperationId || `POD-${raw.id}`,
     tripId: raw.tripId,
-    tripNumber: raw.trip?.tripNumber || `TRP-${raw.tripId}`,
+    tripNumber: raw.tripNumber || raw.trip?.tripNumber || `TRP-${raw.tripId}`,
     stopName: raw.tripStop?.location?.name || (raw.consignmentId ? `Consignment #${raw.consignmentId}` : "Delivery Stop"),
     consignee: raw.recipientName || "Consignee",
     proofTypes,
@@ -427,6 +434,26 @@ function normalizePodDto(raw = {}) {
     totalItems,
     status: outcomeUpper.includes("PARTIAL") ? "PARTIAL_DELIVERY" : "DELIVERED",
     capturedAt: String(raw.deliveredAtUtc || raw.createdAtUtc || "").slice(0, 16).replace("T", " "),
+  };
+}
+
+function normalizeOfflineQueueDto(raw = {}) {
+  const rawStatus = String(raw.status || "QUEUED").toUpperCase();
+  const normalizedStatus =
+    rawStatus === "APPLIED"
+      ? "SYNCED"
+      : rawStatus === "REJECTED" || rawStatus === "CONFLICT"
+        ? "FAILED"
+        : rawStatus;
+
+  return {
+    ...raw,
+    id: raw.id,
+    idempotencyKey: raw.clientOperationId || raw.idempotencyKey || `OP-${raw.id}`,
+    tripNumber: raw.tripNumber || (raw.resultEntityId ? `TRP-${raw.resultEntityId}` : raw.driverName || "Queued Op"),
+    proofSummary: raw.proofSummary || raw.operationType || "Sync Operation",
+    status: normalizedStatus,
+    lastError: raw.lastError || (normalizedStatus === "FAILED" ? raw.resultMessage || "Sync rejected" : ""),
   };
 }
 
@@ -465,20 +492,32 @@ const driverAppService = {
     if (status && status !== "ALL") params.status = status;
     if (search.trim()) params.search = search.trim();
     const res = await logisticsGet(LOGISTICS_API.DRIVER_APP_ADMIN.ACTIVITY, params);
-    const activity = extractCollection(res).map((row) => ({
+    const activityRows = Array.isArray(res?.activity) ? res.activity : extractCollection(res);
+    const activity = activityRows.map((row) => ({
       ...row,
-      id: row.id ?? row.activityId ?? `${row.driverProfileId}-${row.tripId}`,
+      id: row.id ?? row.tripId ?? row.activityId ?? `${row.driverProfileId}-${row.tripId}`,
+      tripId: row.tripId ?? row.id,
       driverId: row.driverId ?? row.driverProfileId,
-      driverName: row.driverName ?? row.employeeName ?? "Driver",
+      driverName: row.driverName ?? row.employeeName ?? "Unassigned",
+      vehicleId: row.vehicleId ?? null,
       vehiclePlate: row.vehiclePlate ?? row.vehicleRegistrationNumber ?? "—",
-      tripId: row.tripId,
       tripNumber: row.tripNumber ?? "—",
       routeName: row.routeName ?? row.route?.routeName ?? "—",
       status: String(row.status ?? "OFF_DUTY").replace(/\s+/g, "_").toUpperCase(),
-      checkInTime: row.checkInTime ?? row.checkedInAtUtc ?? "—",
+      checkInTime: row.checkInTime ?? row.actualStartUtc ?? row.checkedInAtUtc ?? "—",
       inspectionResult: String(row.inspectionResult ?? row.preTripInspectionResult ?? "PENDING").toUpperCase(),
     }));
-    return { activity, drivers: res?.drivers || [], totalCount: Number(res?.totalCount ?? activity.length), isMockData: false };
+    const rawDrivers = Array.isArray(res?.drivers) ? res.drivers : [];
+    const drivers = rawDrivers.map((d) => ({
+      ...d,
+      id: d.id ?? d.driverId,
+      driverId: d.driverId ?? d.id,
+      name: d.name ?? d.driverName ?? d.driverCode ?? "Driver",
+      driverName: d.driverName ?? d.name ?? d.driverCode ?? "Driver",
+      vehicleId: d.vehicleId ?? null,
+      vehiclePlate: d.vehiclePlate ?? "Unassigned",
+    }));
+    return { activity, drivers, totalCount: Number(res?.totalCount ?? activity.length), isMockData: false };
   },
 
   /** Returns sample data only for the admin phone-frame preview; never calls the driver API. */
@@ -693,27 +732,40 @@ const driverAppService = {
     return { data, isMockData };
   },
 
-  assignDriverToRow: async (activityId, driver) => {
+  assignDriverToRow: async (rowOrTripId, driver) => {
+    const isRowObj = rowOrTripId && typeof rowOrTripId === "object";
+    const tripId = isRowObj ? (rowOrTripId.tripId ?? rowOrTripId.id) : rowOrTripId;
+    const driverProfileId = Number(driver?.id ?? driver?.driverId);
+    const vehicleId = Number((isRowObj ? rowOrTripId.vehicleId : null) || driver?.vehicleId || 0);
+
     const { data, isMockData } = await requestWithMockFallback({
-      request: () =>
-        logisticsPatch(`/logistics/driver-app/activity/${activityId}/assign`, {
-          driverId: driver.id,
-        }),
+      request: () => {
+        if (!tripId || !driverProfileId) {
+          throw new Error("A valid trip and driver selection are required.");
+        }
+        if (!vehicleId) {
+          throw new Error("A vehicle must be assigned to the trip or linked to the driver before assigning via Dispatch.");
+        }
+        return logisticsPost(LOGISTICS_API.TRIPS.ASSIGN(tripId), {
+          vehicleId,
+          driverProfileId,
+        });
+      },
       mock: async () => {
         await delay(120);
         const state = readState();
         const updated = state.activity.map((row) =>
-          row.id === activityId
+          row.id === tripId
             ? {
-                ...row,
-                driverId: driver.id,
-                driverName: driver.name,
-                vehiclePlate: driver.vehiclePlate,
-              }
+              ...row,
+              driverId: driver.id,
+              driverName: driver.name || driver.driverName,
+              vehiclePlate: driver.vehiclePlate,
+            }
             : row
         );
         writeState({ ...state, activity: updated });
-        return updated.find((r) => r.id === activityId);
+        return updated.find((r) => r.id === tripId);
       },
     });
     return { data, isMockData };
@@ -884,7 +936,8 @@ const driverAppService = {
 
   getOfflineQueue: async (params = { page: 1, pageSize: 20 }) => {
     const res = await logisticsGet(LOGISTICS_API.DRIVER_APP_ADMIN.OFFLINE_QUEUE, params);
-    return { queue: extractCollection(res), totalCount: Number(res?.totalCount ?? extractCollection(res).length), isMockData: false };
+    const items = extractCollection(res).map(normalizeOfflineQueueDto);
+    return { queue: items, totalCount: Number(res?.totalCount ?? items.length), isMockData: false };
   },
 
   /**

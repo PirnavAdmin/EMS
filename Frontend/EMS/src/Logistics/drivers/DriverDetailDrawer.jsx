@@ -4,6 +4,8 @@ import { TableSkeleton } from "../../components/Skeletons";
 import { toastError, toastSuccess } from "../../components/common/Toast/toastService";
 import LogisticsTabs from "../components/LogisticsTabs";
 import LogisticsStatusBadge from "../components/LogisticsStatusBadge";
+import ConfirmActionModal from "../components/ConfirmActionModal";
+import useModalBehavior from "../hooks/useModalBehavior";
 import driverService from "../services/driverService";
 import DriverLicencesTab from "./DriverLicencesTab";
 import DriverAssignmentsTab from "./DriverAssignmentsTab";
@@ -19,6 +21,20 @@ function DriverDetailDrawer({ driver, vehicles, perms, eligibleEmployees = [], o
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [linkedEmployeeId, setLinkedEmployeeId] = useState("");
   const [savingEmployee, setSavingEmployee] = useState(false);
+
+  const {
+    backdropProps,
+    containerProps,
+    requestClose,
+    showDiscardConfirm,
+    confirmDiscard,
+    cancelDiscard,
+  } = useModalBehavior({
+    open: Boolean(driver),
+    busy: updatingStatus || savingEmployee,
+    trackFormDirty: true,
+    onClose,
+  });
 
   const loadDetails = async () => {
     if (!driver?.id) return;
@@ -105,26 +121,28 @@ function DriverDetailDrawer({ driver, vehicles, perms, eligibleEmployees = [], o
   ];
 
   return (
-    <div className="logistics-drawer-backdrop" role="dialog" aria-modal="true">
-      <div className="logistics-drawer">
-        <div className="logistics-card-header">
-          <div>
-            <h2 className="logistics-card-title">{driver.employeeName} ({driver.driverCode})</h2>
-            <div style={{ fontSize: "12.5px", color: "#64748b" }}>
-              Emp #{driver.employeeId} · {driver.roleName || "Driver"} · {driver.departmentName || "—"}
+    <>
+      <div className="logistics-drawer-backdrop" role="presentation" {...backdropProps}>
+        <div {...containerProps} className="logistics-drawer" role="dialog" aria-modal="true">
+          <div className="logistics-modal-header">
+            <div>
+              <h2 className="logistics-card-title">{driver.employeeName} ({driver.driverCode})</h2>
+              <div style={{ fontSize: "12.5px", color: "#64748b" }}>
+                Emp #{driver.employeeId} · {driver.roleName || "Driver"} · {driver.departmentName || "—"}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <LogisticsStatusBadge status={driver.availabilityStatus} />
+              <button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose}>Close</button>
             </div>
           </div>
-          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-            <LogisticsStatusBadge status={driver.availabilityStatus} />
-            <button type="button" className="logistics-btn logistics-btn-sm" onClick={onClose}>Close</button>
-          </div>
-        </div>
 
-        <LogisticsTabs tabs={tabs} activeTab={tab} onChange={setTab} />
+          <div className="logistics-modal-body">
+            <LogisticsTabs tabs={tabs} activeTab={tab} onChange={setTab} />
 
-        {loading ? (
-          <TableSkeleton rows={4} columns={4} />
-        ) : (
+            {loading ? (
+              <TableSkeleton rows={4} columns={4} />
+            ) : (
           <>
             {tab === "profile" && (
               <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
@@ -221,8 +239,19 @@ function DriverDetailDrawer({ driver, vehicles, perms, eligibleEmployees = [], o
             )}
           </>
         )}
+        </div>
       </div>
     </div>
+
+    <ConfirmActionModal
+      open={showDiscardConfirm}
+      title="Discard unsaved changes?"
+      message="You have unsaved edits in this driver panel. Closing now will discard them."
+      confirmLabel="Discard Changes"
+      onConfirm={confirmDiscard}
+      onCancel={cancelDiscard}
+    />
+  </>
   );
 }
 

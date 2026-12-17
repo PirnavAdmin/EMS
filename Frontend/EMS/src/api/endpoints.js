@@ -1111,8 +1111,8 @@ export const API = {
          * GPS pings/batch, POD OTP issue/verify, POD submission, and idempotent offline sync.
          */
         DRIVER_MOBILE: {
-            /** GET /api/logistics/driver-mobile/my-trips â€” authenticated linked driver's trips only */
-            MY_TRIPS: `${LOGISTICS_BASE}/driver-mobile/my-trips`,
+            /** GET /api/logistics/driver-mobile/trips — driver self-service or admin view */
+            MY_TRIPS: `${LOGISTICS_BASE}/driver-mobile/trips`,
             /** GET /api/logistics/driver-mobile/trips?page=1&pageSize=20&status= — paginated driver trips */
             TRIPS: `${LOGISTICS_BASE}/driver-mobile/trips`,
             /** GET /api/logistics/driver-mobile/trips/{tripId} — single trip with stops & inspections */
@@ -1153,7 +1153,7 @@ export const API = {
             ACTIVITY: `${LOGISTICS_BASE}/driver-app/activity`,
             PODS: `${LOGISTICS_BASE}/driver-app/pod`,
             OFFLINE_QUEUE: `${LOGISTICS_BASE}/driver-app/offline-queue`,
-            EXCEPTIONS: `${LOGISTICS_BASE}/driver-app/exceptions`,
+            EXCEPTIONS: `${LOGISTICS_BASE}/pod/exceptions`,
         },
         /**
          * LogisticsTracking APIs (/api/logistics/tracking/*)

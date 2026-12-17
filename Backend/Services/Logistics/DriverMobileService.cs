@@ -323,7 +323,8 @@ namespace EmployeeManagementSystem.Services.Logistics
             var role = user.FindFirst(ClaimTypes.Role)?.Value
                        ?? user.FindFirst("role")?.Value;
 
-            return string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(role, "SuperAdmin", StringComparison.OrdinalIgnoreCase);
         }
 
         private async Task<LogisticsDriverProfile> ResolveAuthenticatedDriverAsync(int organizationId, CancellationToken cancellationToken)

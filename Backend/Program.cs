@@ -479,6 +479,7 @@ builder.Services.AddScoped<IConsignmentService, ConsignmentService>();
 builder.Services.AddScoped<ITripStatusWorkflow, TripStatusWorkflow>();
 builder.Services.AddScoped<ITripService, TripService>();
 builder.Services.AddScoped<IDriverMobileService, DriverMobileService>();
+builder.Services.AddScoped<ILogisticsDriverAppService, LogisticsDriverAppService>();
 
 // ================= LOGISTICS MODULE (BATCH 3: STEPS 7-9) =================
 builder.Services.AddScoped<ILiveTrackingService, LiveTrackingService>();

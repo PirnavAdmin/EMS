@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   FaClipboardCheck,
@@ -23,7 +23,7 @@ import {
   Toast,
   logisticsToast,
 } from "../../Logistics/components/shared";
-import { getLogisticsErrorMessage } from "../../Logistics/services/logisticsHttp";
+import { getLogisticsErrorMessage, logLogisticsApiError } from "../../Logistics/services/logisticsHttp";
 import useLogisticsPermissions from "../../Logistics/hooks/useLogisticsPermissions";
 import { usePermissionScope } from "../../context/usePermissionScope";
 import { isAdmin, isSuperAdmin } from "../../utils/authorization";
@@ -66,12 +66,16 @@ function DriverMobileAppView() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
 
-  // Assign driver drawer (gated by canAssign)
+  // Assign driver modal (gated by canAssign)
   const [assignRow, setAssignRow] = useState(null);
+  const [initialDriverId, setInitialDriverId] = useState("");
   const [selectedDriverId, setSelectedDriverId] = useState("");
   const [assignBusy, setAssignBusy] = useState(false);
+  const loadingRef = useRef(false);
 
   const loadData = useCallback(async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setLoading(true);
     setLoadError("");
     setDriverProfileRequired(false);
@@ -102,11 +106,11 @@ function DriverMobileAppView() {
         setIsMockData(false);
       }
     } catch (err) {
-      const errorCode = err?.response?.data?.code || err?.response?.data?.errorCode;
+      const parsed = logLogisticsApiError("DriverMobileAppPage.loadData", err);
       const responseMessage = String(err?.response?.data?.message || "");
       if (
-        errorCode === "DRIVER_PROFILE_REQUIRED" ||
-        (err?.response?.status === 403 && /driver (profile|identity) is required/i.test(responseMessage))
+        parsed.code === "DRIVER_PROFILE_REQUIRED" ||
+        (parsed.status === 403 && /driver (profile|identity) is required/i.test(responseMessage))
       ) {
         setDriverProfileRequired(true);
         setLoadError("");
@@ -116,6 +120,7 @@ function DriverMobileAppView() {
       setLoadError(msg);
       logisticsToast.error(msg);
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
   }, [isAdminView]);
@@ -154,11 +159,12 @@ function DriverMobileAppView() {
 
     setAssignBusy(true);
     try {
-      await driverAppService.assignDriverToRow(assignRow.id, driver);
-      logisticsToast.success(`Assigned ${driver.name} to ${assignRow.tripNumber}.`);
+      await driverAppService.assignDriverToRow(assignRow, driver);
+      logisticsToast.success(`Assigned ${driver.name || driver.driverName} to ${assignRow.tripNumber}.`);
       setAssignRow(null);
       await loadData();
     } catch (err) {
+      logLogisticsApiError("DriverMobileAppPage.handleAssignSubmit", err);
       logisticsToast.error(getLogisticsErrorMessage(err, "Failed to assign driver."));
     } finally {
       setAssignBusy(false);
@@ -219,8 +225,10 @@ function DriverMobileAppView() {
                 type="button"
                 className="log-btn log-btn-sm"
                 onClick={() => {
+                  const defaultId = r.driverId || drivers[0]?.id || "";
                   setAssignRow(r);
-                  setSelectedDriverId(r.driverId || drivers[0]?.id || "");
+                  setInitialDriverId(String(defaultId));
+                  setSelectedDriverId(String(defaultId));
                 }}
               >
                 <FaUserPlus aria-hidden="true" /> Assign
@@ -397,20 +405,26 @@ function DriverMobileAppView() {
         </>
       )}
 
-      {/* Assign Driver Drawer */}
+      {/* Assign Driver Modal */}
       <FormDrawer
         open={Boolean(assignRow)}
         size="sm"
         busy={assignBusy}
+        isDirty={Boolean(assignRow) && String(selectedDriverId) !== String(initialDriverId)}
         title={assignRow ? `Assign Driver · ${assignRow.tripNumber}` : "Assign Driver"}
         subtitle="Reassign an eligible driver to this mobile trip."
         onClose={() => setAssignRow(null)}
         footer={
           <>
-            <button type="button" className="log-btn" onClick={() => setAssignRow(null)}>
+            <button type="button" className="log-btn" onClick={() => setAssignRow(null)} disabled={assignBusy}>
               Cancel
             </button>
-            <button type="submit" form="assign-driver-mobile-form" className="log-btn log-btn-primary" disabled={assignBusy}>
+            <button
+              type="submit"
+              form="assign-driver-mobile-form"
+              className="log-btn log-btn-primary"
+              disabled={assignBusy || !selectedDriverId}
+            >
               {assignBusy ? "Saving..." : "Assign Driver"}
             </button>
           </>
@@ -424,9 +438,10 @@ function DriverMobileAppView() {
               value={selectedDriverId}
               onChange={(e) => setSelectedDriverId(e.target.value)}
             >
+              <option value="">-- Select Driver --</option>
               {drivers.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name} ({d.vehiclePlate})
+                  {d.name || d.driverName} ({d.vehiclePlate || "No vehicle"})
                 </option>
               ))}
             </select>

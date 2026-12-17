@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FaCheckCircle,
   FaCloudUploadAlt,
@@ -20,7 +20,7 @@ import {
   Toast,
   logisticsToast,
 } from "../../Logistics/components/shared";
-import { getLogisticsErrorMessage } from "../../Logistics/services/logisticsHttp";
+import { getLogisticsErrorMessage, logLogisticsApiError } from "../../Logistics/services/logisticsHttp";
 import useLogisticsPermissions from "../../Logistics/hooks/useLogisticsPermissions";
 import driverAppService from "../../services/logistics/driverAppService";
 
@@ -63,8 +63,11 @@ function PodSyncView() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const loadingRef = useRef(false);
 
   const loadData = useCallback(async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setLoading(true);
     setLoadError("");
     try {
@@ -76,10 +79,12 @@ function PodSyncView() {
       setQueue(Array.isArray(queueRes?.queue) ? queueRes.queue : []);
       setIsMockData(Boolean(podRes?.isMockData || queueRes?.isMockData));
     } catch (err) {
+      logLogisticsApiError("PodSyncPage.loadData", err);
       const msg = getLogisticsErrorMessage(err, "Failed to load POD records and offline sync queue.");
       setLoadError(msg);
       logisticsToast.error(msg);
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
   }, []);

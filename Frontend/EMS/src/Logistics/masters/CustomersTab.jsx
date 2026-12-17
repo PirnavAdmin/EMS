@@ -3,6 +3,7 @@ import { FaEdit, FaMapPin, FaPlus, FaSearch, FaTrash } from "react-icons/fa";
 import EmptyState from "../../components/EmptyState";
 import { toastError, toastSuccess } from "../../components/common/Toast/toastService";
 import ConfirmActionModal from "../components/ConfirmActionModal";
+import LogisticsModal from "../components/LogisticsModal";
 import LogisticsStatusBadge from "../components/LogisticsStatusBadge";
 import logisticsMastersService from "../services/logisticsMastersService";
 import CustomerAddressesModal from "./CustomerAddressesModal";
@@ -161,12 +162,12 @@ function CustomersTab({ items, perms, onReload }) {
         </table>
       </div>
 
-      {custModal && (
-        <div className="logistics-modal-backdrop">
-          <form onSubmit={handleSaveCust} className="logistics-modal">
+      <LogisticsModal open={custModal} busy={saving} onClose={() => setCustModal(false)}>
+        {({ requestClose }) => (
+          <form onSubmit={handleSaveCust}>
             <div className="logistics-modal-header">
               <h3 className="logistics-card-title">{editingCust ? "Edit Customer" : "Add Customer"}</h3>
-              <button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setCustModal(false)}>Close</button>
+              <button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose} disabled={saving}>Close</button>
             </div>
             <div className="logistics-modal-body">
               <div className="logistics-grid-2">
@@ -183,12 +184,12 @@ function CustomersTab({ items, perms, onReload }) {
               <div className="logistics-field" style={{ marginTop: "12px" }}><label>Billing Address</label><textarea rows={2} className="logistics-textarea" value={custForm.billingAddress || ""} onChange={(e) => setCustForm({ ...custForm, billingAddress: e.target.value })} /></div>
             </div>
             <div className="logistics-modal-footer">
-              <button type="button" className="logistics-btn" onClick={() => setCustModal(false)}>Cancel</button>
+              <button type="button" className="logistics-btn" onClick={() => setCustModal(false)} disabled={saving}>Cancel</button>
               <button type="submit" className="logistics-btn logistics-btn-primary" disabled={saving}>{saving ? "Saving..." : "Save Customer"}</button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </LogisticsModal>
 
       <CustomerAddressesModal
         customer={activeAddressCustomer}

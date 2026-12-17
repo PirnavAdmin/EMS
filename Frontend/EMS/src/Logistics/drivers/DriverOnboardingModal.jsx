@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { toastError, toastSuccess } from "../../components/common/Toast/toastService";
+import ConfirmActionModal from "../components/ConfirmActionModal";
+import useModalBehavior from "../hooks/useModalBehavior";
 import driverService from "../services/driverService";
 
 const EMPTY_ONBOARD = {
@@ -18,6 +20,20 @@ const EMPTY_ONBOARD = {
 function DriverOnboardingModal({ open, eligibleEmployees, locations, onClose, onSaved }) {
   const [form, setForm] = useState(EMPTY_ONBOARD);
   const [saving, setSaving] = useState(false);
+
+  const {
+    backdropProps,
+    containerProps,
+    requestClose,
+    showDiscardConfirm,
+    confirmDiscard,
+    cancelDiscard,
+  } = useModalBehavior({
+    open,
+    busy: saving,
+    trackFormDirty: true,
+    onClose,
+  });
 
   if (!open) return null;
 
@@ -46,12 +62,13 @@ function DriverOnboardingModal({ open, eligibleEmployees, locations, onClose, on
   };
 
   return (
-    <div className="logistics-modal-backdrop" role="dialog" aria-modal="true">
-      <form onSubmit={handleSubmit} className="logistics-modal">
-        <div className="logistics-modal-header">
-          <h3 className="logistics-card-title">Onboard Active Employee as Driver</h3>
-          <button type="button" className="logistics-btn logistics-btn-sm" onClick={onClose}>Close</button>
-        </div>
+    <>
+      <div className="logistics-modal-backdrop" role="presentation" {...backdropProps}>
+        <form onSubmit={handleSubmit} {...containerProps} className="logistics-modal" role="dialog" aria-modal="true">
+          <div className="logistics-modal-header">
+            <h3 className="logistics-card-title">Onboard Active Employee as Driver</h3>
+            <button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose} disabled={saving}>Close</button>
+          </div>
         <div className="logistics-modal-body">
           <div className="logistics-grid-2">
             <div className="logistics-field">
@@ -83,11 +100,21 @@ function DriverOnboardingModal({ open, eligibleEmployees, locations, onClose, on
           </div>
         </div>
         <div className="logistics-modal-footer">
-          <button type="button" className="logistics-btn" onClick={onClose}>Cancel</button>
+          <button type="button" className="logistics-btn" onClick={onClose} disabled={saving}>Cancel</button>
           <button type="submit" className="logistics-btn logistics-btn-primary" disabled={saving}>{saving ? "Onboarding..." : "Create Driver Profile"}</button>
         </div>
       </form>
     </div>
+
+    <ConfirmActionModal
+      open={showDiscardConfirm}
+      title="Discard unsaved changes?"
+      message="You have unsaved edits in the driver onboarding form. Closing now will discard them."
+      confirmLabel="Discard Changes"
+      onConfirm={confirmDiscard}
+      onCancel={cancelDiscard}
+    />
+  </>
   );
 }
 

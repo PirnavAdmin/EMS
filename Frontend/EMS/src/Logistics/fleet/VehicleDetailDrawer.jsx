@@ -4,6 +4,8 @@ import { TableSkeleton } from "../../components/Skeletons";
 import { toastError, toastSuccess } from "../../components/common/Toast/toastService";
 import LogisticsTabs from "../components/LogisticsTabs";
 import LogisticsStatusBadge from "../components/LogisticsStatusBadge";
+import ConfirmActionModal from "../components/ConfirmActionModal";
+import useModalBehavior from "../hooks/useModalBehavior";
 import fleetService from "../services/fleetService";
 import VehicleDocumentsTab from "./VehicleDocumentsTab";
 import VehicleMaintenanceTab from "./VehicleMaintenanceTab";
@@ -18,6 +20,20 @@ function VehicleDetailDrawer({ vehicle, perms, onClose, onReloadFleet }) {
   const [nextStatus, setNextStatus] = useState("AVAILABLE");
   const [statusReason, setStatusReason] = useState("");
   const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  const {
+    backdropProps,
+    containerProps,
+    requestClose,
+    showDiscardConfirm,
+    confirmDiscard,
+    cancelDiscard,
+  } = useModalBehavior({
+    open: Boolean(vehicle),
+    busy: updatingStatus,
+    trackFormDirty: true,
+    onClose,
+  });
 
   const loadDetails = async () => {
     if (!vehicle?.id) return;
@@ -73,26 +89,28 @@ function VehicleDetailDrawer({ vehicle, perms, onClose, onReloadFleet }) {
   ];
 
   return (
-    <div className="logistics-drawer-backdrop" role="dialog" aria-modal="true">
-      <div className="logistics-drawer">
-        <div className="logistics-card-header">
-          <div>
-            <h2 className="logistics-card-title">{vehicle.registrationNumber} ({vehicle.vehicleCode})</h2>
-            <div style={{ fontSize: "12.5px", color: "#64748b" }}>
-              {vehicle.vehicleTypeName || "Fleet Unit"} · {vehicle.make} {vehicle.model} · Odometer: {vehicle.odometerKm} km
+    <>
+      <div className="logistics-drawer-backdrop" role="presentation" {...backdropProps}>
+        <div {...containerProps} className="logistics-drawer" role="dialog" aria-modal="true">
+          <div className="logistics-modal-header">
+            <div>
+              <h2 className="logistics-card-title">{vehicle.registrationNumber} ({vehicle.vehicleCode})</h2>
+              <div style={{ fontSize: "12.5px", color: "#64748b" }}>
+                {vehicle.vehicleTypeName || "Fleet Unit"} · {vehicle.make} {vehicle.model} · Odometer: {vehicle.odometerKm} km
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              <LogisticsStatusBadge status={vehicle.currentStatus} />
+              <button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose}>Close</button>
             </div>
           </div>
-          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-            <LogisticsStatusBadge status={vehicle.currentStatus} />
-            <button type="button" className="logistics-btn logistics-btn-sm" onClick={onClose}>Close</button>
-          </div>
-        </div>
 
-        <LogisticsTabs tabs={tabs} activeTab={tab} onChange={setTab} />
+          <div className="logistics-modal-body">
+            <LogisticsTabs tabs={tabs} activeTab={tab} onChange={setTab} />
 
-        {loading ? (
-          <TableSkeleton rows={4} columns={4} />
-        ) : (
+            {loading ? (
+              <TableSkeleton rows={4} columns={4} />
+            ) : (
           <>
             {tab === "overview" && (
               <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
@@ -159,8 +177,19 @@ function VehicleDetailDrawer({ vehicle, perms, onClose, onReloadFleet }) {
             )}
           </>
         )}
+        </div>
       </div>
     </div>
+
+    <ConfirmActionModal
+      open={showDiscardConfirm}
+      title="Discard unsaved changes?"
+      message="You have unsaved edits in this vehicle panel. Closing now will discard them."
+      confirmLabel="Discard Changes"
+      onConfirm={confirmDiscard}
+      onCancel={cancelDiscard}
+    />
+  </>
   );
 }
 

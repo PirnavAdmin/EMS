@@ -9,6 +9,7 @@ import LogisticsShell from "../components/LogisticsShell";
 import LogisticsStatusBadge from "../components/LogisticsStatusBadge";
 import LogisticsTabs from "../components/LogisticsTabs";
 import useLogisticsPermissions from "../hooks/useLogisticsPermissions";
+import useModalBehavior from "../hooks/useModalBehavior";
 import driverService from "../services/driverService";
 import fleetService from "../services/fleetService";
 import logisticsExpensesSettlementsService from "../services/logisticsExpensesSettlementsService";
@@ -138,6 +139,19 @@ function FormDialog({ title, initial, fields, onSave, onClose, busy, allowSubmit
   const [attachment, setAttachment] = useState(null);
   const [submitImmediately, setSubmitImmediately] = useState(false);
   const [error, setError] = useState("");
+  const {
+    backdropProps,
+    containerProps,
+    requestClose,
+    showDiscardConfirm,
+    confirmDiscard,
+    cancelDiscard,
+  } = useModalBehavior({
+    open: true,
+    busy,
+    trackFormDirty: true,
+    onClose,
+  });
   const update = (name, value) => setForm((current) => ({ ...current, [name]: value }));
   const onSubmit = async (event) => {
     event.preventDefault();
@@ -145,14 +159,36 @@ function FormDialog({ title, initial, fields, onSave, onClose, busy, allowSubmit
     try { await onSave(form, { attachment, submitImmediately }); }
     catch (saveError) { setError(errorText(saveError)); }
   };
-  return <div className="logistics-modal-backdrop es-modal-layer" role="presentation"><section className="logistics-modal es-form-modal" role="dialog" aria-modal="true" aria-labelledby="es-form-title"><header className="logistics-modal-header"><h2 id="es-form-title" className="logistics-card-title">{title}</h2><button className="logistics-btn logistics-btn-sm" type="button" onClick={onClose} disabled={busy}>Close</button></header><form onSubmit={onSubmit}><div className="logistics-modal-body"><div className="es-form-grid">{fields.map((item) => item.kind === "select" ? <SelectInput key={item.name} {...item} value={form[item.name] ?? ""} onChange={(value) => update(item.name, value)} /> : item.kind === "textarea" ? <label className="logistics-field es-field-wide" key={item.name}>{item.label}<textarea className="logistics-textarea" rows="3" value={form[item.name] ?? ""} required={item.required} onChange={(event) => update(item.name, event.target.value)} /></label> : item.kind === "file" ? <label className="logistics-field es-field-wide" key={item.name}>{item.label}<input className="logistics-input" type="file" accept={item.accept} required={item.required && !attachment} onChange={(event) => setAttachment(event.target.files?.[0] || null)} />{attachment && <small>{attachment.name}</small>}</label> : item.kind === "check" ? <label className="logistics-checkbox-row" key={item.name}><input type="checkbox" checked={Boolean(form[item.name])} onChange={(event) => update(item.name, event.target.checked)} />{item.label}</label> : <InputField key={item.name} {...item} value={form[item.name] ?? ""} onChange={(value) => update(item.name, value)} />)}</div>{error && <div className="es-error" role="alert">{error}</div>}</div><footer className="logistics-modal-footer"><button type="button" className="logistics-btn" onClick={onClose} disabled={busy}>Cancel</button>{allowSubmitAction && <button type="submit" className="logistics-btn" disabled={busy} onClick={() => setSubmitImmediately(false)}>Save Draft</button>}{allowSubmitAction && <button type="submit" className="logistics-btn logistics-btn-primary" disabled={busy} onClick={() => setSubmitImmediately(true)}>Submit for Approval</button>}{!allowSubmitAction && <button type="submit" className="logistics-btn logistics-btn-primary" disabled={busy}>{busy ? "Saving…" : submitLabel}</button>}</footer></form></section></div>;
+  return (
+    <>
+      <div className="logistics-modal-backdrop es-modal-layer" role="presentation" {...backdropProps}>
+        <section {...containerProps} className="logistics-modal es-form-modal" role="dialog" aria-modal="true" aria-labelledby="es-form-title">
+          <header className="logistics-modal-header"><h2 id="es-form-title" className="logistics-card-title">{title}</h2><button className="logistics-btn logistics-btn-sm" type="button" onClick={requestClose} disabled={busy}>Close</button></header>
+          <form onSubmit={onSubmit}><div className="logistics-modal-body"><div className="es-form-grid">{fields.map((item) => item.kind === "select" ? <SelectInput key={item.name} {...item} value={form[item.name] ?? ""} onChange={(value) => update(item.name, value)} /> : item.kind === "textarea" ? <label className="logistics-field es-field-wide" key={item.name}>{item.label}<textarea className="logistics-textarea" rows="3" value={form[item.name] ?? ""} required={item.required} onChange={(event) => update(item.name, event.target.value)} /></label> : item.kind === "file" ? <label className="logistics-field es-field-wide" key={item.name}>{item.label}<input className="logistics-input" type="file" accept={item.accept} required={item.required && !attachment} onChange={(event) => setAttachment(event.target.files?.[0] || null)} />{attachment && <small>{attachment.name}</small>}</label> : item.kind === "check" ? <label className="logistics-checkbox-row" key={item.name}><input type="checkbox" checked={Boolean(form[item.name])} onChange={(event) => update(item.name, event.target.checked)} />{item.label}</label> : <InputField key={item.name} {...item} value={form[item.name] ?? ""} onChange={(value) => update(item.name, value)} />)}</div>{error && <div className="es-error" role="alert">{error}</div>}</div><footer className="logistics-modal-footer"><button type="button" className="logistics-btn" onClick={onClose} disabled={busy}>Cancel</button>{allowSubmitAction && <button type="submit" className="logistics-btn" disabled={busy} onClick={() => setSubmitImmediately(false)}>Save Draft</button>}{allowSubmitAction && <button type="submit" className="logistics-btn logistics-btn-primary" disabled={busy} onClick={() => setSubmitImmediately(true)}>Submit for Approval</button>}{!allowSubmitAction && <button type="submit" className="logistics-btn logistics-btn-primary" disabled={busy}>{busy ? "Saving…" : submitLabel}</button>}</footer></form>
+        </section>
+      </div>
+      <ConfirmActionModal
+        open={showDiscardConfirm}
+        title="Discard unsaved changes?"
+        message="You have unsaved edits in this form. Closing now will discard them."
+        confirmLabel="Discard Changes"
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
+    </>
+  );
 }
 
 function DetailsDialog({ title, data, sections = [], onClose, actions, onDownloadAttachment }) {
+  const { backdropProps, containerProps, requestClose } = useModalBehavior({
+    open: Boolean(data),
+    trackFormDirty: false,
+    onClose,
+  });
   if (!data) return null;
   const excluded = new Set(sections.flatMap((section) => section.items?.map(([key]) => key) || []));
   const primitives = Object.entries(data).filter(([key, value]) => !excluded.has(key) && (value === null || ["string", "number", "boolean"].includes(typeof value)));
-  return <div className="logistics-modal-backdrop es-modal-layer" role="presentation"><section className="logistics-modal es-detail-modal" role="dialog" aria-modal="true"><header className="logistics-modal-header"><h2 className="logistics-card-title">{title}</h2><button className="logistics-btn logistics-btn-sm" type="button" onClick={onClose}>Close</button></header><div className="logistics-modal-body">{actions && <div className="es-toolbar-actions es-detail-actions">{actions}</div>}<dl className="es-detail-grid">{primitives.map(([key, value]) => <div key={key}><dt>{key.replace(/([A-Z])/g, " $1")}</dt><dd>{format(key, value, currencyCode(data))}</dd></div>)}</dl>{sections.map((section) => <section className="es-detail-section" key={section.title}><h3>{section.title}</h3>{section.items?.length ? <div className="es-detail-list">{section.items.map((item, index) => <div className="es-attachment-row" key={field(item, "id") ?? index}><pre>{typeof item === "object" ? JSON.stringify(item, null, 2) : String(item)}</pre>{section.title === "Receipt attachments" && <button className="logistics-btn logistics-btn-sm" type="button" onClick={() => onDownloadAttachment(item)}><FaDownload /> Download</button>}</div>)}</div> : <p className="es-muted">No records returned.</p>}</section>)}</div></section></div>;
+  return <div className="logistics-modal-backdrop es-modal-layer" role="presentation" {...backdropProps}><section {...containerProps} className="logistics-modal es-detail-modal" role="dialog" aria-modal="true"><header className="logistics-modal-header"><h2 className="logistics-card-title">{title}</h2><button className="logistics-btn logistics-btn-sm" type="button" onClick={requestClose}>Close</button></header><div className="logistics-modal-body">{actions && <div className="es-toolbar-actions es-detail-actions">{actions}</div>}<dl className="es-detail-grid">{primitives.map(([key, value]) => <div key={key}><dt>{key.replace(/([A-Z])/g, " $1")}</dt><dd>{format(key, value, currencyCode(data))}</dd></div>)}</dl>{sections.map((section) => <section className="es-detail-section" key={section.title}><h3>{section.title}</h3>{section.items?.length ? <div className="es-detail-list">{section.items.map((item, index) => <div className="es-attachment-row" key={field(item, "id") ?? index}><pre>{typeof item === "object" ? JSON.stringify(item, null, 2) : String(item)}</pre>{section.title === "Receipt attachments" && <button className="logistics-btn logistics-btn-sm" type="button" onClick={() => onDownloadAttachment(item)}><FaDownload /> Download</button>}</div>)}</div> : <p className="es-muted">No records returned.</p>}</section>)}</div><footer className="logistics-modal-footer"><button className="logistics-btn" type="button" onClick={requestClose}>Close</button></footer></section></div>;
 }
 
 function ExpensesSettlementsPage() {
@@ -620,13 +656,19 @@ function DetailActions({ detail, permissions, onConfirm, onDownload, onOpenForm 
 }
 
 function SettlementPreviewDialog({ preview, busy, onClose, onGenerate }) {
+  const { backdropProps, containerProps, requestClose } = useModalBehavior({
+    open: Boolean(preview?.data),
+    busy,
+    trackFormDirty: false,
+    onClose,
+  });
   const flatten = (value, prefix = "") => {
     if (value === null || value === undefined || ["string", "number", "boolean"].includes(typeof value)) return [[prefix || "Result", value]];
     if (Array.isArray(value)) return value.flatMap((item, index) => flatten(item, `${prefix} ${index + 1}`.trim()));
     return Object.entries(value).flatMap(([key, nested]) => flatten(nested, prefix ? `${prefix} / ${key}` : key));
   };
   const fields = flatten(preview.data).filter(([, value]) => value !== null && typeof value !== "object");
-  return <div className="logistics-modal-backdrop es-modal-layer"><section className="logistics-modal es-preview-modal" role="dialog" aria-modal="true"><header className="logistics-modal-header"><h2 className="logistics-card-title">Settlement calculation preview</h2><button className="logistics-btn logistics-btn-sm" type="button" onClick={onClose} disabled={busy}>Close</button></header><div className="logistics-modal-body"><p className="es-muted">All amounts below are returned by the settlement preview API. The frontend does not recalculate the result.</p>{fields.length ? <dl className="es-detail-grid">{fields.map(([key, value]) => <div key={key}><dt>{key.replace(/([A-Z])/g, " $1")}</dt><dd>{format(key, value, field(preview.data, "currencyCode") || "INR")}</dd></div>)}</dl> : <pre>{JSON.stringify(preview.data, null, 2)}</pre>}</div><footer className="logistics-modal-footer"><button className="logistics-btn" type="button" onClick={onClose} disabled={busy}>Cancel</button><button className="logistics-btn logistics-btn-primary" type="button" onClick={onGenerate} disabled={busy}>{busy ? "Generating…" : "Confirm and Generate"}</button></footer></section></div>;
+  return <div className="logistics-modal-backdrop es-modal-layer" role="presentation" {...backdropProps}><section {...containerProps} className="logistics-modal es-preview-modal" role="dialog" aria-modal="true"><header className="logistics-modal-header"><h2 className="logistics-card-title">Settlement calculation preview</h2><button className="logistics-btn logistics-btn-sm" type="button" onClick={requestClose} disabled={busy}>Close</button></header><div className="logistics-modal-body"><p className="es-muted">All amounts below are returned by the settlement preview API. The frontend does not recalculate the result.</p>{fields.length ? <dl className="es-detail-grid">{fields.map(([key, value]) => <div key={key}><dt>{key.replace(/([A-Z])/g, " $1")}</dt><dd>{format(key, value, field(preview.data, "currencyCode") || "INR")}</dd></div>)}</dl> : <pre>{JSON.stringify(preview.data, null, 2)}</pre>}</div><footer className="logistics-modal-footer"><button className="logistics-btn" type="button" onClick={requestClose} disabled={busy}>Cancel</button><button className="logistics-btn logistics-btn-primary" type="button" onClick={onGenerate} disabled={busy}>{busy ? "Generating…" : "Confirm and Generate"}</button></footer></section></div>;
 }
 
 export default ExpensesSettlementsPage;

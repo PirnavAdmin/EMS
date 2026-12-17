@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FaBoxOpen,
   FaDownload,
@@ -20,7 +20,7 @@ import {
   StepFlow,
   logisticsToast,
 } from "../../Logistics/components/shared";
-import { getLogisticsErrorMessage } from "../../Logistics/services/logisticsHttp";
+import { getLogisticsErrorMessage, logLogisticsApiError } from "../../Logistics/services/logisticsHttp";
 import useLogisticsPermissions from "../../Logistics/hooks/useLogisticsPermissions";
 import driverAppService from "../../services/logistics/driverAppService";
 
@@ -66,11 +66,15 @@ function EmsTicketsView() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
 
-  // Link existing EMS ticket drawer
+  // Link existing EMS ticket modal
   const [linkTarget, setLinkTarget] = useState(null);
+  const [initialTicketNo, setInitialTicketNo] = useState("");
   const [selectedTicketNo, setSelectedTicketNo] = useState("");
+  const loadingRef = useRef(false);
 
   const loadData = useCallback(async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setLoading(true);
     setLoadError("");
     try {
@@ -79,10 +83,12 @@ function EmsTicketsView() {
       setAvailableTickets(Array.isArray(res?.availableTickets) ? res.availableTickets : []);
       setIsMockData(Boolean(res?.isMockData));
     } catch (err) {
+      logLogisticsApiError("EmsTicketsPage.loadData", err);
       const msg = getLogisticsErrorMessage(err, "Failed to load Exceptions & EMS tickets.");
       setLoadError(msg);
       logisticsToast.error(msg);
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
   }, []);
@@ -236,8 +242,10 @@ function EmsTicketsView() {
                       className="log-btn log-btn-sm"
                       disabled={busyId === r.id}
                       onClick={() => {
+                        const defaultTicket = availableTickets[0]?.ticketNo || "";
                         setLinkTarget(r);
-                        setSelectedTicketNo(availableTickets[0]?.ticketNo || "");
+                        setInitialTicketNo(defaultTicket);
+                        setSelectedTicketNo(defaultTicket);
                       }}
                     >
                       <FaLink aria-hidden="true" /> Link
@@ -380,11 +388,12 @@ function EmsTicketsView() {
         </>
       )}
 
-      {/* Link Existing Ticket Picker Drawer */}
+      {/* Link Existing Ticket Picker Modal */}
       <FormDrawer
         open={Boolean(linkTarget)}
         size="sm"
         busy={Boolean(busyId)}
+        isDirty={Boolean(linkTarget) && selectedTicketNo !== initialTicketNo}
         title={linkTarget ? `Link EMS Ticket · ${linkTarget.exceptionNo}` : "Link EMS Ticket"}
         subtitle="Choose an existing EMS support ticket to link to this exception."
         onClose={() => setLinkTarget(null)}

@@ -3,6 +3,7 @@ import { FaEdit, FaPlus, FaSearch, FaTrash } from "react-icons/fa";
 import EmptyState from "../../components/EmptyState";
 import { toastError, toastSuccess } from "../../components/common/Toast/toastService";
 import ConfirmActionModal from "../components/ConfirmActionModal";
+import LogisticsModal from "../components/LogisticsModal";
 import LogisticsStatusBadge from "../components/LogisticsStatusBadge";
 import logisticsMastersService from "../services/logisticsMastersService";
 
@@ -167,12 +168,12 @@ function VehicleTypesTab({ items, perms, onReload }) {
         </table>
       </div>
 
-      {modalOpen && (
-        <div className="logistics-modal-backdrop">
-          <form onSubmit={handleSave} className="logistics-modal">
+      <LogisticsModal open={modalOpen} busy={saving} onClose={() => setModalOpen(false)}>
+        {({ requestClose }) => (
+          <form onSubmit={handleSave}>
             <div className="logistics-modal-header">
               <h3 className="logistics-card-title">{editing ? "Edit Vehicle Type" : "Add Vehicle Type"}</h3>
-              <button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setModalOpen(false)}>Close</button>
+              <button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose} disabled={saving}>Close</button>
             </div>
             <div className="logistics-modal-body">
               <div className="logistics-grid-2">
@@ -201,12 +202,12 @@ function VehicleTypesTab({ items, perms, onReload }) {
               </div>
             </div>
             <div className="logistics-modal-footer">
-              <button type="button" className="logistics-btn" onClick={() => setModalOpen(false)}>Cancel</button>
+              <button type="button" className="logistics-btn" onClick={() => setModalOpen(false)} disabled={saving}>Cancel</button>
               <button type="submit" className="logistics-btn logistics-btn-primary" disabled={saving}>{saving ? "Saving..." : "Save"}</button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </LogisticsModal>
 
       <ConfirmActionModal
         open={Boolean(deleteTarget)}

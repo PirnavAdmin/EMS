@@ -34,6 +34,122 @@ export function shouldFallbackToMock(error) {
   return status === 404 || status === 405 || status === 501 || status >= 502;
 }
 
+function safeParsePayload(rawData) {
+  if (rawData == null || rawData === "") return null;
+  if (typeof rawData === "object") return rawData;
+  if (typeof rawData !== "string") return null;
+  const trimmed = rawData.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  return trimmed;
+}
+
+function getStatusDefaultMessage(status, fallback) {
+  switch (status) {
+    case 400:
+      return "Invalid request data (400). Please check your inputs and try again.";
+    case 401:
+      return "Authentication required (401). Please sign in again.";
+    case 403:
+      return "Access denied (403). You do not have permission for this Logistics operation.";
+    case 404:
+      return "Requested API endpoint or record was not found (404).";
+    case 409:
+      return "Conflict detected (409). Please refresh and retry.";
+    default:
+      if (status >= 500) {
+        return `Server error (${status}). Please try again later.`;
+      }
+      return fallback;
+  }
+}
+
+/**
+ * Safely parses Axios/fetch errors across 400/401/403/404/409/500+/network failures
+ * and empty or non-JSON response payloads without throwing or leaking credentials.
+ * @param {unknown} error
+ * @param {string} [fallback]
+ */
+export function parseLogisticsApiError(error, fallback = "Unable to complete logistics operation.") {
+  if (!error) {
+    return { status: null, code: "", message: fallback, isNetworkError: false };
+  }
+  if (typeof error === "string") {
+    return { status: null, code: "", message: error, isNetworkError: false };
+  }
+
+  const status = error?.response?.status ?? null;
+  const isNetworkError =
+    !error?.response &&
+    (error?.code === "ERR_NETWORK" ||
+      error?.code === "ECONNABORTED" ||
+      /network/i.test(String(error?.message || "")));
+  const rawData = error?.response?.data;
+  const parsed = safeParsePayload(rawData);
+
+  let serverMessage = "";
+  if (typeof parsed === "string") {
+    const looksLikeHtml = /^<!doctype|<html/i.test(parsed);
+    if (!looksLikeHtml && parsed.length <= 300) {
+      serverMessage = parsed;
+    }
+  } else if (parsed && typeof parsed === "object") {
+    const candidate =
+      parsed.message ||
+      parsed.Message ||
+      parsed.error ||
+      parsed.title ||
+      parsed.detail ||
+      (Array.isArray(parsed.errors) ? parsed.errors.join("; ") : "");
+    if (typeof candidate === "string" && candidate.trim()) {
+      serverMessage = candidate.trim();
+    }
+  }
+
+  let message = serverMessage;
+  if (!message) {
+    if (isNetworkError) {
+      message = "Network error: unable to reach the EMS backend server. Check your connection and retry.";
+    } else if (status != null) {
+      message = getStatusDefaultMessage(status, fallback);
+    } else {
+      message = error?.message || fallback;
+    }
+  }
+
+  return {
+    status,
+    code: String(error?.code || parsed?.code || parsed?.errorCode || ""),
+    message,
+    isNetworkError,
+  };
+}
+
+/**
+ * Logs concise API failure details to console without exposing auth headers or tokens.
+ * @param {string} context
+ * @param {unknown} error
+ */
+export function logLogisticsApiError(context, error) {
+  const parsed = parseLogisticsApiError(error);
+  const method = String(error?.config?.method || "GET").toUpperCase();
+  const url = String(error?.config?.url || "unknown-endpoint");
+  console.error(`[Logistics API] ${context}`, {
+    method,
+    url,
+    status: parsed.status ?? "NETWORK",
+    code: parsed.code || undefined,
+    message: parsed.message,
+  });
+  return parsed;
+}
+
 /**
  * Extracts a clean user-facing error message from an API or mock error.
  * @param {unknown} error
@@ -41,19 +157,7 @@ export function shouldFallbackToMock(error) {
  * @returns {string}
  */
 export function getLogisticsErrorMessage(error, fallback = "Unable to complete logistics operation.") {
-  if (!error) return fallback;
-  if (typeof error === "string") return error;
-  const data = error?.response?.data;
-  if (typeof data === "string" && data.trim()) return data;
-  return (
-    data?.message ||
-    data?.Message ||
-    data?.error ||
-    data?.title ||
-    data?.detail ||
-    error?.message ||
-    fallback
-  );
+  return parseLogisticsApiError(error, fallback).message;
 }
 
 /**

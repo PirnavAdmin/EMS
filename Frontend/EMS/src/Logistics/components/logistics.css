@@ -427,21 +427,39 @@
 .logistics-drawer-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
+  background: rgba(15, 23, 42, 0.56);
   display: flex;
-  justify-content: flex-end;
-  z-index: 1150;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+  z-index: 1200;
 }
 
 .logistics-drawer {
-  width: min(760px, 100vw);
-  height: 100%;
-  overflow-y: auto;
+  width: min(920px, 94vw);
+  max-width: 920px;
+  height: auto;
+  max-height: calc(100vh - 32px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--bg-card, #ffffff);
   color: var(--text-body, #334155);
-  border-left: 1px solid var(--border-soft, #e2e8f0);
-  box-shadow: -12px 0 40px rgba(15, 23, 42, 0.18);
-  padding: 20px 24px;
+  border-radius: 20px;
+  border: 1px solid var(--border-soft, #e2e8f0);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+  padding: 0;
+}
+
+.logistics-modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
 }
 
 .logistics-modal-header {
@@ -481,28 +499,38 @@
 }
 
 @media (max-width: 699px) {
-  .logistics-modal-backdrop {
-    overflow-y: auto;
-    align-items: flex-start;
+  .logistics-modal-backdrop,
+  .logistics-drawer-backdrop {
+    padding: 10px;
+    overflow: hidden;
+    align-items: center;
+    justify-content: center;
   }
 
   .logistics-modal,
+  .logistics-drawer,
   .logistics-modal:has(.logistics-grid-2 > .logistics-field:nth-child(n + 11)) {
-    width: min(560px, 100%);
+    width: 100%;
     max-width: 100%;
-    max-height: calc(100vh - 24px);
-    overflow-y: auto;
-    border-radius: 14px;
+    height: auto;
+    max-height: calc(100vh - 20px);
+    overflow: hidden;
+    border-radius: 16px;
   }
 
-  .logistics-modal .logistics-modal-body {
-    flex: 0 0 auto;
-    overflow: visible;
+  .logistics-modal .logistics-modal-body,
+  .logistics-drawer .logistics-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   .logistics-modal .logistics-modal-header,
   .logistics-modal .logistics-modal-body,
-  .logistics-modal .logistics-modal-footer {
+  .logistics-modal .logistics-modal-footer,
+  .logistics-drawer .logistics-modal-header,
+  .logistics-drawer .logistics-modal-body,
+  .logistics-drawer .logistics-modal-footer {
     padding-inline: 16px;
   }
 

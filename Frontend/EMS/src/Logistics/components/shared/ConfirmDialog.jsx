@@ -1,5 +1,6 @@
-import React, { useEffect, useId, useRef } from "react";
+import React, { useId } from "react";
 import { FaTimes } from "react-icons/fa";
+import useModalBehavior from "../../hooks/useModalBehavior";
 
 /**
  * Accessible confirmation dialog powered by --log-* tokens.
@@ -15,20 +16,12 @@ function ConfirmDialog({
   onCancel,
 }) {
   const titleId = useId();
-  const dialogRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const timer = window.setTimeout(() => dialogRef.current?.focus(), 10);
-    const onKeyDown = (e) => {
-      if (e.key === "Escape" && !loading) onCancel?.();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [loading, onCancel, open]);
+  const { backdropProps, containerProps, requestClose } = useModalBehavior({
+    open,
+    busy: loading,
+    trackFormDirty: false,
+    onClose: onCancel,
+  });
 
   if (!open) return null;
 
@@ -36,17 +29,14 @@ function ConfirmDialog({
     <div
       className="log-modal-backdrop"
       role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !loading) onCancel?.();
-      }}
+      {...backdropProps}
     >
       <div
-        ref={dialogRef}
+        {...containerProps}
         className="log-modal"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        tabIndex={-1}
       >
         <div className="log-modal-header">
           <h2 id={titleId} className="log-card-title">
@@ -55,7 +45,7 @@ function ConfirmDialog({
           <button
             type="button"
             className="log-btn log-btn-sm"
-            onClick={onCancel}
+            onClick={requestClose}
             disabled={loading}
             aria-label="Close confirmation"
           >

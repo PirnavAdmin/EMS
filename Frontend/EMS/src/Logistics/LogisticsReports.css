@@ -775,30 +775,33 @@
 
 .lr-modal-backdrop {
   position: fixed;
-  z-index: 999;
+  z-index: 1200;
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 20px;
-  background: rgba(15, 23, 42, .45);
+  padding: 16px;
+  background: rgba(15, 23, 42, .56);
 }
 
 .lr-details-modal {
   width: min(100%, 650px);
-  max-height: min(85vh, 760px);
-  overflow: auto;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border: 1px solid var(--lr-border);
-  border-radius: 12px;
+  border-radius: 20px;
   background: var(--lr-card);
-  box-shadow: 0 18px 50px rgba(15, 23, 42, .2);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, .25);
 }
 
 .lr-modal-heading {
+  flex: 0 0 auto;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 18px;
+  padding: 18px 24px;
   border-bottom: 1px solid var(--lr-border);
 }
 
@@ -825,11 +828,14 @@
 }
 
 .lr-details-modal dl {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0;
   margin: 0;
-  padding: 8px 18px;
+  padding: 12px 24px;
 }
 
 .lr-details-modal dl > div {
@@ -853,9 +859,11 @@
 }
 
 .lr-modal-actions {
+  flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
-  padding: 12px 18px 16px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--lr-border);
 }
 
 @media (max-width: 1120px) {

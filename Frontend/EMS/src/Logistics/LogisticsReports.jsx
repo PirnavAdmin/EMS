@@ -33,6 +33,7 @@ import {
 import { downloadReportBlob } from "./logisticsReportExports";
 import logisticsReportService from "./services/logisticsReportService";
 import { useLogisticsPermissions } from "./hooks/useLogisticsPermissions";
+import useModalBehavior from "./hooks/useModalBehavior";
 import "./LogisticsReports.css";
 
 const INITIAL_FILTERS = {
@@ -651,14 +652,30 @@ function LogisticsReports() {
       </section>
 
       {selectedRecord && (
-        <div className="lr-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedRecord(null); }}>
-          <section className="lr-details-modal" role="dialog" aria-modal="true" aria-labelledby="lr-details-title">
-            <div className="lr-modal-heading"><div><span>Record details</span><h2 id="lr-details-title">{selectedRecord.id || selectedRecord.tripId || selectedRecord.driver || selectedRecord.vehicle || selectedRecord.customer || selectedRecord.transporter || selectedRecord.period}</h2></div><button type="button" onClick={() => setSelectedRecord(null)} aria-label="Close details">×</button></div>
-            <dl>{activeReport.columns.map(([key, label, type]) => <div key={key}><dt>{label}</dt><dd>{formatLogisticsReportValue(selectedRecord[key], type)}</dd></div>)}</dl>
-            <div className="lr-modal-actions"><button type="button" className="lr-button lr-button-light" onClick={() => setSelectedRecord(null)}>Close</button></div>
-          </section>
-        </div>
+        <LogisticsReportDetailModal
+          selectedRecord={selectedRecord}
+          activeReport={activeReport}
+          onClose={() => setSelectedRecord(null)}
+        />
       )}
+    </div>
+  );
+}
+
+function LogisticsReportDetailModal({ selectedRecord, activeReport, onClose }) {
+  const { backdropProps, containerProps, requestClose } = useModalBehavior({
+    open: Boolean(selectedRecord),
+    trackFormDirty: false,
+    onClose,
+  });
+
+  return (
+    <div className="lr-modal-backdrop" role="presentation" {...backdropProps}>
+      <section {...containerProps} className="lr-details-modal" role="dialog" aria-modal="true" aria-labelledby="lr-details-title">
+        <div className="lr-modal-heading"><div><span>Record details</span><h2 id="lr-details-title">{selectedRecord.id || selectedRecord.tripId || selectedRecord.driver || selectedRecord.vehicle || selectedRecord.customer || selectedRecord.transporter || selectedRecord.period}</h2></div><button type="button" onClick={requestClose} aria-label="Close details">×</button></div>
+        <dl>{activeReport.columns.map(([key, label, type]) => <div key={key}><dt>{label}</dt><dd>{formatLogisticsReportValue(selectedRecord[key], type)}</dd></div>)}</dl>
+        <div className="lr-modal-actions"><button type="button" className="lr-button lr-button-light" onClick={requestClose}>Close</button></div>
+      </section>
     </div>
   );
 }

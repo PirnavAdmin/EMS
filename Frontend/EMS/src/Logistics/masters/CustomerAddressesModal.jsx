@@ -3,6 +3,7 @@ import { FaEdit, FaMapPin, FaTrash } from "react-icons/fa";
 import EmptyState from "../../components/EmptyState";
 import { toastError, toastSuccess } from "../../components/common/Toast/toastService";
 import LogisticsStatusBadge from "../components/LogisticsStatusBadge";
+import LogisticsModal from "../components/LogisticsModal";
 import logisticsMastersService from "../services/logisticsMastersService";
 
 const EMPTY_ADDR = {
@@ -62,14 +63,15 @@ function CustomerAddressesModal({ customer, perms, onClose, onReload }) {
   };
 
   return (
-    <div className="logistics-modal-backdrop" role="dialog" aria-modal="true">
-      <div className="logistics-modal" style={{ maxWidth: "880px" }}>
-        <div className="logistics-modal-header">
-          <h3 className="logistics-card-title">
-            <FaMapPin /> Addresses for {customer.customerName} ({customer.customerCode})
-          </h3>
-          <button type="button" className="logistics-btn logistics-btn-sm" onClick={onClose}>Close</button>
-        </div>
+    <LogisticsModal open busy={saving} onClose={onClose} modalStyle={{ maxWidth: "880px" }}>
+      {({ requestClose }) => (
+        <>
+          <div className="logistics-modal-header">
+            <h3 className="logistics-card-title">
+              <FaMapPin /> Addresses for {customer.customerName} ({customer.customerCode})
+            </h3>
+            <button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose} disabled={saving}>Close</button>
+          </div>
 
         <div className="logistics-modal-body">
           {(perms.canAdd || (editingAddr && perms.canEdit)) && (
@@ -153,8 +155,9 @@ function CustomerAddressesModal({ customer, perms, onClose, onReload }) {
             </table>
           </div>
         </div>
-      </div>
-    </div>
+        </>
+      )}
+    </LogisticsModal>
   );
 }
 

@@ -3,6 +3,7 @@ import { FaCrosshairs, FaEdit, FaPlus, FaTrash } from "react-icons/fa";
 import EmptyState from "../../components/EmptyState";
 import { toastError, toastSuccess } from "../../components/common/Toast/toastService";
 import ConfirmActionModal from "../components/ConfirmActionModal";
+import LogisticsModal from "../components/LogisticsModal";
 import LogisticsStatusBadge from "../components/LogisticsStatusBadge";
 import logisticsMastersService from "../services/logisticsMastersService";
 
@@ -149,12 +150,12 @@ function LocationsTab({ items, branches, perms, onReload }) {
         </table>
       </div>
 
-      {modalOpen && (
-        <div className="logistics-modal-backdrop">
-          <form onSubmit={handleSave} className="logistics-modal">
+      <LogisticsModal open={modalOpen} busy={saving} onClose={() => setModalOpen(false)}>
+        {({ requestClose }) => (
+          <form onSubmit={handleSave}>
             <div className="logistics-modal-header">
               <h3 className="logistics-card-title">{editing ? "Edit Location" : "Add Location"}</h3>
-              <button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setModalOpen(false)}>Close</button>
+              <button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose} disabled={saving}>Close</button>
             </div>
             <div className="logistics-modal-body">
               <div className="logistics-grid-2">
@@ -186,19 +187,19 @@ function LocationsTab({ items, branches, perms, onReload }) {
               </div>
             </div>
             <div className="logistics-modal-footer">
-              <button type="button" className="logistics-btn" onClick={() => setModalOpen(false)}>Cancel</button>
+              <button type="button" className="logistics-btn" onClick={() => setModalOpen(false)} disabled={saving}>Cancel</button>
               <button type="submit" className="logistics-btn logistics-btn-primary" disabled={saving}>{saving ? "Saving..." : "Save Location"}</button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </LogisticsModal>
 
-      {geoModal && (
-        <div className="logistics-modal-backdrop">
-          <form onSubmit={handleTestGeofence} className="logistics-modal" style={{ maxWidth: "480px" }}>
+      <LogisticsModal open={Boolean(geoModal)} onClose={() => setGeoModal(null)} modalStyle={{ maxWidth: "480px" }} trackFormDirty={false}>
+        {({ requestClose }) => geoModal && (
+          <form onSubmit={handleTestGeofence}>
             <div className="logistics-modal-header">
               <h3 className="logistics-card-title">Test Geofence: {geoModal.locationName}</h3>
-              <button type="button" className="logistics-btn logistics-btn-sm" onClick={() => setGeoModal(null)}>Close</button>
+              <button type="button" className="logistics-btn logistics-btn-sm" onClick={requestClose}>Close</button>
             </div>
             <div className="logistics-modal-body">
               <div className="logistics-grid-2">
@@ -215,11 +216,12 @@ function LocationsTab({ items, branches, perms, onReload }) {
               )}
             </div>
             <div className="logistics-modal-footer">
+              <button type="button" className="logistics-btn" onClick={() => setGeoModal(null)}>Close</button>
               <button type="submit" className="logistics-btn logistics-btn-primary">Check Distance</button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </LogisticsModal>
 
       <ConfirmActionModal
         open={Boolean(deleteTarget)}
