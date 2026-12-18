@@ -439,7 +439,7 @@ namespace EmployeeManagementSystem.Data
                 .ToTable("EmployeeScreenshots");
 
             modelBuilder.Entity<MonitoringLog>()
-                .ToTable("MonitoringLogs");
+                .ToTable("monitoringlogs");
 
             modelBuilder.Entity<EmployeeActivitySession>()
 
