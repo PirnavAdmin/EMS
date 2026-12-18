@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { toastSuccess, toastError } from "@/components/common/toast/toastService";
+import { toastSuccess, toastError } from "@/components/common/Toast/toastService";
 import api from "../../api/axiosInstance";
 import { API_ENDPOINTS, buildApiUrl } from "../../api/endpoints";
 import {

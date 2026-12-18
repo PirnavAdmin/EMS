@@ -1,29 +1,60 @@
+
 import { clearAuthData, getStoredToken } from "./authStorage";
 
-export const SESSION_TIMEOUT_MS = 6300000;
+export const SESSION_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
 let sessionTimerId = null;
 let activeExpiryTime = null;
 let autoLogoutInProgress = false;
 
-const getLoginTime = () => {
+// Read expiry from JWT.
+const getTokenExpiryTime = () => {
   if (typeof window === "undefined") {
     return null;
   }
 
-  const loginTime = Number(localStorage.getItem("loginTime"));
+  const token = getStoredToken();
 
-  return Number.isFinite(loginTime) && loginTime > 0 ? loginTime : null;
-};
+  if (!token) {
+    return null;
+  }
 
-const getExpiryTime = () => {
-  const loginTime = getLoginTime();
+  try {
+    const parts = token.split(".");
 
-  return loginTime ? loginTime + SESSION_TIMEOUT_MS : null;
+    if (parts.length !== 3) {
+      return null;
+    }
+
+    const payload = parts[1]
+      .replace(/-/g, "+")
+      .replace(/_/g, "/");
+
+    const decodedPayload = atob(
+      payload.padEnd(
+        payload.length + (4 - payload.length % 4) % 4,
+        "="
+      )
+    );
+
+    const claims = JSON.parse(decodedPayload);
+
+    if (!claims.exp || !Number.isFinite(Number(claims.exp))) {
+      return null;
+    }
+
+    return Number(claims.exp) * 1000;
+  } catch (error) {
+    console.error("Unable to read JWT expiry:", error);
+    return null;
+  }
 };
 
 export const clearSessionTimer = () => {
-  if (sessionTimerId) {
+  if (
+    sessionTimerId !== null &&
+    typeof window !== "undefined"
+  ) {
     window.clearTimeout(sessionTimerId);
   }
 
@@ -39,21 +70,16 @@ export const isSessionExpired = () => {
   const token = getStoredToken();
 
   if (!token) {
-
     return false;
   }
 
-  const expiryTime = getExpiryTime();
+  const expiryTime = getTokenExpiryTime();
 
   if (!expiryTime) {
-
     return false;
   }
 
-  const now = Date.now();
-  const expired = now >= expiryTime;
-
-  return expired;
+  return Date.now() >= expiryTime;
 };
 
 export const handleAutoLogout = ({
@@ -69,14 +95,16 @@ export const handleAutoLogout = ({
   clearSessionTimer();
   clearAuthData();
 
-  if (typeof window !== "undefined") {
-    window.setTimeout(() => {
-      autoLogoutInProgress = false;
-    }, 1000);
+  console.info("Session ended:", reason);
 
+  if (typeof window !== "undefined") {
     if (redirect && window.location.pathname !== "/login") {
       window.location.replace("/login");
     }
+
+    window.setTimeout(() => {
+      autoLogoutInProgress = false;
+    }, 1000);
   } else {
     autoLogoutInProgress = false;
   }
@@ -90,43 +118,65 @@ export const startSessionTimer = () => {
   const token = getStoredToken();
 
   if (!token) {
-
     clearSessionTimer();
     return;
   }
 
-  const expiryTime = getExpiryTime();
+  const expiryTime = getTokenExpiryTime();
 
   if (!expiryTime) {
-
     clearSessionTimer();
     return;
   }
 
-  const now = Date.now();
-
-  if (now >= expiryTime) {
-
+  if (Date.now() >= expiryTime) {
     handleAutoLogout({
-      reason: "Session timer expired"
+      reason: "24-hour JWT session expired"
     });
     return;
   }
 
-  if (sessionTimerId && activeExpiryTime === expiryTime) {
-
+  if (
+    sessionTimerId !== null &&
+    activeExpiryTime === expiryTime
+  ) {
     return;
   }
 
   clearSessionTimer();
 
+  activeExpiryTime = expiryTime;
+
   const remainingTime = expiryTime - Date.now();
 
-  activeExpiryTime = expiryTime;
   sessionTimerId = window.setTimeout(() => {
     handleAutoLogout({
-      reason: "Session timer expired"
+      reason: "24-hour JWT session expired"
     });
   }, remainingTime);
-
 };
+
+// Check expiry when the user returns to the browser.
+if (typeof window !== "undefined") {
+  window.addEventListener("focus", () => {
+    if (isSessionExpired()) {
+      handleAutoLogout({
+        reason: "Session expired while browser was inactive"
+      });
+    } else {
+      startSessionTimer();
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      if (isSessionExpired()) {
+        handleAutoLogout({
+          reason: "Session expired"
+        });
+      } else {
+        startSessionTimer();
+      }
+    }
+  });
+}

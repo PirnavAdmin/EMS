@@ -1,32 +1,27 @@
+
 using EmployeeManagementSystem.Models;
-
 using Microsoft.IdentityModel.Tokens;
-
+using System;
+using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
-
 using System.Security.Claims;
-
 using System.Text;
+using Microsoft.Extensions.Configuration;
 
 namespace EmployeeManagementSystem.Helpers
-
 {
-
     public class JwtHelper
-
     {
-
         private readonly IConfiguration _config;
 
+        // Fixed JWT session duration: 24 hours
+        private static readonly TimeSpan SessionDuration =
+            TimeSpan.FromHours(24);
+
         public JwtHelper(IConfiguration config)
-
         {
-
             _config = config;
-
         }
-
-        // ✅ Updated method (added employeeId)
 
         public string GenerateToken(
             Register user,
@@ -35,61 +30,38 @@ namespace EmployeeManagementSystem.Helpers
             int? adminId,
             int? organizationId = null,
             string? organizationCode = null)
-
         {
-
             var claims = new List<Claim>
+            {
+                new Claim(ClaimTypes.Email, user.Email),
 
-    {
+                new Claim(
+                    ClaimTypes.NameIdentifier,
+                    user.RoleId.ToString()),
 
-        new Claim(
+                new Claim(
+                    "RoleId",
+                    user.RoleId.ToString()),
 
-            ClaimTypes.Email,
+                new Claim(
+                    ClaimTypes.Role,
+                    roleName),
 
-            user.Email),
-
-        new Claim(
-
-            ClaimTypes.NameIdentifier,
-
-            user.RoleId.ToString()),
-
-        new Claim(
-
-            "RoleId",
-
-            user.RoleId.ToString()),
-
-        new Claim(
-
-            ClaimTypes.Role,
-
-            roleName),
-
-        new Claim(
-
-            "EmployeeId",
-
-            employeeId)
-
-    };
+                new Claim(
+                    "EmployeeId",
+                    employeeId)
+            };
 
             // Add AdminId only when available
-
             if (adminId.HasValue)
-
             {
-
                 claims.Add(
-
                     new Claim(
-
                         "AdminId",
-
                         adminId.Value.ToString()));
-
             }
 
+            // Add OrganizationId only when available
             if (organizationId.HasValue)
             {
                 claims.Add(
@@ -98,104 +70,98 @@ namespace EmployeeManagementSystem.Helpers
                         organizationId.Value.ToString()));
             }
 
+            // Add OrganizationCode only when available
             if (!string.IsNullOrEmpty(organizationCode))
             {
-                claims.Add(new Claim("OrganizationCode", organizationCode));
+                claims.Add(
+                    new Claim(
+                        "OrganizationCode",
+                        organizationCode));
             }
 
-            var key =
+            var jwtKey = _config["Jwt:Key"];
 
-                new SymmetricSecurityKey(
+            if (string.IsNullOrWhiteSpace(jwtKey))
+            {
+                throw new InvalidOperationException(
+                    "JWT signing key is not configured.");
+            }
 
-                    Encoding.UTF8.GetBytes(
+            var key = new SymmetricSecurityKey(
+                Encoding.UTF8.GetBytes(jwtKey));
 
-                        _config["Jwt:Key"]!));
+            var creds = new SigningCredentials(
+                key,
+                SecurityAlgorithms.HmacSha256);
 
-            var creds =
-
-                new SigningCredentials(
-
-                    key,
-
-                    SecurityAlgorithms.HmacSha256);
-
-            var token =
-
-                new JwtSecurityToken(
-
-                    issuer: _config["Jwt:Issuer"],
-
-                    audience: _config["Jwt:Audience"],
-
-                    claims: claims,
-
-                    expires: DateTime.UtcNow.AddHours(365),
-
-                    signingCredentials: creds);
+            var token = new JwtSecurityToken(
+                issuer: _config["Jwt:Issuer"],
+                audience: _config["Jwt:Audience"],
+                claims: claims,
+                expires: DateTime.UtcNow.Add(SessionDuration),
+                signingCredentials: creds);
 
             return new JwtSecurityTokenHandler()
-
                 .WriteToken(token);
-
         }
 
-        public string GenerateOnboardingToken(OnboardingCandidate candidate)
-
+        public string GenerateOnboardingToken(
+            OnboardingCandidate candidate)
         {
-
             var claims = new List<Claim>
-
             {
+                new Claim(
+                    ClaimTypes.Email,
+                    candidate.Email),
 
-        new Claim(ClaimTypes.Email, candidate.Email),
+                // Identify login type
+                new Claim(
+                    "UserType",
+                    "Onboarding"),
 
-        // Identify the login type
+                // Candidate Id
+                new Claim(
+                    "OnboardingId",
+                    candidate.OnboardingId),
 
-        new Claim("UserType", "Onboarding"),
-
-        // Candidate Id
-
-        new Claim("OnboardingId", candidate.OnboardingId),
-
-        // Optional: use Role as Onboarding
-
-        new Claim(ClaimTypes.Role, "Onboarding")
-
+                // Onboarding role
+                new Claim(
+                    ClaimTypes.Role,
+                    "Onboarding")
             };
 
             if (candidate.OrganizationId.HasValue)
             {
-                claims.Add(new Claim("OrganizationId", candidate.OrganizationId.Value.ToString()));
+                claims.Add(
+                    new Claim(
+                        "OrganizationId",
+                        candidate.OrganizationId.Value.ToString()));
+            }
+
+            var jwtKey = _config["Jwt:Key"];
+
+            if (string.IsNullOrWhiteSpace(jwtKey))
+            {
+                throw new InvalidOperationException(
+                    "JWT signing key is not configured.");
             }
 
             var key = new SymmetricSecurityKey(
-
-                Encoding.UTF8.GetBytes(_config["Jwt:Key"]));
+                Encoding.UTF8.GetBytes(jwtKey));
 
             var creds = new SigningCredentials(
-
                 key,
-
                 SecurityAlgorithms.HmacSha256);
 
             var token = new JwtSecurityToken(
-
                 issuer: _config["Jwt:Issuer"],
-
                 audience: _config["Jwt:Audience"],
-
                 claims: claims,
-
-                expires: DateTime.Now.AddHours(365),
-
+                expires: DateTime.UtcNow.Add(SessionDuration),
                 signingCredentials: creds);
 
-            return new JwtSecurityTokenHandler().WriteToken(token);
-
+            return new JwtSecurityTokenHandler()
+                .WriteToken(token);
         }
-
-
     }
-
 }
-
