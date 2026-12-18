@@ -114,9 +114,6 @@ function AttendanceMismatchSection({ search = "" }) {
   const [mismatchRequestVersion, setMismatchRequestVersion] = useState(0);
   const [selectedMismatchReason, setSelectedMismatchReason] = useState(null);
   const [mismatchConfirmAction, setMismatchConfirmAction] = useState(null);
-  const [rejectModalRecord, setRejectModalRecord] = useState(null);
-  const [rejectionReason, setRejectionReason] = useState("");
-  const [rejectionReasonError, setRejectionReasonError] = useState("");
   const [mismatchActionLoading, setMismatchActionLoading] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -217,36 +214,8 @@ function AttendanceMismatchSection({ search = "" }) {
     });
   };
 
-  const openRejectModal = (record) => {
-    if (mismatchActionLoading) {
-      return;
-    }
-
-    setRejectModalRecord(record);
-    setRejectionReason("");
-    setRejectionReasonError("");
-  };
-
-  const closeRejectModal = () => {
-    if (mismatchActionLoading) {
-      return;
-    }
-
-    setRejectModalRecord(null);
-    setRejectionReason("");
-    setRejectionReasonError("");
-  };
-
-  const handleRejectSubmit = async (event) => {
-    event?.preventDefault?.();
-
-    if (!rejectModalRecord?.id || mismatchActionLoading) {
-      return;
-    }
-
-    const trimmedReason = rejectionReason.trim();
-    if (!trimmedReason) {
-      setRejectionReasonError("Rejection reason is required.");
+  const handleReject = async (record) => {
+    if (!record?.id || mismatchActionLoading) {
       return;
     }
 
@@ -260,10 +229,10 @@ function AttendanceMismatchSection({ search = "" }) {
     };
 
     try {
-      setMismatchActionLoading(`${rejectModalRecord.id}-reject`);
+      setMismatchActionLoading(`${record.id}-reject`);
       const res = await rejectLocationMismatch(
-        rejectModalRecord.id,
-        { reason: trimmedReason },
+        record.id,
+        { reason: "Attendance mismatch rejected by admin." },
         requestConfig
       );
 
@@ -281,19 +250,15 @@ function AttendanceMismatchSection({ search = "" }) {
 
       setMismatchData((prev) =>
         prev.map((item) =>
-          item.id === rejectModalRecord.id
+          item.id === record.id
             ? {
                 ...item,
                 status: "Rejected",
-                rejectionReason: trimmedReason,
                 canSendWarning: false,
               }
             : item
         )
       );
-      setRejectModalRecord(null);
-      setRejectionReason("");
-      setRejectionReasonError("");
       setMismatchRequestVersion((version) => version + 1);
     } catch (error) {
       toast.error(
@@ -549,7 +514,7 @@ function AttendanceMismatchSection({ search = "" }) {
                                 disabled={
                                   isRowActionLoading || Boolean(mismatchActionLoading)
                                 }
-                                onClick={() => openRejectModal(record)}
+                                onClick={() => handleReject(record)}
                               >
                                 {mismatchActionLoading === `${record.id}-reject`
                                   ? "Processing..."
@@ -703,118 +668,6 @@ function AttendanceMismatchSection({ search = "" }) {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
-
-      {rejectModalRecord && (
-        <div
-          className="attendance-modal-overlay location-modal-overlay"
-          role="presentation"
-          onClick={closeRejectModal}
-        >
-          <div
-            className="location-modal attendance-mismatch-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="attendance-mismatch-reject-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="location-modal-header">
-              <div className="location-modal-title-group">
-                <h3 id="attendance-mismatch-reject-title">
-                  Reject Attendance Mismatch
-                </h3>
-                <p>
-                  {rejectModalRecord.employeeName || "-"} (
-                  {rejectModalRecord.employeeId || "-"})
-                </p>
-              </div>
-              <button
-                type="button"
-                className="location-modal-close"
-                onClick={closeRejectModal}
-                disabled={Boolean(mismatchActionLoading)}
-                aria-label="Close rejection dialog"
-              >
-                ×
-              </button>
-            </div>
-
-            <form className="location-modal-body" onSubmit={handleRejectSubmit}>
-              <p className="attendance-mismatch-confirm-message">
-                Please provide a mandatory reason for rejecting this attendance
-                location mismatch. The employee&apos;s attendance for this date
-                will be marked as LOP (Loss of Pay) and notified by email.
-              </p>
-
-              <div className="attendance-mismatch-detail-grid">
-                <div className="attendance-location-summary-item">
-                  <span>Employee</span>
-                  <strong>
-                    {rejectModalRecord.employeeName || "-"} (
-                    {rejectModalRecord.employeeId || "-"})
-                  </strong>
-                </div>
-                <div className="attendance-location-summary-item">
-                  <span>Date</span>
-                  <strong>{formatMismatchDate(rejectModalRecord.date)}</strong>
-                </div>
-              </div>
-
-              <div className="attendance-mismatch-reject-field">
-                <label
-                  htmlFor="attendance-mismatch-reject-reason"
-                  className="attendance-mismatch-full-reason-label"
-                >
-                  Rejection Reason <span aria-hidden="true">*</span>
-                </label>
-                <textarea
-                  id="attendance-mismatch-reject-reason"
-                  className={`attendance-mismatch-reject-textarea${
-                    rejectionReasonError ? " has-error" : ""
-                  }`}
-                  rows={4}
-                  maxLength={1000}
-                  value={rejectionReason}
-                  disabled={Boolean(mismatchActionLoading)}
-                  placeholder="Enter the reason for rejecting this location mismatch..."
-                  onChange={(event) => {
-                    const nextValue = event.target.value;
-                    setRejectionReason(nextValue);
-                    if (rejectionReasonError && nextValue.trim()) {
-                      setRejectionReasonError("");
-                    }
-                  }}
-                />
-                {rejectionReasonError && (
-                  <p className="attendance-mismatch-reject-error" role="alert">
-                    {rejectionReasonError}
-                  </p>
-                )}
-              </div>
-
-              <div className="attendance-mismatch-confirm-actions">
-                <button
-                  type="button"
-                  className="attendance-mismatch-cancel-btn"
-                  onClick={closeRejectModal}
-                  disabled={Boolean(mismatchActionLoading)}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  className="attendance-mismatch-btn attendance-mismatch-btn-reject"
-                  disabled={Boolean(mismatchActionLoading)}
-                >
-                  {mismatchActionLoading === `${rejectModalRecord.id}-reject`
-                    ? "Rejecting..."
-                    : "Reject"}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}
