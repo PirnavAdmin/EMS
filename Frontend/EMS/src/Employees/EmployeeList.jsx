@@ -170,6 +170,7 @@ extractCollection(response).map((emp) => {
   const joinedValue = emp.joiningDate ?
   String(emp.joiningDate).split("T")[0] :
   "";
+  const inactiveDateValue = emp.inactiveDate ?? emp.InactiveDate ?? "";
 
   return {
     id: formatEmployeeCode(emp.employee_id ?? emp.employee_Id ?? emp.employeeId ?? "-"),
@@ -183,6 +184,7 @@ extractCollection(response).map((emp) => {
     status: getDisplayEmployeeStatus(getEmployeeStatusValue(emp)) || "-",
     joinedValue,
     joined: formatDate(joinedValue),
+    inactiveDate: formatDate(inactiveDateValue, "-"),
     salarySource: emp
   };
 });
@@ -261,7 +263,7 @@ function EmployeeList() {
       window.URL.revokeObjectURL(downloadUrl);
 
       toastSuccess(successMessage);
-    } catch (error) {
+    } catch {
 
       toastError(errorMessage);
     } finally {
@@ -296,7 +298,7 @@ function EmployeeList() {
         setRoles(roleOptions);
         setDepartments(departmentOptions);
         setEmpList(normalizeEmployeeList(empRes, roleOptions));
-      } catch (err) {
+      } catch {
 
         toastError("Unable to load employees.");
       } finally {
@@ -338,7 +340,7 @@ function EmployeeList() {
       });
       setEmpList(normalizeEmployeeList(res, roleOptions));
       return true;
-    } catch (err) {
+    } catch {
 
       toastError("Unable to refresh employees.");
       return false;
@@ -587,7 +589,7 @@ function EmployeeList() {
       } else if (hasEmployeeLimitError) {
         setEmployeeLimitWarning(EMPLOYEE_LIMIT_MESSAGE);
       } else {
-        toastError(backendMessage);
+        toastError(getSafeBackendMessage(backendMessage, "Failed to save employee."));
       }
     } finally {
       setIsSubmitting(false);
@@ -603,7 +605,7 @@ function EmployeeList() {
       setEmployeeToDelete(null);
       toastSuccess("Employee deleted successfully.");
       await fetchEmployees(roles, true);
-    } catch (err) {
+    } catch {
 
       toastError("Delete failed.");
     }
@@ -859,6 +861,7 @@ function EmployeeList() {
           { width: "120px", headerWidth: "50%" },
           { width: "170px", headerWidth: "60%" },
           { width: "110px", headerWidth: "54%" },
+          { width: "120px", headerWidth: "54%" },
           { width: "165px", type: "actions", headerWidth: "52%" }]
           } />
         
@@ -1084,6 +1087,8 @@ function EmployeeList() {
 
               <col style={{ width: "150px" }} />
 
+              <col style={{ width: "120px" }} />
+
               <col style={{ width: "220px" }} />
 
             </colgroup>
@@ -1108,6 +1113,8 @@ function EmployeeList() {
 
                 <th scope="col" className="emp-joined-col emp-col-center">Joined</th>
 
+                <th scope="col" className="emp-inactive-date-col emp-col-center">Inactive Date</th>
+
                 <th scope="col" className="emp-action-col emp-col-center">
 
                   Action
@@ -1123,7 +1130,7 @@ function EmployeeList() {
               {currentEmployees.length === 0 ?
               <tr>
 
-                  <td colSpan="9" className="emp-empty-state app-table-empty-cell">
+                  <td colSpan="10" className="emp-empty-state app-table-empty-cell">
 
                     {emptyStateMessage}
 
@@ -1183,6 +1190,8 @@ function EmployeeList() {
                     <td className="emp-status-col emp-cell emp-cell--center emp-cell--truncate">{emp.status}</td>
 
                     <td className="emp-joined-col emp-cell emp-cell--center emp-cell--truncate">{emp.joined}</td>
+
+                    <td className="emp-inactive-date-col emp-cell emp-cell--center emp-cell--truncate">{emp.inactiveDate}</td>
 
 
 
