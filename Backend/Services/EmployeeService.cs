@@ -25,6 +25,7 @@ namespace EmployeeManagementSystem.Services
         private readonly IAdminNotificationService _adminNotificationService;
         private readonly IUserNotificationService _notificationService;
         private readonly IAdminAuthorizationService _adminAuthorization;
+        private readonly IFaceVerificationSchemaInitializer? _schemaInitializer;
 
         public EmployeeService(
      AppDbContext context,
@@ -32,7 +33,8 @@ namespace EmployeeManagementSystem.Services
      IUserNotificationService notificationService,
      IAdminNotificationService adminNotificationService,
      IEmailService emailService,
-     IAdminAuthorizationService adminAuthorization)
+     IAdminAuthorizationService adminAuthorization,
+     IFaceVerificationSchemaInitializer? schemaInitializer = null)
         {
             _context = context;
             _masterDb = masterDb;
@@ -40,6 +42,16 @@ namespace EmployeeManagementSystem.Services
             _adminNotificationService = adminNotificationService;
             _emailService = emailService;
             _adminAuthorization = adminAuthorization;
+            _schemaInitializer = schemaInitializer;
+        }
+
+        private async Task EnsureEmployeeSchemaAsync()
+        {
+            if (_schemaInitializer != null &&
+                _context.Database.ProviderName?.Contains("MySql", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                await _schemaInitializer.EnsureSchemaAsync();
+            }
         }
 
         // ✅ ADD EMPLOYEE
@@ -47,6 +59,7 @@ namespace EmployeeManagementSystem.Services
             ClaimsPrincipal user,
             EmployeeDto dto)
         {
+            await EnsureEmployeeSchemaAsync();
             //if (!await _adminAuthorization.IsAdminAsync(user))
             //{
             //    throw new UnauthorizedAccessException(
@@ -219,9 +232,10 @@ namespace EmployeeManagementSystem.Services
                     RoleId = role.RoleId,
                     RoleName = role.Name,
                     CTC = dto.CTC,
-                    Status = dto.Status,
+                    Status = string.IsNullOrWhiteSpace(dto.Status) ? string.Empty : dto.Status.Trim(),
                     Email = dto.Email,
                     JoiningDate = dto.JoiningDate,
+                    InactiveDate = EmployeeStatusHelper.IsInactiveStatus(dto.Status) ? DateTime.UtcNow : null,
                     Password = password,
 
                     // Subscription owner
@@ -497,8 +511,10 @@ namespace EmployeeManagementSystem.Services
 
         }
         // ✅ GET ALL
-        public async Task<List<Employee>> GetAllEmployees(ClaimsPrincipal user)
+        public async Task<List<EmployeeListItemDto>> GetAllEmployees(ClaimsPrincipal user)
         {
+            await EnsureEmployeeSchemaAsync();
+
             var (orgId, adminIds) = await CurrentUserHelper.GetTenantContextAsync(_context, user);
             if (!orgId.HasValue && (adminIds == null || !adminIds.Any()))
             {
@@ -508,6 +524,26 @@ namespace EmployeeManagementSystem.Services
             return await CurrentUserHelper.FilterEmployeesByTenant(_context, orgId, adminIds)
                 .AsNoTracking()
                 .OrderByDescending(e => e.Id)
+                .Select(e => new EmployeeListItemDto
+                {
+                    Id = e.Id,
+                    Employee_Id = e.Employee_Id,
+                    Name = e.Name,
+                    Department = e.Department,
+                    RoleName = e.RoleName,
+                    RoleId = e.RoleId,
+                    Status = e.Status,
+                    Email = e.Email,
+                    CTC = e.CTC,
+                    JoiningDate = e.JoiningDate,
+                    InactiveDate = e.Status != null && e.Status.Trim().ToLower() == "inactive"
+                        ? e.InactiveDate
+                        : null,
+                    Department_Id = e.Department_Id,
+                    Branch_Id = e.Branch_Id,
+                    AdminId = e.AdminId,
+                    OrganizationId = e.OrganizationId
+                })
                 .ToListAsync();
         }
 
@@ -519,6 +555,7 @@ namespace EmployeeManagementSystem.Services
      EmployeeDto dto)
 
         {
+            await EnsureEmployeeSchemaAsync();
             //if (!await _adminAuthorization.IsAdminAsync(user))
             //{
             //    throw new UnauthorizedAccessException(
@@ -558,7 +595,7 @@ namespace EmployeeManagementSystem.Services
             employee.RoleId = role.RoleId;
             employee.RoleName = role.Name;
             employee.CTC = dto.CTC;
-            employee.Status = dto.Status;
+            EmployeeStatusHelper.ApplyStatus(employee, dto.Status);
             employee.Email = dto.Email;
             employee.JoiningDate = dto.JoiningDate;
 
@@ -735,6 +772,7 @@ namespace EmployeeManagementSystem.Services
       ClaimsPrincipal user,
       IFormFile file)
         {
+            await EnsureEmployeeSchemaAsync();
             // =========================================================
             // 1. GET ADMIN ID FROM JWT
             // =========================================================
@@ -948,11 +986,22 @@ namespace EmployeeManagementSystem.Services
                     // =================================================
                     if (existingEmployee != null)
                     {
+                        bool belongsToCallerTenant = admin.OrganizationId.HasValue && admin.OrganizationId.Value > 0
+                            ? existingEmployee.OrganizationId == admin.OrganizationId.Value || existingEmployee.AdminId == adminId
+                            : existingEmployee.AdminId == adminId;
+
+                        if (!belongsToCallerTenant)
+                        {
+                            failed++;
+                            errors.Add($"Row {row}: Employee '{employeeId}' belongs to another organization.");
+                            continue;
+                        }
+
                         existingEmployee.Name = name;
                         existingEmployee.Email = email;
                         existingEmployee.Department = department;
                         existingEmployee.RoleName = roleName;
-                        existingEmployee.Status = status;
+                        EmployeeStatusHelper.ApplyStatus(existingEmployee, status);
                         existingEmployee.JoiningDate = joiningDate;
                         existingEmployee.CTC = ctc;
 
@@ -1109,9 +1158,11 @@ namespace EmployeeManagementSystem.Services
 
                             RoleId = role.RoleId,
 
-                            Status = status,
+                            Status = string.IsNullOrWhiteSpace(status) ? string.Empty : status.Trim(),
 
                             JoiningDate = joiningDate,
+
+                            InactiveDate = EmployeeStatusHelper.IsInactiveStatus(status) ? DateTime.UtcNow : null,
 
                             CTC = ctc,
 

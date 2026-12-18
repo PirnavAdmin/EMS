@@ -35,6 +35,8 @@ namespace EmployeeManagementSystem.Models
 
         public DateTime JoiningDate { get; set; }
 
+        public DateTime? InactiveDate { get; set; }
+
         [Column("Department_Id")]
         public string? Department_Id { get; set; }
         public string? Branch_Id {  get; set; }

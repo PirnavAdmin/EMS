@@ -404,6 +404,12 @@
   text-overflow: ellipsis;
 }
 
+.emp-inactive-date-col {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .emp-cell--truncate {
   white-space: nowrap;
   overflow: hidden;
