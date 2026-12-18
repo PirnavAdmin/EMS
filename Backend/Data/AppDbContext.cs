@@ -436,7 +436,7 @@ namespace EmployeeManagementSystem.Data
     .ToTable("userpermission");
 
             modelBuilder.Entity<EmployeeScreenshot>()
-                .ToTable("EmployeeScreenshots");
+                .ToTable("employeescreenshots");
 
             modelBuilder.Entity<MonitoringLog>()
                 .ToTable("monitoringlogs");
