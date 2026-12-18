@@ -458,6 +458,7 @@ namespace EmployeeManagementSystem.DTOs
         public string Status { get; set; } = string.Empty;
         public decimal CTC { get; set; }
         public DateTime JoiningDate { get; set; }
+        public DateTime? InactiveDate { get; set; }
         public int? AdminId { get; set; }
         public string? AdminEmail { get; set; }
         public string? OrganizationName { get; set; }
@@ -477,6 +478,7 @@ namespace EmployeeManagementSystem.DTOs
         public string Status { get; set; } = string.Empty;
         public decimal CTC { get; set; }
         public DateTime JoiningDate { get; set; }
+        public DateTime? InactiveDate { get; set; }
         public int? AdminId { get; set; }
         public string? AdminEmail { get; set; }
         public string? OrganizationName { get; set; }

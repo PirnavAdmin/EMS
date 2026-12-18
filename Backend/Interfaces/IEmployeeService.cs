@@ -8,7 +8,7 @@ namespace EmployeeManagementSystem.Services
     {
 
 
-        Task<List<Employee>> GetAllEmployees(ClaimsPrincipal user);
+        Task<List<EmployeeListItemDto>> GetAllEmployees(ClaimsPrincipal user);
 
         Task<object> AddEmployee(
      ClaimsPrincipal user,

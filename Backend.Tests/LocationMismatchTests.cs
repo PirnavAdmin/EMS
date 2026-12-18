@@ -73,6 +73,7 @@ public sealed class LocationMismatchTests
     {
         public Task<List<object>> GetFinalPermissions(string employeeId) => Task.FromResult(new List<object>());
         public Task<bool> HasPermission(ClaimsPrincipal user, int moduleId, string permission) => Task.FromResult(true);
+        public Task<bool> HasModulePermission(ClaimsPrincipal user, string moduleName, string permission) => Task.FromResult(true);
         public Task<bool> HasModuleAccessAsync(string employeeId, int moduleId) => Task.FromResult(true);
         public Task<HashSet<string>> GetEmployeesWithModuleAccessAsync(IEnumerable<string> employeeIds, int moduleId) => Task.FromResult(new HashSet<string>());
         public Task<bool> HasModulePermissionByNameAsync(ClaimsPrincipal user, string moduleName, string permission = "view", CancellationToken cancellationToken = default) => Task.FromResult(true);

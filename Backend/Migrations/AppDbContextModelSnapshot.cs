@@ -633,6 +633,9 @@ namespace EmployeeManagementSystem.Migrations
                         .HasColumnType("varchar(255)")
                         .HasColumnName("Employee_Id");
 
+                    b.Property<DateTime?>("InactiveDate")
+                        .HasColumnType("datetime(6)");
+
                     b.Property<DateTime>("JoiningDate")
                         .HasColumnType("datetime(6)");
 

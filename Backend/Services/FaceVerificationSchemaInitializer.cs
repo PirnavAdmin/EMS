@@ -119,6 +119,8 @@ namespace EmployeeManagementSystem.Services
                     }
                 }
 
+                await EnsureEmployeeInactiveDateColumnAsync(connection, cancellationToken);
+
                 var createProfilesSql = @"
 CREATE TABLE IF NOT EXISTS `employeefaceprofiles` (
     `Id` INT NOT NULL AUTO_INCREMENT,
@@ -342,6 +344,21 @@ CREATE TABLE IF NOT EXISTS `faceverificationlogs` (
                     "CREATE INDEX `IX_faceverificationlogs_EmployeeId_OrganizationId_VerifiedAt` ON `faceverificationlogs` (`EmployeeId`, `OrganizationId`, `VerifiedAt`);",
                     connection);
                 await cmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+        }
+
+        private static async Task EnsureEmployeeInactiveDateColumnAsync(MySqlConnection connection, CancellationToken cancellationToken)
+        {
+            await using var checkCmd = new MySqlCommand(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'employees' AND COLUMN_NAME = 'InactiveDate';",
+                connection);
+            var count = Convert.ToInt32(await checkCmd.ExecuteScalarAsync(cancellationToken));
+            if (count == 0)
+            {
+                await using var alterCmd = new MySqlCommand(
+                    "ALTER TABLE `employees` ADD COLUMN `InactiveDate` DATETIME(6) NULL;",
+                    connection);
+                await alterCmd.ExecuteNonQueryAsync(cancellationToken);
             }
         }
 

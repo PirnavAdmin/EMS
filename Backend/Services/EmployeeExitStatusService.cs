@@ -1,4 +1,5 @@
 using EmployeeManagementSystem.Data;
+using EmployeeManagementSystem.Helpers;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -88,7 +89,7 @@ namespace EmployeeManagementSystem.Services
 
                     }
 
-                    employee.Status = "Inactive";
+                    EmployeeManagementSystem.Helpers.EmployeeStatusHelper.ApplyStatus(employee, "Inactive");
 
                     _context.ActivityLogs.Add(
 

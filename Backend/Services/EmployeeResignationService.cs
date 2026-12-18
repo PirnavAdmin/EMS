@@ -931,8 +931,7 @@ namespace EmployeeManagementSystem.Services
                             dto.Remarks;
 
                         // Employee remains Active
-                        employee.Status =
-                            "Active";
+                        EmployeeStatusHelper.ApplyStatus(employee, "Active");
 
                         // ---------------------------------------------
                         // ACTIVITY LOG

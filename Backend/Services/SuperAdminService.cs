@@ -1,5 +1,6 @@
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.DTOs;
+using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.Interfaces;
 using EmployeeManagementSystem.Models;
 using Microsoft.AspNetCore.Hosting;
@@ -4115,6 +4116,9 @@ namespace EmployeeManagementSystem.Services
                         Status = e.Status,
                         CTC = e.CTC,
                         JoiningDate = e.JoiningDate,
+                        InactiveDate = e.Status != null && e.Status.Trim().ToLower() == "inactive"
+                            ? e.InactiveDate
+                            : null,
                         AdminId = e.AdminId,
                         AdminEmail = a != null ? a.Email : null,
                         OrganizationName = org.OrganizationName
@@ -4184,6 +4188,7 @@ namespace EmployeeManagementSystem.Services
                     Status = e.Status,
                     CTC = e.CTC,
                     JoiningDate = e.JoiningDate,
+                    InactiveDate = EmployeeStatusHelper.GetEffectiveInactiveDate(e),
                     AdminId = e.AdminId,
                     AdminEmail = a?.Email,
                     OrganizationName = orgName,
@@ -4238,7 +4243,7 @@ namespace EmployeeManagementSystem.Services
                     ? dto.Status
                     : (dto.IsActive.HasValue && dto.IsActive.Value ? "Active" : "Inactive");
 
-                emp.Status = newStatus;
+                EmployeeStatusHelper.ApplyStatus(emp, newStatus);
                 await _context.SaveChangesAsync();
 
                 await _auditLogService.LogStatusChangeAsync(

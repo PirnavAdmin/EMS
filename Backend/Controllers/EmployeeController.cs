@@ -1,6 +1,8 @@
 // varsha - Employee management audit logging
 using EmployeeManagementSystem.DTOs;
 using EmployeeManagementSystem.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.Interfaces;
@@ -28,6 +30,7 @@ namespace EmployeeManagementSystem.Controllers
 
         // ADD EMPLOYEE
 
+        [Authorize]
         [HttpPost]
 
         public async Task<IActionResult> AddEmployee(EmployeeDto dto)
@@ -49,7 +52,10 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // GET ALL EMPLOYEES
+        [Authorize]
         [HttpGet]
+        [ProducesResponseType(typeof(List<EmployeeListItemDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> GetAll()
         {
             var employees = await _employeeService.GetAllEmployees(User);
@@ -58,6 +64,7 @@ namespace EmployeeManagementSystem.Controllers
 
         // UPDATE EMPLOYEE
 
+        [Authorize]
         [HttpPut("{employeeId}")]
 
         public async Task<IActionResult> UpdateEmployee(string employeeId, EmployeeDto dto)
@@ -76,6 +83,7 @@ namespace EmployeeManagementSystem.Controllers
 
         // DELETE EMPLOYEE
 
+        [Authorize]
         [HttpDelete("{employeeId}")]
 
         public async Task<IActionResult> Delete(string employeeId)
@@ -169,6 +177,7 @@ namespace EmployeeManagementSystem.Controllers
 
         }
 
+        [Authorize]
         [HttpGet("download-full-master")]
 
         public async Task<IActionResult> DownloadFullMaster()
@@ -220,6 +229,7 @@ namespace EmployeeManagementSystem.Controllers
 
             return Ok(result);
         }
+        [Authorize]
         [HttpGet("export-profile-pdf/{employeeId}")]
         public async Task<IActionResult> ExportEmployeeProfilePdf(string employeeId)
         {
@@ -231,6 +241,7 @@ namespace EmployeeManagementSystem.Controllers
                 "application/pdf",
                 $"EmployeeProfile_{employeeId}.pdf");
         }
+        [Authorize]
         [HttpPost("bulk-upload")]
 
         public async Task<IActionResult> BulkUploadEmployees(IFormFile file)
@@ -253,6 +264,7 @@ namespace EmployeeManagementSystem.Controllers
                 "Employee_Upload_Template.xlsx");
         }
 
+        [Authorize]
         [HttpGet("upcoming-birthdays")]
         public async Task<IActionResult> GetUpcomingBirthdays()
         {
