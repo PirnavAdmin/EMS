@@ -202,6 +202,37 @@ if (!adminEffectiveAccess)
             };
         }
 
+
+        public async Task<bool> HasModulePermission(
+
+    ClaimsPrincipal user,
+
+    string moduleName,
+
+    string permission)
+
+        {
+
+            var module = await _context.Modules
+
+                .FirstOrDefaultAsync(x => x.ModuleName == moduleName);
+
+            if (module == null)
+
+                return false;
+
+            return await HasPermission(
+
+                user,
+
+                module.ModuleId,
+
+                permission
+
+            );
+
+        }
+
         public async Task<bool> HasModulePermissionByNameAsync(
             ClaimsPrincipal user,
             string moduleName,

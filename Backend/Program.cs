@@ -369,8 +369,18 @@ builder.Services.AddScoped<ITemplateService, TemplateService>();
 builder.Services.AddScoped<
     IAppraisalSalaryService,
     AppraisalSalaryService>();//Vishnu change
-                              //builder.Services.AddScoped<PermissionFilter>();
-                              // ================= CORS =================
+
+
+
+
+builder.Services.AddScoped<EmployeeManagementSystem.Services.IAttendanceGateService, EmployeeManagementSystem.Services.AttendanceGateService>();
+
+builder.Services.AddScoped<EmployeeManagementSystem.Services.IEmployeeScopeService, EmployeeManagementSystem.Services.EmployeeScopeService>();
+
+builder.Services.AddScoped<EmployeeManagementSystem.Services.IActivityApplicationService, EmployeeManagementSystem.Services.ActivityApplicationService>();
+
+//builder.Services.AddScoped<PermissionFilter>();
+// ================= CORS =================
 
 var configuredCorsOrigins = builder.Configuration
     .GetSection("Cors:AllowedOrigins")

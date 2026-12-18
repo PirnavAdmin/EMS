@@ -1,0 +1,440 @@
+/*
+  Device Management page.
+  Layout, table, toolbar, badges and modals reuse the shared Super Admin /
+  Employee List classes (super-admin-page, emp-*, super-admin-*). Only the
+  pieces those files don't provide live here, under the dm- prefix and
+  scoped to .dm-page. Class names avoid "-btn"/"-button" because index.css
+  forces a box-shadow on them.
+*/
+
+/* SUMMARY CARDS (same look as the Super Admin dashboard cards) */
+
+.dm-page .dm-cards {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dm-page .dm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--border-soft);
+  border-radius: 20px;
+  background: var(--bg-page);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.dm-page .dm-card:hover {
+  border-color: var(--sidebar-accent-soft);
+  background: var(--bg-soft);
+}
+
+.dm-page .dm-card-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.dm-page .dm-card-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dm-page .dm-card-icon {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: #fff;
+  font-size: 14px;
+}
+
+.dm-page .dm-card-icon.blue {
+  background: linear-gradient(135deg, var(--theme-info) 0%, var(--theme-info-strong) 100%);
+}
+
+.dm-page .dm-card-icon.green {
+  background: linear-gradient(135deg, var(--theme-success) 0%, var(--theme-success-strong) 100%);
+}
+
+.dm-page .dm-card-icon.orange {
+  background: linear-gradient(135deg, var(--theme-warning) 0%, var(--theme-warning-strong) 100%);
+}
+
+.dm-page .dm-card-icon.red {
+  background: linear-gradient(135deg, var(--theme-danger) 0%, var(--theme-danger-strong) 100%);
+}
+
+.dm-page .dm-card-icon.teal {
+  background: linear-gradient(135deg, var(--theme-primary) 0%, var(--theme-secondary) 100%);
+}
+
+.dm-page .dm-card-value {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-strong);
+}
+
+.dm-page .dm-card-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* TOOLBAR */
+
+.dm-page .dm-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 0;
+}
+
+.dm-page .dm-toolbar .emp-search-box {
+  width: 100%;
+}
+
+/* TABLE */
+
+.dm-page .dm-table-container {
+  overflow-x: auto;
+  background: var(--card-bg);
+}
+
+.dm-page .dm-table {
+  min-width: 1100px;
+}
+
+.dm-page .dm-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.dm-page .dm-muted {
+  color: var(--text-muted);
+}
+
+/* STATUS BADGES (active / inactive come from SuperAdmin.css) */
+
+.dm-page .super-admin-badge.dm-badge.inactive {
+  background: var(--surface-warning-soft);
+  color: var(--theme-warning-strong);
+}
+
+.dm-page .super-admin-badge.dm-badge.revoked {
+  background: var(--surface-danger-soft);
+  color: var(--theme-danger-strong);
+}
+
+/* ALERT, EMPTY, ACCESS DENIED */
+
+.dm-page .dm-alert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid var(--theme-danger);
+  border-radius: 14px;
+  background: var(--surface-danger-soft);
+  color: var(--theme-danger-strong);
+  font-size: 14px;
+}
+
+.dm-page .dm-alert span {
+  flex: 1;
+  min-width: 200px;
+}
+
+.dm-page .dm-empty,
+.dm-page .dm-access-denied {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 48px 20px;
+  border: 1px solid var(--border-soft);
+  border-radius: 20px;
+  background: var(--card-bg);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.dm-page .dm-empty > svg,
+.dm-page .dm-access-denied > svg {
+  font-size: 32px;
+  color: var(--theme-primary);
+}
+
+.dm-page .dm-access-denied > svg {
+  color: var(--theme-danger-strong);
+}
+
+.dm-page .dm-empty-title,
+.dm-page .dm-access-denied h2 {
+  margin: 4px 0 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.dm-page .dm-empty-text,
+.dm-page .dm-access-denied p {
+  max-width: 460px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* MODALS */
+
+.dm-page .dm-modal {
+  width: min(680px, 100%);
+}
+
+.dm-page .dm-section-title {
+  margin: 4px 0 -6px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.dm-page .dm-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--bg-page);
+  color: var(--text-strong);
+  cursor: pointer;
+}
+
+.dm-page .dm-close:hover {
+  background: var(--bg-soft);
+}
+
+.dm-page .dm-confirm-overlay {
+  /* Above the details modal (emp-modal-overlay uses 9999). */
+  z-index: 10000;
+}
+
+.dm-page .dm-confirm-text {
+  margin: 0 0 24px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-body);
+}
+
+.dm-spin {
+  animation: dm-spin 1s linear infinite;
+}
+
+@keyframes dm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* APPLICATIONS TAB */
+
+.dm-page .dm-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dm-page .dm-row-actions .emp-download-btn {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.dm-page .dm-form {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 16px;
+}
+
+.dm-page .dm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.dm-page .dm-field .emp-search-box,
+.dm-page .dm-field .emp-filter-select {
+  width: 100%;
+}
+
+.dm-page .dm-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.dm-page .dm-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.dm-page .dm-primary {
+  background: var(--theme-primary);
+  color: var(--theme-on-primary, #fff);
+}
+
+/* ACTIVITY REPORT + RULES */
+
+.dm-page .dm-cards--5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.dm-page .dm-card--selected {
+  outline: 2px solid var(--theme-primary);
+}
+
+.dm-page .dm-toolbar--activity {
+  grid-template-columns: minmax(0, 2fr) repeat(5, minmax(0, 1fr)) auto;
+  align-items: end;
+}
+
+.dm-page .dm-rules {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.dm-page .dm-rules-card {
+  padding: 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--card-bg);
+}
+
+.dm-page .dm-textarea {
+  width: 100%;
+  min-height: 90px;
+  padding: 10px;
+  font-family: ui-monospace, Consolas, monospace;
+  resize: vertical;
+}
+
+.dm-page .dm-form--grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dm-page .dm-field--wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 960px) {
+  .dm-page .dm-cards--5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dm-page .dm-toolbar--activity,
+  .dm-page .dm-form--grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* TABS + IDLE REPORT */
+
+.dm-page .dm-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--card-bg);
+  align-self: flex-start;
+}
+
+.dm-page .dm-tab {
+  min-height: 38px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dm-page .dm-tab.active {
+  background: var(--theme-primary);
+  color: var(--theme-on-primary, #fff);
+}
+
+.dm-page .dm-cards--4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.dm-page .dm-toolbar--report {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.dm-page .dm-date {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 1200px) {
+  .dm-page .dm-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .dm-page .dm-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dm-page .dm-toolbar,
+  .dm-page .dm-toolbar--report {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dm-page .dm-cards--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .dm-page .dm-cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dm-spin {
+    animation: none;
+  }
+}

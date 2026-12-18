@@ -5,6 +5,7 @@
         View,
         Add,
         Edit,
-        Delete
+        Delete,
+        Access
     }
 }

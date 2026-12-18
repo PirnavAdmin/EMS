@@ -10,6 +10,15 @@ namespace EmployeeManagementSystem.Interfaces
             ClaimsPrincipal user,
             int moduleId,
             string permission);
+        Task<bool> HasModulePermission(
+
+    ClaimsPrincipal user,
+
+    string moduleName,
+
+    string permission
+
+);
 
         Task<bool> HasModuleAccessAsync(string employeeId, int moduleId); // varsha
 

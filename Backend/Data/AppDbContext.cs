@@ -3,6 +3,9 @@ using EmployeeManagementSystem.Models;
 using Microsoft.EntityFrameworkCore;
 
 using System.Collections.Generic;
+using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace EmployeeManagementSystem.Data
 
@@ -19,7 +22,21 @@ namespace EmployeeManagementSystem.Data
         {
 
         }
+        // Request-scoped employee restriction
+        private bool _restrictEmployees;
 
+        private List<string> _employeeRestriction = new();
+
+        public void RestrictToEmployees(IEnumerable<string> employeeIds)
+        {
+            _employeeRestriction = employeeIds
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            _restrictEmployees = true;
+        }
+
+        public bool IsEmployeeRestricted => _restrictEmployees;
         public DbSet<Register> Users { get; set; }
 
         public DbSet<Employee> Employees { get; set; }
@@ -127,9 +144,49 @@ namespace EmployeeManagementSystem.Data
         public DbSet<RolePermission> RolePermissions { get; set; }
         public DbSet<MonitoringSettings> MonitoringSettings { get; set; }
 
+
+
         public DbSet<EmployeeScreenshot> EmployeeScreenshots { get; set; }
         public DbSet<ProjectTeamMember> ProjectTeamMembers { get; set; }
         public DbSet<MonitoringLog> MonitoringLogs { get; set; }
+        public DbSet<EmployeeActivitySession> EmployeeActivitySessions
+
+        { get; set; } = null!;
+
+        public DbSet<EmployeeActivityDevice> EmployeeActivityDevices
+
+        { get; set; } = null!;
+
+        public DbSet<EmployeeActivityEnrollment> EmployeeActivityEnrollments
+
+        { get; set; } = null!;
+
+        public DbSet<EmployeeIdleSession> EmployeeIdleSessions
+
+        { get; set; } = null!;
+
+        public DbSet<EmployeeActivityInterval> EmployeeActivityIntervals
+
+        { get; set; } = null!;
+
+        public DbSet<ActivityApplication> ActivityApplications
+
+        { get; set; } = null!;
+
+        public DbSet<ActivityWorkFolder> ActivityWorkFolders
+
+        { get; set; } = null!;
+
+        public DbSet<ActivityClassificationSetting> ActivityClassificationSettings
+
+        { get; set; } = null!;
+
+        public DbSet<AttendanceMonitoringSession> AttendanceMonitoringSessions
+
+        { get; set; } = null!;
+
+
+
         public DbSet<EmployeeDocument> EmployeeDocuments { get; set; }
         public DbSet<BreakLog> BreakLogs { get; set; }
         public DbSet<WorkFromHomeRequest> WorkFromHomeRequests { get; set; }
@@ -282,6 +339,10 @@ namespace EmployeeManagementSystem.Data
         public DbSet<FaceVerificationSession> FaceVerificationSessions { get; set; }
         public DbSet<FaceVerificationLog> FaceVerificationLogs { get; set; }
 
+
+/// Changess
+
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
 
         {
@@ -379,6 +440,105 @@ namespace EmployeeManagementSystem.Data
 
             modelBuilder.Entity<MonitoringLog>()
                 .ToTable("MonitoringLogs");
+
+            modelBuilder.Entity<EmployeeActivitySession>()
+
+.ToTable("EmployeeActivitySessions");
+
+            modelBuilder.Entity<EmployeeActivitySession>()
+
+                .HasKey(x => x.ActivitySessionId);
+
+            modelBuilder.Entity<EmployeeActivitySession>()
+
+                .HasIndex(x => new { x.EmployeeId, x.CheckInTime });
+
+            modelBuilder.Entity<EmployeeActivityDevice>()
+
+    .ToTable("EmployeeActivityDevices");
+
+            modelBuilder.Entity<EmployeeActivityDevice>()
+
+                .HasKey(x => x.DeviceId);
+
+            modelBuilder.Entity<EmployeeActivityDevice>()
+
+                .HasIndex(x => x.EmployeeId)
+
+                .IsUnique();
+
+            modelBuilder.Entity<ActivityApplication>()
+
+                .ToTable("ActivityApplications");
+
+            modelBuilder.Entity<ActivityApplication>()
+
+                .HasKey(x => x.ApplicationId);
+
+            modelBuilder.Entity<ActivityWorkFolder>()
+
+                .ToTable("ActivityWorkFolders");
+
+            modelBuilder.Entity<ActivityWorkFolder>()
+
+                .HasKey(x => x.FolderId);
+
+            modelBuilder.Entity<ActivityClassificationSetting>()
+
+                .ToTable("ActivityClassificationSettings");
+
+            modelBuilder.Entity<ActivityClassificationSetting>()
+
+                .HasKey(x => x.SettingsId);
+
+            modelBuilder.Entity<AttendanceMonitoringSession>()
+
+                .ToTable("AttendanceMonitoringSessions");
+
+            modelBuilder.Entity<AttendanceMonitoringSession>()
+
+                .HasKey(x => x.SessionId);
+
+            modelBuilder.Entity<EmployeeActivityInterval>()
+
+                .ToTable("EmployeeActivityIntervals");
+
+            modelBuilder.Entity<EmployeeActivityInterval>()
+
+                .HasKey(x => x.IntervalId);
+
+            modelBuilder.Entity<EmployeeIdleSession>()
+
+                .ToTable("EmployeeIdleSessions");
+
+            modelBuilder.Entity<EmployeeIdleSession>()
+
+                .HasKey(x => x.IdleSessionId);
+
+            modelBuilder.Entity<EmployeeIdleSession>()
+
+                .Property(x => x.CreatedDate)
+
+                .ValueGeneratedOnAdd();
+
+            modelBuilder.Entity<EmployeeActivityEnrollment>()
+
+                .ToTable("EmployeeActivityEnrollments");
+
+            modelBuilder.Entity<EmployeeActivityEnrollment>()
+
+                .HasKey(x => x.EnrollmentId);
+
+            modelBuilder.Entity<EmployeeActivityEnrollment>()
+
+                .HasIndex(x => x.EnrollmentTokenHash)
+
+                .IsUnique();
+
+            modelBuilder.Entity<EmployeeActivityEnrollment>()
+
+                .HasIndex(x => x.EmployeeId);
+
             modelBuilder.Entity<PerformanceCycle>()
     .ToTable("PerformanceCycle");
             modelBuilder.Entity<ShiftMaster>().ToTable("shiftmaster");

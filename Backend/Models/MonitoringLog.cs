@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace EmployeeManagementSystem.Models
 {
@@ -7,11 +7,9 @@ namespace EmployeeManagementSystem.Models
         [Key]
         public int Id { get; set; }
 
-        public int? OrganizationId { get; set; }
+        public string EmployeeId { get; set; } = string.Empty;
 
-        public string EmployeeId { get; set; }
-
-        public string ActiveWindow { get; set; }
+        public string? ActiveWindow { get; set; }
 
         public int IdleMinutes { get; set; }
 

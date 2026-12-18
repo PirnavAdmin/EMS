@@ -129,7 +129,7 @@ namespace EmployeeManagementSystem.Helpers
 
                     claims: claims,
 
-                    expires: DateTime.UtcNow.AddHours(2),
+                    expires: DateTime.UtcNow.AddHours(365),
 
                     signingCredentials: creds);
 
@@ -186,7 +186,7 @@ namespace EmployeeManagementSystem.Helpers
 
                 claims: claims,
 
-                expires: DateTime.Now.AddHours(2),
+                expires: DateTime.Now.AddHours(365),
 
                 signingCredentials: creds);
 

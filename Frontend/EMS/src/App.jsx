@@ -1060,6 +1060,16 @@ const TemplateSettingsPage = lazyRoute("template-settings", () =>
 const AccessDenied = lazyRoute("access-denied", () => import("./Pages/AccessDenied"));
 
 const MainLayout = lazyRoute("main-layout", () => import("./MainLayout"));
+const ActivityMonitoring = lazyRoute(
+  "activity-monitoring",
+  () => import("./Monitoring/ActivityMonitoring")
+);
+ 
+const DeviceManagement = lazyRoute(
+  "device-management",
+  () => import("./Monitoring/DeviceManagement")
+);
+ 
 
 /* ================= ROUTES ================= */
 
@@ -1253,6 +1263,7 @@ function App() {
                   </RoleRoute>
                 }
               />
+
 
               <Route
                 path="/admin/dashboard"
@@ -1706,6 +1717,23 @@ function App() {
                   </PermissionRoute>
                 }
               />
+              <Route
+  path="/activity-monitoring"
+  element={
+    <PermissionRoute module="Monitoring">
+      <ActivityMonitoring />
+    </PermissionRoute>
+  }
+/>
+            <Route
+              path="/device-management"
+              element={
+                <PermissionRoute module="Device Management">
+                  <DeviceManagement />
+                </PermissionRoute>
+              }
+            />
+ 
 
               <Route
                 path="/offer-letters"

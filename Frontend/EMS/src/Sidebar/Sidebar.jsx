@@ -851,6 +851,7 @@ import {
   FaCalendarAlt,
   FaShieldAlt,
   FaLaptop,
+  FaDesktop,
   FaCalendarMinus,
   FaBell,
   FaFileSignature,
@@ -1165,6 +1166,20 @@ const STATIC_MENUS_AFTER_DROPDOWNS = [
     label: "Employee Leave",
     permission: "User Leave Management"
   },
+    {
+  to: "/activity-monitoring",
+  icon: FaLaptop,
+  label: "Activity Monitoring",
+  permission: "Monitoring"
+},
+ 
+  {
+    to: "/device-management",
+    icon: FaDesktop,
+    label: "Device Management",
+    permission: "Device Management"
+  },
+ 
   // {
   //   to: "/notifications",
   //   icon: FaBell,

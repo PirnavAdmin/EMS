@@ -40,4 +40,19 @@ namespace EmployeeManagementSystem.Constants
         public const int AllTickets = 72;
         public const int MyTickets = 73;
     }
+
+
+
+
+    public static class ModuleNames
+
+    {
+
+        public const string DeviceManagement = "Device Management";
+
+        public const string Monitoring = "Monitoring";
+
+    }
+
+
 }
