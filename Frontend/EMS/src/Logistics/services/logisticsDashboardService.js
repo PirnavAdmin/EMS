@@ -1,6 +1,8 @@
 import axiosInstance from "../../api/axiosInstance";
-import API from "../api/logisticsDashboardEndpoints";
+import { API as ENDPOINTS } from "../../api/endpoints";
 import { createDashboardReportClient } from "./logisticsDashboardReports";
+
+const API = ENDPOINTS.LOGISTICS.LEGACY_DASHBOARD;
 
 const ensureSuccess = (body) => {
   if (body?.success === false) throw new Error(body.message || "The Logistics Dashboard request failed.");

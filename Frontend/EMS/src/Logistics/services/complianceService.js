@@ -1,6 +1,7 @@
 import axiosInstance from "../../api/axiosInstance";
 import { extractCollection } from "../../utils/collections";
-import LOGISTICS_API from "../api/logisticsEndpoints";
+import { API } from "../../api/endpoints";
+const LOGISTICS_API = API.LOGISTICS;
 
 const complianceService = {
   getTemplates: async () => extractCollection((await axiosInstance.get(LOGISTICS_API.COMPLIANCE.TEMPLATES.LIST, { skipCache: true })).data),

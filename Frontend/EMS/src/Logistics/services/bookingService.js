@@ -1,4 +1,5 @@
-import LOGISTICS_API from "../api/logisticsEndpoints";
+import { API } from "../../api/endpoints";
+const LOGISTICS_API = API.LOGISTICS;
 import { extractCollection } from "../../utils/collections";
 import {
   logisticsDelete,

@@ -1,5 +1,7 @@
 import axiosInstance from "../../api/axiosInstance";
-import API from "../api/logisticsBillingEndpoints";
+import { API as ENDPOINTS } from "../../api/endpoints";
+
+const API = ENDPOINTS.LOGISTICS.BILLING;
 
 const responseData = async (promise) => {
   const data = (await promise).data;

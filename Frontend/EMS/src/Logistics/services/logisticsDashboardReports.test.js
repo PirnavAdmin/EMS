@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import API from "../api/logisticsDashboardEndpoints.js";
+import { API as ENDPOINTS } from "../../api/endpoints.js";
+
+const API = ENDPOINTS.LOGISTICS.LEGACY_DASHBOARD;
 import {
   buildDashboardReportParams,
   canRunDashboardReport,

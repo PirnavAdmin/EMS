@@ -1,5 +1,7 @@
 import axiosInstance from "../../api/axiosInstance";
-import API from "../api/logisticsExpensesSettlementsEndpoints";
+import { API as ENDPOINTS } from "../../api/endpoints";
+
+const API = ENDPOINTS.LOGISTICS.EXPENSES_SETTLEMENTS;
 
 const unwrapResponse = (response) => {
   const data = response.data;

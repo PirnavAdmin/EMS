@@ -1,6 +1,7 @@
 import axiosInstance from "../../api/axiosInstance";
 import { extractCollection } from "../../utils/collections";
-import LOGISTICS_API from "../api/logisticsEndpoints";
+import { API } from "../../api/endpoints";
+const LOGISTICS_API = API.LOGISTICS;
 
 const fleetService = {
   getVehicles: async (status = "") => {
