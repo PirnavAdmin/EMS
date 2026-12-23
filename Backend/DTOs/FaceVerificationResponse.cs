@@ -5,6 +5,11 @@ namespace EmployeeManagementSystem.DTOs
     public class FaceStatusResponseDto
     {
         public bool IsRegistered { get; set; }
+
+        // True when at least one Admin in the organization
+        // has enabled Module 81 (Face Identity).
+        public bool IsFaceVerificationRequired { get; set; }
+
         public string Status { get; set; } = "Pending";
         public DateTime? ConsentAcceptedAt { get; set; }
         public string? ConsentVersion { get; set; }
@@ -18,7 +23,6 @@ namespace EmployeeManagementSystem.DTOs
         public bool IsRevoked { get; set; }
         public string? Message { get; set; }
     }
-
     public class FaceLivenessCredentialsDto
     {
         public string AccessKeyId { get; set; } = string.Empty;

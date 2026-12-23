@@ -66,23 +66,38 @@ namespace EmployeeManagementSystem.Services
         }
 
         public async Task<FaceStatusResponseDto> GetStatusAsync(
-            ClaimsPrincipal user,
-            CancellationToken cancellationToken = default)
+       ClaimsPrincipal user,
+       CancellationToken cancellationToken = default)
         {
             await _schemaInitializer.EnsureSchemaAsync(cancellationToken);
 
             var (employee, orgId) = await FaceRecognitionContextHelper
                 .RequireAuthenticatedEmployeeAsync(_context, user, cancellationToken);
 
+            // Module 81: Organization-wide Face Identity attendance enforcement.
+            const int faceIdentityModuleId = 81;
+
+            var isFaceVerificationRequired = await (
+                from permission in _context.AdminPermissions.AsNoTracking()
+                join admin in _context.Admins.AsNoTracking()
+                    on permission.AdminId equals admin.Id
+                where admin.OrganizationId == orgId
+                      && permission.ModuleId == faceIdentityModuleId
+                      && permission.CanAccess
+                select permission.AdminId
+            ).AnyAsync(cancellationToken);
+
             var profile = await _context.EmployeeFaceProfiles
                 .AsNoTracking()
                 .FirstOrDefaultAsync(
-                    p => p.EmployeeId == employee.Employee_Id && p.OrganizationId == orgId,
+                    p => p.EmployeeId == employee.Employee_Id
+                         && p.OrganizationId == orgId,
                     cancellationToken);
 
-            return MapStatusDto(profile);
+            return MapStatusDto(
+                profile,
+                isFaceVerificationRequired: isFaceVerificationRequired);
         }
-
         public async Task<FaceStatusResponseDto> RegisterAsync(
             ClaimsPrincipal user,
             FaceRegistrationRequest request,
@@ -361,7 +376,46 @@ namespace EmployeeManagementSystem.Services
             }
 
             var dbSw = Stopwatch.StartNew();
-            await _context.SaveChangesAsync(cancellationToken);
+
+            var connection = _context.Database.GetDbConnection();
+
+            await _context.Database.OpenConnectionAsync(cancellationToken);
+
+            string databaseName;
+            string serverName;
+
+            try
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "SELECT DATABASE(), @@hostname";
+
+                using var reader = await command.ExecuteReaderAsync(cancellationToken);
+
+                await reader.ReadAsync(cancellationToken);
+
+                databaseName = reader.IsDBNull(0) ? "NULL" : reader.GetString(0);
+                serverName = reader.IsDBNull(1) ? "NULL" : reader.GetString(1);
+            }
+            finally
+            {
+                await _context.Database.CloseConnectionAsync();
+            }
+
+            _logger.LogWarning(
+                "FACE REGISTRATION DB CHECK: EmployeeId={EmployeeId}, OrganizationId={OrganizationId}, Database={Database}, Server={Server}",
+                employee.Employee_Id,
+                orgId,
+                databaseName,
+                serverName);
+
+            var savedEntries = await _context.SaveChangesAsync(cancellationToken);
+
+            _logger.LogWarning(
+                "FACE REGISTRATION SAVE CHECK: EmployeeId={EmployeeId}, Database={Database}, SavedEntries={SavedEntries}",
+                employee.Employee_Id,
+                databaseName,
+                savedEntries);
+
             dbSw.Stop();
             dbSaveMs = dbSw.ElapsedMilliseconds;
 
@@ -1549,13 +1603,17 @@ namespace EmployeeManagementSystem.Services
             }
         }
 
-        private static FaceStatusResponseDto MapStatusDto(EmployeeFaceProfile? profile, string? message = null)
+        private static FaceStatusResponseDto MapStatusDto(
+            EmployeeFaceProfile? profile,
+            string? message = null,
+            bool isFaceVerificationRequired = false)
         {
             if (profile == null)
             {
                 return new FaceStatusResponseDto
                 {
                     IsRegistered = false,
+                    IsFaceVerificationRequired = isFaceVerificationRequired,
                     Status = "Pending",
                     RequiresRegistration = true,
                     RequiresReRegistration = false,
@@ -1574,6 +1632,7 @@ namespace EmployeeManagementSystem.Services
                 ConsentAcceptedAt = profile.ConsentAcceptedAt,
                 ConsentVersion = profile.ConsentVersion,
                 RegisteredAt = profile.RegisteredAt,
+                IsFaceVerificationRequired = isFaceVerificationRequired,
                 LastVerifiedAt = profile.LastVerifiedAt,
                 FailureCount = profile.FailureCount,
                 AllowAlternativeAttendance = profile.AllowAlternativeAttendance,

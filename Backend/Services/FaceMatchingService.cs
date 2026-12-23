@@ -9,6 +9,7 @@ using Amazon.Rekognition;
 using Amazon.Rekognition.Model;
 using Amazon.S3;
 using Amazon.S3.Model;
+using Amazon.Runtime;
 using EmployeeManagementSystem.Interfaces;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
@@ -335,15 +336,35 @@ namespace EmployeeManagementSystem.Services
                     UserMessage = "Face verification timed out. Please check your connection and try again."
                 };
             }
-            catch (Exception ex) when (ex is AmazonRekognitionException or AmazonS3Exception or HttpRequestException)
+            catch (AmazonServiceException ex)
             {
-                _logger.LogError(ex, "AWS Rekognition/S3 error during face matching.");
+                _logger.LogError(
+                    ex,
+                    "AWS FACE MATCHING FAILURE. ErrorCode={ErrorCode}, StatusCode={StatusCode}, RequestId={RequestId}, Message={Message}",
+                    ex.ErrorCode,
+                    ex.StatusCode,
+                    ex.RequestId,
+                    ex.Message);
+
                 return new FaceMatchResult
                 {
                     IsMatch = false,
                     MatchStatus = "Error",
                     Threshold = threshold,
                     FailureReason = "AWS_SERVICE_UNAVAILABLE",
+                    UserMessage = "Face verification service is temporarily unavailable. Please try again shortly."
+                };
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, "HTTP/network failure during face matching.");
+
+                return new FaceMatchResult
+                {
+                    IsMatch = false,
+                    MatchStatus = "Error",
+                    Threshold = threshold,
+                    FailureReason = "NETWORK_ERROR",
                     UserMessage = "Face verification service is temporarily unavailable. Please try again shortly."
                 };
             }
@@ -408,15 +429,35 @@ namespace EmployeeManagementSystem.Services
                     UserMessage = "Face verification timed out. Please check your connection and try again."
                 };
             }
-            catch (Exception ex) when (ex is AmazonRekognitionException or AmazonS3Exception or HttpRequestException)
+            catch (AmazonServiceException ex)
             {
-                _logger.LogError(ex, "AWS Rekognition/S3 error during face matching.");
+                _logger.LogError(
+                    ex,
+                    "AWS FACE MATCHING FAILURE. ErrorCode={ErrorCode}, StatusCode={StatusCode}, RequestId={RequestId}, Message={Message}",
+                    ex.ErrorCode,
+                    ex.StatusCode,
+                    ex.RequestId,
+                    ex.Message);
+
                 return new FaceMatchResult
                 {
                     IsMatch = false,
                     MatchStatus = "Error",
                     Threshold = threshold,
                     FailureReason = "AWS_SERVICE_UNAVAILABLE",
+                    UserMessage = "Face verification service is temporarily unavailable. Please try again shortly."
+                };
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, "HTTP/network failure during face matching.");
+
+                return new FaceMatchResult
+                {
+                    IsMatch = false,
+                    MatchStatus = "Error",
+                    Threshold = threshold,
+                    FailureReason = "NETWORK_ERROR",
                     UserMessage = "Face verification service is temporarily unavailable. Please try again shortly."
                 };
             }
@@ -449,18 +490,37 @@ namespace EmployeeManagementSystem.Services
                 }
 
                 var swCompare = Stopwatch.StartNew();
+
                 using var sourceStream = new MemoryStream(sourceBytes);
                 using var targetStream = new MemoryStream(targetBytes);
 
-                var compareResponse = await _rekognitionClient.CompareFacesAsync(
-                    new CompareFacesRequest
-                    {
-                        SourceImage = new Image { Bytes = sourceStream },
-                        TargetImage = new Image { Bytes = targetStream },
-                        SimilarityThreshold = 0f,
-                        QualityFilter = QualityFilter.AUTO
-                    },
-                    cancellationToken);
+                CompareFacesResponse compareResponse;
+
+                try
+                {
+                    compareResponse = await _rekognitionClient.CompareFacesAsync(
+                        new CompareFacesRequest
+                        {
+                            SourceImage = new Image { Bytes = sourceStream },
+                            TargetImage = new Image { Bytes = targetStream },
+                            SimilarityThreshold = 0f,
+                            QualityFilter = QualityFilter.AUTO
+                        },
+                        cancellationToken);
+                }
+                catch (AmazonServiceException ex)
+                {
+                    _logger.LogError(
+                        ex,
+                        "REKOGNITION COMPARE FACES FAILED. ErrorCode={ErrorCode}, StatusCode={StatusCode}, RequestId={RequestId}, Message={Message}",
+                        ex.ErrorCode,
+                        ex.StatusCode,
+                        ex.RequestId,
+                        ex.Message);
+
+                    throw;
+                }
+
                 swCompare.Stop();
 
                 _logger.LogInformation(

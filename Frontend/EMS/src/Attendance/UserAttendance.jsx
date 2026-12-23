@@ -358,29 +358,36 @@ function UserAttendance() {
     }
   };
 
-  const loadFaceStatus = async (force = false) => {
-    try {
-      setFaceStatusLoading(true);
-      const res = await getFaceStatus({ force });
-      const data = res?.data || null;
-      setFaceStatus(data);
-      if (data && !data.allowAlternativeAttendance && !data.isRevoked) {
-        preloadFaceLandmarker();
-      }
-    } catch (error) {
-      setFaceStatus(null);
-      if (error?.response?.status && error.response.status !== 403) {
-        toastWarning(
-          getFaceRecognitionErrorMessage(
-            error,
-            "Unable to load face registration status."
-          )
-        );
-      }
-    } finally {
-      setFaceStatusLoading(false);
+ const loadFaceStatus = async (force = false) => {
+  try {
+    setFaceStatusLoading(true);
+
+    const res = await getFaceStatus({ force });
+    const data = res?.data || null;
+
+    setFaceStatus(data);
+
+    if (
+      data?.isFaceVerificationRequired === true &&
+      !data.isRevoked
+    ) {
+      preloadFaceLandmarker();
     }
-  };
+  } catch (error) {
+    setFaceStatus(null);
+
+    if (error?.response?.status && error.response.status !== 403) {
+      toastWarning(
+        getFaceRecognitionErrorMessage(
+          error,
+          "Unable to load face registration status."
+        )
+      );
+    }
+  } finally {
+    setFaceStatusLoading(false);
+  }
+};
 
   useEffect(() => {
     loadFaceStatus(true);
@@ -441,53 +448,73 @@ function UserAttendance() {
   };
   // -------------------------------------------------------------------------
 
-  const handleCheckIn = useCallback(() => {
-    if (selfieAction || faceVerifyAction || showFaceRegistration || checkInLoading || checkOutLoading) {
-      return;
-    }
 
-    if (weeklyOffToday) {
-      toastWarning("Today is your Weekly Off Day. Attendance actions are unavailable.");
-      return;
-    }
+const handleCheckIn = useCallback(() => {
+  if (
+    selfieAction ||
+    faceVerifyAction ||
+    showFaceRegistration ||
+    checkInLoading ||
+    checkOutLoading ||
+    faceStatusLoading
+  ) {
+    return;
+  }
 
-    if (checkedIn) {
-      toastWarning("Already checked in");
-      return;
-    }
+  if (weeklyOffToday) {
+    toastWarning("Today is your Weekly Off Day. Attendance actions are unavailable.");
+    return;
+  }
 
-    if (faceStatus?.isRevoked) {
-      toastError("Your face profile has been revoked. Please contact HR/Admin.");
-      return;
-    }
+  if (checkedIn) {
+    toastWarning("Already checked in");
+    return;
+  }
 
-    if (faceStatus?.allowAlternativeAttendance) {
-      perfSessionRef.current = createAttendancePerfSession("checkIn");
-      prefetchReliableLocation();
-      setSelfieAction("checkIn");
-      return;
-    }
+  // Do not guess the organization's face-verification setting.
+  if (typeof faceStatus?.isFaceVerificationRequired !== "boolean") {
+    toastError("Unable to determine your organization's attendance verification settings. Please try again.");
+    return;
+  }
 
-    if (!faceStatus?.isRegistered) {
-      toastWarning("Please complete face registration before checking in.");
-      setShowFaceRegistration(true);
-      return;
-    }
+  const faceRequired = faceStatus.isFaceVerificationRequired;
 
-    perfSessionRef.current = createAttendancePerfSession("checkIn");
-    // Start GPS acquisition concurrently with camera, face detection, and double blink.
-    prefetchReliableLocation();
-    setFaceVerifyAction("checkIn");
-  }, [
-    selfieAction,
-    faceVerifyAction,
-    showFaceRegistration,
-    checkInLoading,
-    checkOutLoading,
-    weeklyOffToday,
-    checkedIn,
-    faceStatus,
-  ]);
+  // Module 81 disabled: use normal selfie + GPS attendance.
+ // Module 81 disabled: use normal selfie + GPS attendance.
+if (!faceRequired) {
+  perfSessionRef.current = createAttendancePerfSession("checkIn");
+  prefetchReliableLocation();
+  void submitCheckIn(null, null);
+  return;
+}
+
+  // Module 81 enabled: enforce face verification.
+  if (faceStatus.isRevoked) {
+    toastError("Your face profile has been revoked. Please contact HR/Admin.");
+    return;
+  }
+
+  if (!faceStatus.isRegistered || faceStatus.requiresReRegistration) {
+    toastWarning("Please complete face registration before checking in.");
+    setShowFaceRegistration(true);
+    return;
+  }
+
+  perfSessionRef.current = createAttendancePerfSession("checkIn");
+  prefetchReliableLocation();
+  setFaceVerifyAction("checkIn");
+}, [
+  selfieAction,
+  faceVerifyAction,
+  showFaceRegistration,
+  checkInLoading,
+  checkOutLoading,
+  faceStatusLoading,
+  weeklyOffToday,
+  checkedIn,
+  faceStatus,
+]);
+
 
   const submitCheckIn = useCallback(async (selfie, verificationId = null) => {
     if (attendanceSubmitRef.current) {
@@ -552,53 +579,71 @@ function UserAttendance() {
   }, [viewType]);
 
   // --- HANDLE CHECKOUT WITH RELIABLE GEOLOCATION ---
-  const handleCheckOut = useCallback(() => {
-    if (selfieAction || faceVerifyAction || showFaceRegistration || checkInLoading || checkOutLoading) {
-      return;
-    }
+ 
+const handleCheckOut = useCallback(() => {
+  if (
+    selfieAction ||
+    faceVerifyAction ||
+    showFaceRegistration ||
+    checkInLoading ||
+    checkOutLoading ||
+    faceStatusLoading
+  ) {
+    return;
+  }
 
-    if (weeklyOffToday) {
-      toastWarning("Today is your Weekly Off Day. Attendance actions are unavailable.");
-      return;
-    }
+  if (weeklyOffToday) {
+    toastWarning("Today is your Weekly Off Day. Attendance actions are unavailable.");
+    return;
+  }
 
-    if (!checkedIn || checkedOut) {
-      return;
-    }
+  if (!checkedIn || checkedOut) {
+    return;
+  }
 
-    if (faceStatus?.isRevoked) {
-      toastError("Your face profile has been revoked. Please contact HR/Admin.");
-      return;
-    }
+  if (typeof faceStatus?.isFaceVerificationRequired !== "boolean") {
+    toastError("Unable to determine your organization's attendance verification settings. Please try again.");
+    return;
+  }
 
-    if (faceStatus?.allowAlternativeAttendance) {
-      perfSessionRef.current = createAttendancePerfSession("checkOut");
-      prefetchReliableLocation();
-      setSelfieAction("checkOut");
-      return;
-    }
+  const faceRequired = faceStatus.isFaceVerificationRequired;
 
-    if (!faceStatus?.isRegistered) {
-      toastWarning("Please complete face registration before checking out.");
-      setShowFaceRegistration(true);
-      return;
-    }
+  // Module 81 disabled: normal selfie + GPS checkout.
+  // Module 81 disabled: direct GPS-only check-out.
+if (!faceRequired) {
+  perfSessionRef.current = createAttendancePerfSession("checkOut");
+  prefetchReliableLocation();
+  void submitCheckOut(null, null);
+  return;
+}
 
-    perfSessionRef.current = createAttendancePerfSession("checkOut");
-    // Start GPS acquisition concurrently with camera, face detection, and double blink.
-    prefetchReliableLocation();
-    setFaceVerifyAction("checkOut");
-  }, [
-    selfieAction,
-    faceVerifyAction,
-    showFaceRegistration,
-    checkInLoading,
-    checkOutLoading,
-    weeklyOffToday,
-    checkedIn,
-    checkedOut,
-    faceStatus,
-  ]);
+  // Module 81 enabled: enforce face verification.
+  if (faceStatus.isRevoked) {
+    toastError("Your face profile has been revoked. Please contact HR/Admin.");
+    return;
+  }
+
+  if (!faceStatus.isRegistered || faceStatus.requiresReRegistration) {
+    toastWarning("Please complete face registration before checking out.");
+    setShowFaceRegistration(true);
+    return;
+  }
+
+  perfSessionRef.current = createAttendancePerfSession("checkOut");
+  prefetchReliableLocation();
+  setFaceVerifyAction("checkOut");
+}, [
+  selfieAction,
+  faceVerifyAction,
+  showFaceRegistration,
+  checkInLoading,
+  checkOutLoading,
+  faceStatusLoading,
+  weeklyOffToday,
+  checkedIn,
+  checkedOut,
+  faceStatus,
+]);
 
   const submitCheckOut = useCallback(async (selfie, verificationId = null) => {
     if (attendanceSubmitRef.current) {
@@ -933,53 +978,60 @@ function UserAttendance() {
 
           <h1>{formattedDate}</h1>
 
-          {!faceStatusLoading && faceStatus && (
-            <div
-              className={`face-attendance-banner ${
-                faceStatus.isRevoked
-                  ? "revoked"
-                  : faceStatus.isRegistered || faceStatus.allowAlternativeAttendance
-                    ? "registered"
-                    : "warning"
-              }`}
-            >
-              <div className="face-banner-copy">
-                <strong>
-                  <FaUserShield style={{ marginRight: 6 }} aria-hidden="true" />
-                  {faceStatus.isRevoked
-                    ? "Face Profile Revoked"
-                    : faceStatus.allowAlternativeAttendance
-                      ? "Alternative Attendance Enabled"
-                      : faceStatus.isRegistered
-                        ? "Face Verification Active"
-                        : faceStatus.requiresReRegistration
-                          ? "Face Re-Registration Required"
-                          : "Face Registration Required"}
-                </strong>
-                <span>
-                  {faceStatus.isRevoked
-                    ? "Contact HR or Admin to restore or re-register your biometric profile."
-                    : faceStatus.allowAlternativeAttendance
-                      ? "HR/Admin approved standard selfie + GPS attendance for your account."
-                      : faceStatus.isRegistered
-                        ? "Double-blink and 1:1 face matching are enabled for attendance."
-                        : "Register your face once before checking in or checking out."}
-                </span>
-              </div>
+    {!faceStatusLoading &&
+  faceStatus?.isFaceVerificationRequired === true && (
+    <div
+      className={`face-attendance-banner ${
+        faceStatus.isRevoked
+          ? "revoked"
+          : faceStatus.isRegistered &&
+            !faceStatus.requiresReRegistration
+            ? "registered"
+            : "warning"
+      }`}
+    >
+      <div className="face-banner-copy">
+        <strong>
+          <FaUserShield
+            style={{ marginRight: 6 }}
+            aria-hidden="true"
+          />
 
-              {!faceStatus.isRevoked &&
-                !faceStatus.allowAlternativeAttendance &&
-                !faceStatus.isRegistered && (
-                  <button
-                    type="button"
-                    className="face-btn-primary"
-                    onClick={() => setShowFaceRegistration(true)}
-                  >
-                    {faceStatus.requiresReRegistration ? "Re-Register Face" : "Register Face"}
-                  </button>
-                )}
-            </div>
-          )}
+          {faceStatus.isRevoked
+            ? "Face Profile Revoked"
+            : faceStatus.requiresReRegistration
+              ? "Face Re-Registration Required"
+              : faceStatus.isRegistered
+                ? "Face Verification Active"
+                : "Face Registration Required"}
+        </strong>
+
+        <span>
+          {faceStatus.isRevoked
+            ? "Contact HR or Admin to restore your biometric profile."
+            : faceStatus.requiresReRegistration
+              ? "Please complete face re-registration before marking attendance."
+              : faceStatus.isRegistered
+                ? "Double-blink and face matching are mandatory for attendance."
+                : "Register your face before checking in or checking out."}
+        </span>
+      </div>
+
+      {!faceStatus.isRevoked &&
+        (!faceStatus.isRegistered ||
+          faceStatus.requiresReRegistration) && (
+          <button
+            type="button"
+            className="face-btn-primary"
+            onClick={() => setShowFaceRegistration(true)}
+          >
+            {faceStatus.requiresReRegistration
+              ? "Re-Register Face"
+              : "Register Face"}
+          </button>
+        )}
+    </div>
+  )}
 
 
 
@@ -995,16 +1047,21 @@ function UserAttendance() {
                 textDecoration: "none"
               }}
               disabled={
-              checkedIn ||
-              weeklyOffToday ||
-              selfieAction ||
-              faceVerifyAction ||
-              showFaceRegistration ||
-              faceStatus?.isRevoked ||
-              checkInLoading ||
-              checkOutLoading ||
-              reasonSubmitting
-              }>
+  faceStatusLoading ||
+  typeof faceStatus?.isFaceVerificationRequired !== "boolean" ||
+  checkedIn ||
+  weeklyOffToday ||
+  !!selfieAction ||
+  !!faceVerifyAction ||
+  showFaceRegistration ||
+  (
+    faceStatus?.isFaceVerificationRequired === true &&
+    faceStatus?.isRevoked
+  ) ||
+  checkInLoading ||
+  checkOutLoading ||
+  reasonSubmitting
+}>
               
 
               <FaSignInAlt />
@@ -1029,17 +1086,22 @@ function UserAttendance() {
                 textDecoration: "none"
               }}
               disabled={
-              !checkedIn ||
-              weeklyOffToday ||
-              checkedOut ||
-              selfieAction ||
-              faceVerifyAction ||
-              showFaceRegistration ||
-              faceStatus?.isRevoked ||
-              checkInLoading ||
-              checkOutLoading ||
-              reasonSubmitting
-              }
+  faceStatusLoading ||
+  typeof faceStatus?.isFaceVerificationRequired !== "boolean" ||
+  !checkedIn ||
+  weeklyOffToday ||
+  checkedOut ||
+  !!selfieAction ||
+  !!faceVerifyAction ||
+  showFaceRegistration ||
+  (
+    faceStatus?.isFaceVerificationRequired === true &&
+    faceStatus?.isRevoked
+  ) ||
+  checkInLoading ||
+  checkOutLoading ||
+  reasonSubmitting
+}
               title="">
               
 

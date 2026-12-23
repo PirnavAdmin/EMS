@@ -488,26 +488,32 @@ namespace EmployeeManagementSystem.Services
         }
 
         public async Task<AttendanceTicketValidationResult> ValidateTicketForAttendanceAsync(
-            Employee employee,
-            int organizationId,
-            Guid? verificationId,
-            string? fallbackToken,
-            string attendanceType,
-            bool extendForCheckoutContinuation = false,
-            CancellationToken cancellationToken = default)
+        Employee employee,
+        int organizationId,
+        Guid? verificationId,
+        string? fallbackToken,
+        string attendanceType,
+        bool extendForCheckoutContinuation = false,
+        CancellationToken cancellationToken = default,
+        bool forceRequireFace = false)
         {
             await _schemaInitializer.EnsureSchemaAsync(cancellationToken);
 
             var normalizedType = FaceRecognitionContextHelper.NormalizeAttendanceType(attendanceType);
-            var requireFace = !string.Equals(_configuration["FaceVerification:RequireFaceVerificationForAttendance"], "false", StringComparison.OrdinalIgnoreCase);
-
+            var requireFace = forceRequireFace ||
+                !string.Equals(
+                    _configuration["FaceVerification:RequireFaceVerificationForAttendance"],
+                    "false",
+                    StringComparison.OrdinalIgnoreCase);
             var profile = await _context.EmployeeFaceProfiles
                 .AsNoTracking()
                 .FirstOrDefaultAsync(
                     p => p.EmployeeId == employee.Employee_Id && p.OrganizationId == organizationId,
                     cancellationToken);
 
-            if (profile != null && profile.AllowAlternativeAttendance)
+            if (!forceRequireFace &&
+                profile != null &&
+                profile.AllowAlternativeAttendance)
             {
                 await _faceAuditService.LogVerificationAttemptAsync(
                     employee.Employee_Id,

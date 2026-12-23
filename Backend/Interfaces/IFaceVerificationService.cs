@@ -25,13 +25,14 @@ namespace EmployeeManagementSystem.Interfaces
             CancellationToken cancellationToken = default);
 
         Task<AttendanceTicketValidationResult> ValidateTicketForAttendanceAsync(
-            Employee employee,
-            int organizationId,
-            Guid? verificationId,
-            string? fallbackToken,
-            string attendanceType,
-            bool extendForCheckoutContinuation = false,
-            CancellationToken cancellationToken = default);
+             Employee employee,
+    int organizationId,
+    Guid? verificationId,
+    string? fallbackToken,
+    string attendanceType,
+    bool extendForCheckoutContinuation = false,
+    CancellationToken cancellationToken = default,
+    bool forceRequireFace = false);
 
         Task<bool> ConsumeTicketAtomicallyAsync(
             Guid verificationSessionId,

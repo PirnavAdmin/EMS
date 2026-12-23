@@ -73,6 +73,7 @@ namespace EmployeeManagementSystem.Services
             }
         }
 
+
         private readonly AppDbContext _context;
 
         private readonly IAdminNotificationService _notificationService;
@@ -117,7 +118,26 @@ namespace EmployeeManagementSystem.Services
                 response.Headers["X-Server-Timing-Ms"] = totalMs.ToString();
             }
         }
+        private async Task<bool> IsFaceIdentityEnabledForOrganizationAsync(int organizationId)
+        {
+            if (organizationId <= 0)
+            {
+                throw new InvalidOperationException(
+                    "Unable to determine the employee's organization. Face attendance settings cannot be verified.");
+            }
 
+            const int faceIdentityModuleId = 81;
+
+            return await (
+                from permission in _context.AdminPermissions.AsNoTracking()
+                join admin in _context.Admins.AsNoTracking()
+                    on permission.AdminId equals admin.Id
+                where admin.OrganizationId == organizationId
+                      && permission.ModuleId == faceIdentityModuleId
+                      && permission.CanAccess
+                select permission.AdminId
+            ).AnyAsync();
+        }
         private sealed class ByteArrayFormFile : IFormFile
         {
             private readonly byte[] _bytes;
@@ -459,12 +479,32 @@ namespace EmployeeManagementSystem.Services
             var orgId = emp.OrganizationId ?? CurrentUserHelper.GetOrganizationId(user) ?? 0;
 
             stepSw.Restart();
-            var ticketResult = await _faceVerificationService.ValidateTicketForAttendanceAsync(
-                emp,
-                orgId,
-                dto?.VerificationId,
-                dto?.LivenessVerificationToken,
-                "CheckIn");
+
+            AttendanceTicketValidationResult ticketResult;
+
+            var faceIdentityEnabled =
+                await IsFaceIdentityEnabledForOrganizationAsync(orgId);
+
+            if (faceIdentityEnabled)
+            {
+                ticketResult = await _faceVerificationService.ValidateTicketForAttendanceAsync(
+      emp,
+      orgId,
+      dto?.VerificationId,
+      dto?.LivenessVerificationToken,
+      "CheckIn",
+      forceRequireFace: true);
+            }
+            else
+            {
+                ticketResult = new AttendanceTicketValidationResult
+                {
+                    IsAllowed = true,
+                    UsedAlternativeProcedure = true,
+                    StatusCode = 200
+                };
+            }
+
             stepSw.Stop();
             faceSessionValidationMs = stepSw.ElapsedMilliseconds;
 
@@ -479,11 +519,21 @@ namespace EmployeeManagementSystem.Services
                 };
             }
 
-            if (dto == null || ((dto.Selfie == null || dto.Selfie.Length == 0) && string.IsNullOrWhiteSpace(ticketResult.ReferenceImageKey)))
+            if (dto == null)
             {
                 return new BadRequestObjectResult(new
                 {
-                    message = "Selfie is required for check-in."
+                    message = "Check-in payload is required."
+                });
+            }
+
+            if (faceIdentityEnabled &&
+                (dto.Selfie == null || dto.Selfie.Length == 0) &&
+                string.IsNullOrWhiteSpace(ticketResult.ReferenceImageKey))
+            {
+                return new BadRequestObjectResult(new
+                {
+                    message = "Selfie is required for face verification."
                 });
             }
 
@@ -616,26 +666,34 @@ namespace EmployeeManagementSystem.Services
                 employeeName = emp.Email ?? "Employee";
             }
 
-            var s3Sw = Stopwatch.StartNew();
-            string? selfieKey = await StoreAttendanceSelfieAsync(
-                dto.Selfie,
-                ticketResult,
-                emp.OrganizationId,
-                emp.Employee_Id,
-                "checkinimage",
-                "checkin-verified.jpg");
-            s3Sw.Stop();
-            s3UploadMs = s3Sw.ElapsedMilliseconds;
+            string? selfieKey = null;
+            DateTime? selfieCapturedAt = null;
 
-            if (string.IsNullOrWhiteSpace(selfieKey))
+            if (faceIdentityEnabled)
             {
-                return new BadRequestObjectResult(new
-                {
-                    message = "Selfie is required for check-in."
-                });
-            }
+                var s3Sw = Stopwatch.StartNew();
 
-            DateTime selfieCapturedAt = DateTime.UtcNow;
+                selfieKey = await StoreAttendanceSelfieAsync(
+                    dto.Selfie,
+                    ticketResult,
+                    emp.OrganizationId,
+                    emp.Employee_Id,
+                    "checkinimage",
+                    "checkin-verified.jpg");
+
+                s3Sw.Stop();
+                s3UploadMs = s3Sw.ElapsedMilliseconds;
+
+                if (string.IsNullOrWhiteSpace(selfieKey))
+                {
+                    return new BadRequestObjectResult(new
+                    {
+                        message = "Verified face image could not be stored."
+                    });
+                }
+
+                selfieCapturedAt = DateTime.UtcNow;
+            }
             int? existingAttendanceId = existing?.Id;
 
             var txSw = Stopwatch.StartNew();
@@ -703,8 +761,8 @@ namespace EmployeeManagementSystem.Services
                                     Message = "Check-in successful",
                                     CheckInTime = ConvertToIST(duplicateAttendance.Check_In.Value).ToString("hh:mm:ss tt"),
                                     Status = duplicateAttendance.Status,
-                                    SelfieUploaded = true,
-                                    SelfieCapturedAt = duplicateAttendance.CheckInSelfieCapturedAt ?? selfieCapturedAt,
+                                    SelfieUploaded = !string.IsNullOrWhiteSpace(duplicateAttendance.CheckInSelfieUrl),
+                                    SelfieCapturedAt = duplicateAttendance.CheckInSelfieCapturedAt,
                                     CheckInLatitude = duplicateAttendance.CheckInLatitude,
                                     CheckInLongitude = duplicateAttendance.CheckInLongitude,
                                     CheckInAddress = dto.Address,
@@ -813,7 +871,7 @@ namespace EmployeeManagementSystem.Services
                         Message = "Check-in successful",
                         CheckInTime = ConvertToIST(now).ToString("hh:mm:ss tt"),
                         Status = status,
-                        SelfieUploaded = true,
+                        SelfieUploaded = !string.IsNullOrWhiteSpace(newAttendance.CheckInSelfieUrl),
                         SelfieCapturedAt = selfieCapturedAt,
                         CheckInLatitude = dto.Latitude,
                         CheckInLongitude = dto.Longitude,
@@ -830,7 +888,10 @@ namespace EmployeeManagementSystem.Services
             {
                 try
                 {
-                    await _selfieStorageService.DeleteAsync(selfieKey);
+                    if (!string.IsNullOrWhiteSpace(selfieKey))
+                    {
+                        await _selfieStorageService.DeleteAsync(selfieKey);
+                    }
                 }
                 catch
                 {
@@ -844,7 +905,10 @@ namespace EmployeeManagementSystem.Services
             {
                 try
                 {
-                    await _selfieStorageService.DeleteAsync(selfieKey);
+                    if (!string.IsNullOrWhiteSpace(selfieKey))
+                    {
+                        await _selfieStorageService.DeleteAsync(selfieKey);
+                    }
                 }
                 catch
                 {
@@ -967,12 +1031,32 @@ namespace EmployeeManagementSystem.Services
                 var orgId = emp.OrganizationId ?? CurrentUserHelper.GetOrganizationId(user) ?? 0;
 
                 var faceSw = Stopwatch.StartNew();
-                var ticketResult = await _faceVerificationService.ValidateTicketForAttendanceAsync(
-                    emp,
-                    orgId,
-                    dto?.VerificationId,
-                    dto?.LivenessVerificationToken,
-                    "CheckOut");
+
+                AttendanceTicketValidationResult ticketResult;
+
+                var faceIdentityEnabled =
+                    await IsFaceIdentityEnabledForOrganizationAsync(orgId);
+
+                if (faceIdentityEnabled)
+                {
+                    ticketResult = await _faceVerificationService.ValidateTicketForAttendanceAsync(
+    emp,
+    orgId,
+    dto?.VerificationId,
+    dto?.LivenessVerificationToken,
+    "CheckOut",
+    forceRequireFace: true);
+                }
+                else
+                {
+                    ticketResult = new AttendanceTicketValidationResult
+                    {
+                        IsAllowed = true,
+                        UsedAlternativeProcedure = true,
+                        StatusCode = 200
+                    };
+                }
+
                 faceSw.Stop();
                 faceSessionValidationMs = faceSw.ElapsedMilliseconds;
 
@@ -987,14 +1071,23 @@ namespace EmployeeManagementSystem.Services
                     };
                 }
 
-                if (dto == null || ((dto.Selfie == null || dto.Selfie.Length == 0) && string.IsNullOrWhiteSpace(ticketResult.ReferenceImageKey)))
+                if (dto == null)
                 {
                     return new BadRequestObjectResult(new
                     {
-                        message = "Selfie is required for check-out."
+                        message = "Check-out payload is required."
                     });
                 }
 
+                if (faceIdentityEnabled &&
+                    (dto.Selfie == null || dto.Selfie.Length == 0) &&
+                    string.IsNullOrWhiteSpace(ticketResult.ReferenceImageKey))
+                {
+                    return new BadRequestObjectResult(new
+                    {
+                        message = "Selfie is required for face verification."
+                    });
+                }
                 var now = requestTimeUtc;
                 var istNow = requestTimeIst;
 
@@ -1110,12 +1203,13 @@ namespace EmployeeManagementSystem.Services
                             if (ticketResult.VerificationSessionId.HasValue)
                             {
                                 await _faceVerificationService.ValidateTicketForAttendanceAsync(
-                                    emp,
-                                    orgId,
-                                    ticketResult.VerificationSessionId,
-                                    null,
-                                    "CheckOut",
-                                    extendForCheckoutContinuation: true);
+     emp,
+     orgId,
+     ticketResult.VerificationSessionId,
+     null,
+     "CheckOut",
+     extendForCheckoutContinuation: true,
+     forceRequireFace: faceIdentityEnabled);
                             }
 
                             return new BadRequestObjectResult(new
@@ -1170,27 +1264,34 @@ namespace EmployeeManagementSystem.Services
                     gpsValidationMs = gpsSw.ElapsedMilliseconds;
                 }
 
-                var s3Sw = Stopwatch.StartNew();
-                string? checkOutSelfieKey = await StoreAttendanceSelfieAsync(
-                    dto.Selfie,
-                    ticketResult,
-                    emp.OrganizationId,
-                    emp.Employee_Id,
-                    "checkoutimage",
-                    "checkout-verified.jpg");
-                s3Sw.Stop();
-                s3UploadMs = s3Sw.ElapsedMilliseconds;
+                string? checkOutSelfieKey = null;
+                DateTime? checkOutSelfieCapturedAt = null;
 
-                if (string.IsNullOrWhiteSpace(checkOutSelfieKey))
+                if (faceIdentityEnabled)
                 {
-                    return new BadRequestObjectResult(new
-                    {
-                        message = "Selfie is required for check-out."
-                    });
-                }
+                    var s3Sw = Stopwatch.StartNew();
 
-                // Capture timestamp
-                DateTime checkOutSelfieCapturedAt = DateTime.UtcNow;
+                    checkOutSelfieKey = await StoreAttendanceSelfieAsync(
+                        dto.Selfie,
+                        ticketResult,
+                        emp.OrganizationId,
+                        emp.Employee_Id,
+                        "checkoutimage",
+                        "checkout-verified.jpg");
+
+                    s3Sw.Stop();
+                    s3UploadMs = s3Sw.ElapsedMilliseconds;
+
+                    if (string.IsNullOrWhiteSpace(checkOutSelfieKey))
+                    {
+                        return new BadRequestObjectResult(new
+                        {
+                            message = "Verified face image could not be stored."
+                        });
+                    }
+
+                    checkOutSelfieCapturedAt = DateTime.UtcNow;
+                }
                 int attendanceId = att.Id;
 
                 var txSw = Stopwatch.StartNew();
@@ -1226,8 +1327,8 @@ namespace EmployeeManagementSystem.Services
                                     CheckOutTime = ConvertToIST(dbAtt.Check_Out.Value).ToString("hh:mm:ss tt"),
                                     CheckOutLatitude = dbAtt.CheckOutLatitude,
                                     CheckOutLongitude = dbAtt.CheckOutLongitude,
-                                    CheckOutSelfieUploaded = true,
-                                    CheckOutSelfieCapturedAt = dbAtt.CheckOutSelfieCapturedAt ?? checkOutSelfieCapturedAt,
+                                    CheckOutSelfieUploaded = !string.IsNullOrWhiteSpace(dbAtt.CheckOutSelfieUrl),
+                                    CheckOutSelfieCapturedAt = dbAtt.CheckOutSelfieCapturedAt,
                                     CheckOutVerificationId = dbAtt.CheckOutVerificationId,
                                     Distance = Math.Round((double)(dbAtt.DistanceMeters ?? 0), 2),
                                     DistanceUnit = "KM",
@@ -1283,8 +1384,8 @@ namespace EmployeeManagementSystem.Services
                             CheckOutTime = ConvertToIST(dbAtt.Check_Out.Value).ToString("hh:mm:ss tt"),
                             CheckOutLatitude = dbAtt.CheckOutLatitude,
                             CheckOutLongitude = dbAtt.CheckOutLongitude,
-                            CheckOutSelfieUploaded = true,
-                            CheckOutSelfieCapturedAt = checkOutSelfieCapturedAt,
+                            CheckOutSelfieUploaded = !string.IsNullOrWhiteSpace(dbAtt.CheckOutSelfieUrl),
+                            CheckOutSelfieCapturedAt = dbAtt.CheckOutSelfieCapturedAt,
                             CheckOutVerificationId = dbAtt.CheckOutVerificationId,
                             Distance = Math.Round((double)(dbAtt.DistanceMeters ?? 0), 2),
                             DistanceUnit = "KM",
@@ -1298,7 +1399,10 @@ namespace EmployeeManagementSystem.Services
                 {
                     try
                     {
-                        await _selfieStorageService.DeleteAsync(checkOutSelfieKey);
+                        if (!string.IsNullOrWhiteSpace(checkOutSelfieKey))
+                        {
+                            await _selfieStorageService.DeleteAsync(checkOutSelfieKey);
+                        }
                     }
                     catch
                     {
@@ -1312,7 +1416,10 @@ namespace EmployeeManagementSystem.Services
                 {
                     try
                     {
-                        await _selfieStorageService.DeleteAsync(checkOutSelfieKey);
+                        if (!string.IsNullOrWhiteSpace(checkOutSelfieKey))
+                        {
+                            await _selfieStorageService.DeleteAsync(checkOutSelfieKey);
+                        }
                     }
                     catch
                     {
