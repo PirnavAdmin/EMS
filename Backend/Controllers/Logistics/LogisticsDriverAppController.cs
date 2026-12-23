@@ -1,3 +1,4 @@
+
 using System.Threading;
 using System.Threading.Tasks;
 using EmployeeManagementSystem.Authorization;
@@ -15,7 +16,8 @@ namespace EmployeeManagementSystem.Controllers.Logistics
     {
         private readonly ILogisticsDriverAppService _driverAppService;
 
-        public LogisticsDriverAppController(ILogisticsDriverAppService driverAppService)
+        public LogisticsDriverAppController(
+            ILogisticsDriverAppService driverAppService)
         {
             _driverAppService = driverAppService;
         }
@@ -27,24 +29,55 @@ namespace EmployeeManagementSystem.Controllers.Logistics
             [FromQuery] int pageSize = 20,
             [FromQuery] string? status = null,
             [FromQuery] string? search = null,
-            CancellationToken cancellationToken = default) =>
-            ExecuteAsync(() => _driverAppService.GetDriverActivityAsync(page, pageSize, status, search, cancellationToken));
+            CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync(async () =>
+            {
+                var result = await _driverAppService.GetDriverActivityAsync(
+                    page,
+                    pageSize,
+                    status,
+                    search,
+                    cancellationToken);
+
+                return Ok(result);
+            });
+        }
 
         [HttpGet("pod")]
         [Permission(ModuleIds.DriverMobileApp, PermissionAction.View)]
         public Task<IActionResult> GetPods(
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 20,
-            CancellationToken cancellationToken = default) =>
-            ExecuteAsync(() => _driverAppService.GetPodsAsync(page, pageSize, cancellationToken));
+            CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync(async () =>
+            {
+                var result = await _driverAppService.GetPodsAsync(
+                    page,
+                    pageSize,
+                    cancellationToken);
+
+                return Ok(result);
+            });
+        }
 
         [HttpGet("offline-queue")]
         [Permission(ModuleIds.DriverMobileApp, PermissionAction.View)]
         public Task<IActionResult> GetOfflineQueue(
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 20,
-            CancellationToken cancellationToken = default) =>
-            ExecuteAsync(() => _driverAppService.GetOfflineQueueAsync(page, pageSize, cancellationToken));
+            CancellationToken cancellationToken = default)
+        {
+            return ExecuteAsync(async () =>
+            {
+                var result = await _driverAppService.GetOfflineQueueAsync(
+                    page,
+                    pageSize,
+                    cancellationToken);
+
+                return Ok(result);
+            });
+        }
     }
 }
-

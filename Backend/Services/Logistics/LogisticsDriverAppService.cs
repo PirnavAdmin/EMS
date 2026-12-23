@@ -57,9 +57,11 @@ namespace EmployeeManagementSystem.Services.Logistics
                 .ToListAsync(cancellationToken);
 
             var activeAssignments = await _appDb.LogisticsDriverVehicleAssignments
-                .AsNoTracking()
-                .Where(a => a.OrganizationId == tenant.OrganizationId && a.Status == "ACTIVE" && a.IsActive)
-                .ToListAsync(cancellationToken);
+      .AsNoTracking()
+      .Where(a =>
+          a.OrganizationId == tenant.OrganizationId &&
+          a.Status == "ACTIVE")
+      .ToListAsync(cancellationToken);
 
             var vehiclePlatesById = await _logisticsDb.Vehicles
                 .AsNoTracking()
