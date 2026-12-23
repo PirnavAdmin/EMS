@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 namespace EmployeeManagementSystem.Controllers
 {
     // varsha - Attendance controller with complete Audit Logging
-    //[Authorize]
+    [Authorize]
     [Route("api/[controller]")]
     [ApiController]
     public class AttendanceController : ControllerBase
@@ -105,7 +105,15 @@ namespace EmployeeManagementSystem.Controllers
                     entityName: "Attendance",
                     entityId: empId ?? "Unknown",
                     description: $"Employee {empId} checked out at {DateTime.UtcNow:HH:mm:ss} UTC",
-                    newValues: dto,
+                    newValues: new
+                    {
+                        dto.Latitude,
+                        dto.Longitude,
+                        dto.Address,
+                        HasLocationChangeReason = !string.IsNullOrWhiteSpace(dto.LocationChangeReason),
+                        SelfieUploaded = dto.Selfie != null,
+                        dto.SecurityAttemptId
+                    },
                     user: User);
             }
 
@@ -260,6 +268,7 @@ public async Task<IActionResult> GetAttendanceByDate(
 
 
         [Authorize]
+        [Permission(ModuleIds.Attendance, PermissionAction.Edit)]
         [HttpPost("admin/update-attendance")]
         public async Task<IActionResult> AdminUpdateAttendance(
             string employeeId,
@@ -360,6 +369,7 @@ public async Task<IActionResult> GetAttendanceByDate(
 
         // ✅ Run Absent Check
 
+        [Permission(ModuleIds.Attendance, PermissionAction.Edit)]
         [HttpPost("run/absent-check")]
 
         public async Task<IActionResult> RunAbsentCheck()
@@ -374,6 +384,7 @@ public async Task<IActionResult> GetAttendanceByDate(
 
         // ✅ Run Missing Checkout Check
 
+        [Permission(ModuleIds.Attendance, PermissionAction.Edit)]
         [HttpPost("run/missing-checkout")]
 
         public async Task<IActionResult> RunMissingCheckout()
@@ -483,11 +494,13 @@ public async Task<IActionResult> GetAttendanceByDate(
                 $"PresentLateEmployees_{date:yyyyMMdd}.xlsx");
         }
 
+        [Permission(ModuleIds.Attendance, PermissionAction.View)]
         [HttpGet("GetLocations")]
         public async Task<IActionResult> GetLocations()
         {
             return await _attendanceService.GetLocations();
         }
+        [Permission(ModuleIds.Attendance, PermissionAction.Add)]
         [HttpPost("SaveLocation")]
         public async Task<IActionResult> SaveLocation(EmployeeLocationDto dto)
         {
@@ -520,6 +533,7 @@ public async Task<IActionResult> GetAttendanceByDate(
                 .UpdateActivity(User);
         }
 
+        [Permission(ModuleIds.Attendance, PermissionAction.Edit)]
         [HttpPost("admin/upload-monthly")]
         public async Task<IActionResult> UploadAttendance(
     IFormFile file,

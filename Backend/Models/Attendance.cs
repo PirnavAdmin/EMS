@@ -57,6 +57,15 @@ namespace EmployeeManagementSystem.Models
         public Guid? CheckInVerificationId { get; set; }
         public Guid? CheckOutVerificationId { get; set; }
 
+        public Guid? CheckInSecurityAttemptId { get; set; }
+        public Guid? CheckOutSecurityAttemptId { get; set; }
+
+        [MaxLength(50)]
+        public string? SecurityValidationStatus { get; set; }
+
+        [MaxLength(128)]
+        public string? IdempotencyKey { get; set; }
+
     }
 
 }

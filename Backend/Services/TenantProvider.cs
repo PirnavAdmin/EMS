@@ -40,6 +40,10 @@ namespace EmployeeManagementSystem.Services
             if (httpContext == null)
                 return null;
 
+            var isSuperAdmin =
+                httpContext.User.IsInRole("SuperAdmin") ||
+                httpContext.User.HasClaim(c => c.Type == "SuperAdminId");
+
             // 0. SuperAdmin paths or SuperAdmin role -> always route to master database
             var path = httpContext.Request.Path.Value ?? string.Empty;
             if (path.StartsWith("/api/SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
@@ -47,18 +51,24 @@ namespace EmployeeManagementSystem.Services
                 path.StartsWith("/api/DemoRequests", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith("/api/Settings/landing-page-contact", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith("/api/SuperAdminPermissions", StringComparison.OrdinalIgnoreCase) ||
-                httpContext.User.IsInRole("SuperAdmin") ||
-                httpContext.User.HasClaim(c => c.Type == "SuperAdminId"))
+                isSuperAdmin)
             {
                 return "master";
             }
 
             // 1. Check Claims
             var orgCodeClaim = httpContext.User.FindFirst("OrganizationCode")?.Value;
-            if (!string.IsNullOrEmpty(orgCodeClaim))
+            if (!string.IsNullOrWhiteSpace(orgCodeClaim))
                 return orgCodeClaim.Trim();
 
-            // 2. Check Request Header
+            // Fail closed for authenticated non-SuperAdmin users lacking an OrganizationCode claim:
+            // never let a caller-supplied tenant header redirect an authenticated employee/admin into another tenant.
+            if (httpContext.User?.Identity?.IsAuthenticated == true)
+            {
+                return null;
+            }
+
+            // 2. Unauthenticated public/login flows may supply explicit tenant header
             if (httpContext.Request.Headers.TryGetValue("X-Organization-Code", out var headerVal) && !string.IsNullOrWhiteSpace(headerVal))
                 return headerVal.ToString().Trim();
 
@@ -66,6 +76,41 @@ namespace EmployeeManagementSystem.Services
                 return tenantVal.ToString().Trim();
 
             return null;
+        }
+
+        public bool HasConflictingTenantHeader(out string? headerOrgCode, out string? claimOrgCode)
+        {
+            headerOrgCode = null;
+            claimOrgCode = null;
+
+            var httpContext = _httpContextAccessor.HttpContext;
+            if (httpContext == null || httpContext.User?.Identity?.IsAuthenticated != true)
+                return false;
+
+            if (httpContext.User.IsInRole("SuperAdmin") ||
+                httpContext.User.HasClaim(c => c.Type == "SuperAdminId"))
+            {
+                return false;
+            }
+
+            claimOrgCode = httpContext.User.FindFirst("OrganizationCode")?.Value?.Trim();
+
+            if (httpContext.Request.Headers.TryGetValue("X-Organization-Code", out var orgHeader) &&
+                !string.IsNullOrWhiteSpace(orgHeader))
+            {
+                headerOrgCode = orgHeader.ToString().Trim();
+            }
+            else if (httpContext.Request.Headers.TryGetValue("X-Tenant-ID", out var tenantHeader) &&
+                     !string.IsNullOrWhiteSpace(tenantHeader))
+            {
+                headerOrgCode = tenantHeader.ToString().Trim();
+            }
+
+            if (string.IsNullOrWhiteSpace(headerOrgCode))
+                return false;
+
+            return string.IsNullOrWhiteSpace(claimOrgCode) ||
+                   !string.Equals(headerOrgCode, claimOrgCode, StringComparison.OrdinalIgnoreCase);
         }
 
         public void SetCurrentTenant(string organizationCode)

@@ -3,6 +3,7 @@ using Amazon.Rekognition;
 using Amazon.S3;
 using EmployeeManagementSystem.Authorization;
 using EmployeeManagementSystem.BackgroundServices;
+using EmployeeManagementSystem.Configuration;
 using EmployeeManagementSystem.Controllers;
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.Helpers;
@@ -175,6 +176,16 @@ builder.Services.AddHttpClient("AwsSts", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(15);
 });
+
+builder.Services.Configure<AttendanceSecurityOptions>(
+    builder.Configuration.GetSection(AttendanceSecurityOptions.SectionName));
+builder.Services.AddHttpClient("PlayIntegrity", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+builder.Services.AddScoped<IAttendanceSecuritySchemaInitializer, AttendanceSecuritySchemaInitializer>();
+builder.Services.AddScoped<IPlayIntegrityVerifier, GooglePlayIntegrityVerifier>();
+builder.Services.AddScoped<IAttendanceSecurityService, AttendanceSecurityService>();
 
 builder.Services.AddScoped<
     ISelfieStorageService,
@@ -565,6 +576,16 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         Console.WriteLine($"Face verification schema sync warning: {ex.Message}");
+    }
+
+    try
+    {
+        var attendanceSecuritySchemaInitializer = scope.ServiceProvider.GetRequiredService<IAttendanceSecuritySchemaInitializer>();
+        await attendanceSecuritySchemaInitializer.EnsureAllTenantsSchemaAsync();
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Attendance security schema sync warning: {ex.Message}");
     }
 }
 app.UseForwardedHeaders(new ForwardedHeadersOptions

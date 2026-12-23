@@ -423,6 +423,20 @@ namespace EmployeeManagementSystem.Migrations
                     b.Property<Guid?>("CheckOutVerificationId")
                         .HasColumnType("char(36)");
 
+                    b.Property<Guid?>("CheckInSecurityAttemptId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid?>("CheckOutSecurityAttemptId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("SecurityValidationStatus")
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
                     b.Property<DateTime?>("Check_In")
                         .HasColumnType("datetime(6)");
 
@@ -474,11 +488,380 @@ namespace EmployeeManagementSystem.Migrations
 
                     b.HasIndex("CheckOutVerificationId");
 
+                    b.HasIndex("CheckInSecurityAttemptId");
+
+                    b.HasIndex("CheckOutSecurityAttemptId");
+
                     b.HasIndex("Employee_Id", "Attendance_Date");
 
                     b.HasIndex("Employee_Id", "Check_Out", "Attendance_Date");
 
+                    b.HasIndex("Employee_Id", "IdempotencyKey")
+                        .IsUnique();
+
                     b.ToTable("attendance", (string)null);
+                });
+
+            modelBuilder.Entity("EmployeeManagementSystem.Models.AttendanceSecurity.AttendanceGeofence", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<decimal>("Latitude")
+                        .HasColumnType("decimal(10,7)");
+
+                    b.Property<decimal>("Longitude")
+                        .HasColumnType("decimal(10,7)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RadiusMeters")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "BranchId");
+
+                    b.HasIndex("OrganizationId", "IsActive");
+
+                    b.ToTable("attendancegeofences", (string)null);
+                });
+
+            modelBuilder.Entity("EmployeeManagementSystem.Models.AttendanceSecurity.AttendanceSecurityAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal?>("AccuracyMeters")
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<string>("AppPackageName")
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<string>("AppRecognitionVerdict")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("AppVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("AttendanceMode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<string>("AttendanceType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<DateTime?>("AuthorizationConsumedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("AuthorizationExpiresAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("AuthorizationIssuedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("AuthorizationTokenHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<DateTime>("ChallengeCreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("ChallengeExpiresAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ChallengeNonce")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("ClientIpAddress")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<bool?>("ClientMockReported")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int?>("CommittedAttendanceId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("ContinuationExtended")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeviceIdHash")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("DeviceRecognitionVerdicts")
+                        .HasMaxLength(250)
+                        .HasColumnType("varchar(250)");
+
+                    b.Property<decimal?>("DistanceFromGeofenceMeters")
+                        .HasColumnType("decimal(12,2)");
+
+                    b.Property<string>("EmployeeId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<Guid?>("FaceVerificationSessionId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("IntegrityStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<decimal?>("Latitude")
+                        .HasColumnType("decimal(10,7)");
+
+                    b.Property<DateTime?>("LocationTimestampUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("LocationStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasColumnType("decimal(10,7)");
+
+                    b.Property<int?>("MatchedGeofenceId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OrganizationCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("PolicyModeEvaluated")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("RequestHashExpected")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("RiskLevel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("RiskSignals")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("VpnOrProxySignal")
+                        .HasColumnType("tinyint(1)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorizationExpiresAt");
+
+                    b.HasIndex("AuthorizationTokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("ChallengeExpiresAt");
+
+                    b.HasIndex("ChallengeNonce")
+                        .IsUnique();
+
+                    b.HasIndex("EmployeeId", "OrganizationId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("EmployeeId", "OrganizationId", "AttendanceType", "Status");
+
+                    b.ToTable("attendancesecurityattempts", (string)null);
+                });
+
+            modelBuilder.Entity("EmployeeManagementSystem.Models.AttendanceSecurity.AttendanceSecurityEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("AttemptId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("ClientIpAddress")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("EmployeeId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("RiskCategory")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("varchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AttemptId");
+
+                    b.HasIndex("EventType");
+
+                    b.HasIndex("ReasonCode");
+
+                    b.HasIndex("OrganizationId", "CreatedAt");
+
+                    b.HasIndex("EmployeeId", "OrganizationId", "CreatedAt");
+
+                    b.ToTable("attendancesecurityevents", (string)null);
+                });
+
+            modelBuilder.Entity("EmployeeManagementSystem.Models.AttendanceSecurity.EmployeeAttendancePolicy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("ApprovedGeofenceId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ApprovedBy")
+                        .HasMaxLength(150)
+                        .HasColumnType("varchar(150)");
+
+                    b.Property<string>("AttendanceMode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("EffectiveFrom")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("EffectiveTo")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("EmployeeId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<bool?>("RequireStrictOfficeGeofence")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId", "OrganizationId", "IsActive");
+
+                    b.ToTable("employeeattendancepolicies", (string)null);
                 });
 
             modelBuilder.Entity("EmployeeManagementSystem.Models.Attendance", b =>

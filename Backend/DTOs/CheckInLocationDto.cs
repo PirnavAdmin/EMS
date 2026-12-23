@@ -16,5 +16,13 @@ namespace EmployeeManagementSystem.DTOs
 
         // Single-use server-issued verification ticket ID
         public Guid? VerificationId { get; set; }
+
+        // Attendance Security attempt + single-use opaque authorization token
+        public Guid? SecurityAttemptId { get; set; }
+
+        public string? SecurityAuthorizationToken { get; set; }
+
+        // Optional client-generated operation idempotency key for safe timeout retries
+        public string? IdempotencyKey { get; set; }
     }
 }

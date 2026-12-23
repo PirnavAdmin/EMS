@@ -1,4 +1,5 @@
 using EmployeeManagementSystem.Models;
+using EmployeeManagementSystem.Models.AttendanceSecurity;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -338,6 +339,11 @@ namespace EmployeeManagementSystem.Data
         public DbSet<EmployeeFaceProfile> EmployeeFaceProfiles { get; set; }
         public DbSet<FaceVerificationSession> FaceVerificationSessions { get; set; }
         public DbSet<FaceVerificationLog> FaceVerificationLogs { get; set; }
+
+        public DbSet<AttendanceSecurityAttempt> AttendanceSecurityAttempts { get; set; }
+        public DbSet<AttendanceSecurityEvent> AttendanceSecurityEvents { get; set; }
+        public DbSet<AttendanceGeofence> AttendanceGeofences { get; set; }
+        public DbSet<EmployeeAttendancePolicy> EmployeeAttendancePolicies { get; set; }
 
 
 /// Changess
@@ -974,9 +980,15 @@ namespace EmployeeManagementSystem.Data
 
                 modelBuilder.Entity<Attendance>(entity =>
                 {
+                    entity.Property(a => a.SecurityValidationStatus).HasMaxLength(50);
+                    entity.Property(a => a.IdempotencyKey).HasMaxLength(128);
+
                     entity.HasIndex(a => new { a.Employee_Id, a.Check_Out, a.Attendance_Date });
                     entity.HasIndex(a => a.CheckInVerificationId);
                     entity.HasIndex(a => a.CheckOutVerificationId);
+                    entity.HasIndex(a => a.CheckInSecurityAttemptId);
+                    entity.HasIndex(a => a.CheckOutSecurityAttemptId);
+                    entity.HasIndex(a => new { a.Employee_Id, a.IdempotencyKey }).IsUnique();
 
                     entity.HasOne<FaceVerificationSession>()
                         .WithMany()
@@ -987,6 +999,48 @@ namespace EmployeeManagementSystem.Data
                         .WithMany()
                         .HasForeignKey(a => a.CheckOutVerificationId)
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+                modelBuilder.Entity<AttendanceSecurityAttempt>(entity =>
+                {
+                    entity.ToTable("attendancesecurityattempts");
+                    entity.HasKey(e => e.Id);
+
+                    entity.HasIndex(e => e.ChallengeNonce).IsUnique();
+                    entity.HasIndex(e => e.AuthorizationTokenHash).IsUnique();
+                    entity.HasIndex(e => new { e.EmployeeId, e.OrganizationId, e.AttendanceType, e.Status });
+                    entity.HasIndex(e => e.ChallengeExpiresAt);
+                    entity.HasIndex(e => e.AuthorizationExpiresAt);
+                    entity.HasIndex(e => new { e.EmployeeId, e.OrganizationId, e.IdempotencyKey }).IsUnique();
+                });
+
+                modelBuilder.Entity<AttendanceSecurityEvent>(entity =>
+                {
+                    entity.ToTable("attendancesecurityevents");
+                    entity.HasKey(e => e.Id);
+
+                    entity.HasIndex(e => new { e.OrganizationId, e.CreatedAt });
+                    entity.HasIndex(e => new { e.EmployeeId, e.OrganizationId, e.CreatedAt });
+                    entity.HasIndex(e => e.AttemptId);
+                    entity.HasIndex(e => e.EventType);
+                    entity.HasIndex(e => e.ReasonCode);
+                });
+
+                modelBuilder.Entity<AttendanceGeofence>(entity =>
+                {
+                    entity.ToTable("attendancegeofences");
+                    entity.HasKey(e => e.Id);
+
+                    entity.HasIndex(e => new { e.OrganizationId, e.IsActive });
+                    entity.HasIndex(e => new { e.OrganizationId, e.BranchId });
+                });
+
+                modelBuilder.Entity<EmployeeAttendancePolicy>(entity =>
+                {
+                    entity.ToTable("employeeattendancepolicies");
+                    entity.HasKey(e => e.Id);
+
+                    entity.HasIndex(e => new { e.EmployeeId, e.OrganizationId, e.IsActive });
                 });
 
 

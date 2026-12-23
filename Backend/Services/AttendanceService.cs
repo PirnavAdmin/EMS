@@ -1,6 +1,8 @@
 using ClosedXML.Excel;
+using EmployeeManagementSystem.Configuration;
 using EmployeeManagementSystem.Data;
 using EmployeeManagementSystem.DTOs;
+using EmployeeManagementSystem.DTOs.AttendanceSecurity;
 using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.Interfaces;
 using EmployeeManagementSystem.Models;
@@ -15,6 +17,7 @@ using System.Security.Claims;
 using System.Threading;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace EmployeeManagementSystem.Services
@@ -80,6 +83,8 @@ namespace EmployeeManagementSystem.Services
         private readonly IEmailService _emailService;
         private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly ILogger<AttendanceService> _logger;
+        private readonly IAttendanceSecurityService? _securityService;
+        private readonly IOptionsMonitor<AttendanceSecurityOptions>? _securityOptionsMonitor;
 
 
         public AttendanceService(
@@ -89,7 +94,9 @@ namespace EmployeeManagementSystem.Services
      IHttpContextAccessor httpContextAccessor,
      ISelfieStorageService selfieStorageService,
      IFaceVerificationService faceVerificationService,
-     ILogger<AttendanceService>? logger = null)
+     ILogger<AttendanceService>? logger = null,
+     IAttendanceSecurityService? securityService = null,
+     IOptionsMonitor<AttendanceSecurityOptions>? securityOptionsMonitor = null)
         {
             _context = context;
             _notificationService = notificationService;
@@ -98,7 +105,20 @@ namespace EmployeeManagementSystem.Services
             _selfieStorageService = selfieStorageService;
             _faceVerificationService = faceVerificationService;
             _logger = logger ?? NullLogger<AttendanceService>.Instance;
+            _securityService = securityService;
+            _securityOptionsMonitor = securityOptionsMonitor;
         }
+
+        private double GetCheckoutLocationChangeThresholdMeters()
+        {
+            var configured = _securityOptionsMonitor?.CurrentValue?.CheckoutLocationChangeThresholdMeters ?? 500.0;
+            return configured > 0 ? configured : 500.0;
+        }
+
+        private static string FormatThresholdLabel(double meters) =>
+            meters >= 1000.0 && Math.Abs(meters % 1000.0) < 0.01
+                ? $"{meters / 1000.0:0.##} KM"
+                : $"{meters:0} meters";
 
         private string GetCorrelationId()
         {
@@ -478,6 +498,35 @@ namespace EmployeeManagementSystem.Services
 
             var orgId = emp.OrganizationId ?? CurrentUserHelper.GetOrganizationId(user) ?? 0;
 
+            var normalizedIdempotencyKey = dto != null && !string.IsNullOrWhiteSpace(dto.IdempotencyKey)
+                ? dto.IdempotencyKey.Trim()
+                : null;
+
+            if (!string.IsNullOrWhiteSpace(normalizedIdempotencyKey))
+            {
+                var idempotentAttendance = await _context.Attendance
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(x =>
+                        x.Employee_Id == emp.Employee_Id &&
+                        x.IdempotencyKey == normalizedIdempotencyKey &&
+                        x.Check_In != null);
+
+                if (idempotentAttendance != null)
+                {
+                    var matchesVerification = !dto!.VerificationId.HasValue ||
+                        !idempotentAttendance.CheckInVerificationId.HasValue ||
+                        idempotentAttendance.CheckInVerificationId.Value == dto.VerificationId.Value;
+                    var matchesSecurityAttempt = !dto.SecurityAttemptId.HasValue ||
+                        !idempotentAttendance.CheckInSecurityAttemptId.HasValue ||
+                        idempotentAttendance.CheckInSecurityAttemptId.Value == dto.SecurityAttemptId.Value;
+
+                    if (matchesVerification && matchesSecurityAttempt)
+                    {
+                        return BuildCheckInReplayResult(idempotentAttendance, dto.Address, 0);
+                    }
+                }
+            }
+
             stepSw.Restart();
 
             AttendanceTicketValidationResult ticketResult;
@@ -525,6 +574,40 @@ namespace EmployeeManagementSystem.Services
                 {
                     message = "Check-in payload is required."
                 });
+            }
+
+            AttendanceSecurityValidationResult securityResult = new()
+            {
+                IsAllowed = true,
+                StatusCode = 200,
+                EffectiveMode = AttendanceSecurityModes.Disabled,
+                ValidationStatus = "Disabled"
+            };
+
+            if (_securityService != null)
+            {
+                securityResult = await _securityService.ValidateAuthorizationForAttendanceAsync(
+                    emp,
+                    orgId,
+                    "CheckIn",
+                    dto.SecurityAttemptId,
+                    dto.SecurityAuthorizationToken,
+                    dto.Latitude,
+                    dto.Longitude,
+                    user);
+
+                if (!securityResult.IsAllowed)
+                {
+                    return new ObjectResult(new
+                    {
+                        success = false,
+                        errorCode = securityResult.ErrorCode,
+                        message = securityResult.ErrorMessage ?? "Attendance security verification failed."
+                    })
+                    {
+                        StatusCode = securityResult.StatusCode
+                    };
+                }
             }
 
             if (faceIdentityEnabled &&
@@ -715,24 +798,18 @@ namespace EmployeeManagementSystem.Services
 
                         if (targetAttendance != null && targetAttendance.Check_In != null)
                         {
-                            if (ticketResult.VerificationSessionId.HasValue &&
-                                targetAttendance.CheckInVerificationId == ticketResult.VerificationSessionId)
+                            var isIdempotentCheckInReplay =
+                                (ticketResult.VerificationSessionId.HasValue &&
+                                 targetAttendance.CheckInVerificationId == ticketResult.VerificationSessionId) ||
+                                (securityResult.AttemptId.HasValue &&
+                                 targetAttendance.CheckInSecurityAttemptId == securityResult.AttemptId) ||
+                                (!string.IsNullOrWhiteSpace(normalizedIdempotencyKey) &&
+                                 string.Equals(targetAttendance.IdempotencyKey, normalizedIdempotencyKey, StringComparison.Ordinal));
+
+                            if (isIdempotentCheckInReplay)
                             {
                                 await transaction.RollbackAsync();
-                                return new OkObjectResult(new
-                                {
-                                    Message = "Check-in successful",
-                                    CheckInTime = ConvertToIST(targetAttendance.Check_In.Value).ToString("hh:mm:ss tt"),
-                                    Status = targetAttendance.Status,
-                                    CheckInLatitude = targetAttendance.CheckInLatitude,
-                                    CheckInLongitude = targetAttendance.CheckInLongitude,
-                                    CheckInAddress = dto.Address,
-                                    CheckInVerificationId = targetAttendance.CheckInVerificationId,
-                                    MissedCheckouts = missedCheckoutCount,
-                                    Reminder = missedCheckoutCount > 0
-                                        ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
-                                        : null
-                                });
+                                return BuildCheckInReplayResult(targetAttendance, dto.Address, missedCheckoutCount);
                             }
 
                             await transaction.RollbackAsync();
@@ -752,26 +829,18 @@ namespace EmployeeManagementSystem.Services
 
                         if (duplicateAttendance != null && duplicateAttendance.Check_In != null)
                         {
-                            if (ticketResult.VerificationSessionId.HasValue &&
-                                duplicateAttendance.CheckInVerificationId == ticketResult.VerificationSessionId)
+                            var isIdempotentDuplicateReplay =
+                                (ticketResult.VerificationSessionId.HasValue &&
+                                 duplicateAttendance.CheckInVerificationId == ticketResult.VerificationSessionId) ||
+                                (securityResult.AttemptId.HasValue &&
+                                 duplicateAttendance.CheckInSecurityAttemptId == securityResult.AttemptId) ||
+                                (!string.IsNullOrWhiteSpace(normalizedIdempotencyKey) &&
+                                 string.Equals(duplicateAttendance.IdempotencyKey, normalizedIdempotencyKey, StringComparison.Ordinal));
+
+                            if (isIdempotentDuplicateReplay)
                             {
                                 await transaction.RollbackAsync();
-                                return new OkObjectResult(new
-                                {
-                                    Message = "Check-in successful",
-                                    CheckInTime = ConvertToIST(duplicateAttendance.Check_In.Value).ToString("hh:mm:ss tt"),
-                                    Status = duplicateAttendance.Status,
-                                    SelfieUploaded = !string.IsNullOrWhiteSpace(duplicateAttendance.CheckInSelfieUrl),
-                                    SelfieCapturedAt = duplicateAttendance.CheckInSelfieCapturedAt,
-                                    CheckInLatitude = duplicateAttendance.CheckInLatitude,
-                                    CheckInLongitude = duplicateAttendance.CheckInLongitude,
-                                    CheckInAddress = dto.Address,
-                                    CheckInVerificationId = duplicateAttendance.CheckInVerificationId,
-                                    MissedCheckouts = missedCheckoutCount,
-                                    Reminder = missedCheckoutCount > 0
-                                        ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
-                                        : null
-                                });
+                                return BuildCheckInReplayResult(duplicateAttendance, dto.Address, missedCheckoutCount);
                             }
 
                             await transaction.RollbackAsync();
@@ -801,6 +870,29 @@ namespace EmployeeManagementSystem.Services
                         }
                     }
 
+                    if (_securityService != null &&
+                        securityResult.ShouldConsumeAuthorization &&
+                        securityResult.AttemptId.HasValue &&
+                        !string.IsNullOrWhiteSpace(securityResult.TokenHash))
+                    {
+                        var securityConsumed = await _securityService.ConsumeAuthorizationAtomicallyAsync(
+                            securityResult.AttemptId.Value,
+                            securityResult.TokenHash,
+                            emp.Employee_Id,
+                            orgId,
+                            "CheckIn");
+                        if (!securityConsumed)
+                        {
+                            await transaction.RollbackAsync();
+                            return new ConflictObjectResult(new
+                            {
+                                success = false,
+                                errorCode = "SECURITY_AUTHORIZATION_REUSED",
+                                message = "This attendance security authorization has already been used or expired. Please verify again."
+                            });
+                        }
+                    }
+
                     if (targetAttendance != null)
                     {
                         targetAttendance.Check_In = now;
@@ -811,6 +903,10 @@ namespace EmployeeManagementSystem.Services
                         targetAttendance.CheckInSelfieUrl = selfieKey;
                         targetAttendance.CheckInSelfieCapturedAt = selfieCapturedAt;
                         targetAttendance.CheckInVerificationId = ticketResult.VerificationSessionId;
+                        targetAttendance.CheckInSecurityAttemptId = securityResult.AttemptId;
+                        targetAttendance.SecurityValidationStatus = securityResult.ValidationStatus;
+                        if (!string.IsNullOrWhiteSpace(normalizedIdempotencyKey))
+                            targetAttendance.IdempotencyKey = normalizedIdempotencyKey;
 
                         _context.ActivityLogs.Add(new ActivityLog
                         {
@@ -822,6 +918,17 @@ namespace EmployeeManagementSystem.Services
                         await _context.SaveChangesAsync();
                         await transaction.CommitAsync();
 
+                        if (_securityService != null)
+                        {
+                            await _securityService.RecordAttendanceCommittedAsync(
+                                securityResult.AttemptId,
+                                emp.Employee_Id,
+                                orgId,
+                                "CheckIn",
+                                targetAttendance.Id,
+                                securityResult.ValidationStatus);
+                        }
+
                         return new OkObjectResult(new
                         {
                             Message = "Check-in successful",
@@ -831,6 +938,8 @@ namespace EmployeeManagementSystem.Services
                             CheckInLongitude = targetAttendance.CheckInLongitude,
                             CheckInAddress = dto.Address,
                             CheckInVerificationId = targetAttendance.CheckInVerificationId,
+                            CheckInSecurityAttemptId = targetAttendance.CheckInSecurityAttemptId,
+                            SecurityValidationStatus = targetAttendance.SecurityValidationStatus,
                             MissedCheckouts = missedCheckoutCount,
                             Reminder = missedCheckoutCount > 0
                                 ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
@@ -851,7 +960,10 @@ namespace EmployeeManagementSystem.Services
 
                         CheckInSelfieUrl = selfieKey,
                         CheckInSelfieCapturedAt = selfieCapturedAt,
-                        CheckInVerificationId = ticketResult.VerificationSessionId
+                        CheckInVerificationId = ticketResult.VerificationSessionId,
+                        CheckInSecurityAttemptId = securityResult.AttemptId,
+                        SecurityValidationStatus = securityResult.ValidationStatus,
+                        IdempotencyKey = normalizedIdempotencyKey
                     };
                     _context.Attendance.Add(newAttendance);
 
@@ -865,6 +977,17 @@ namespace EmployeeManagementSystem.Services
                     await _context.SaveChangesAsync();
                     await transaction.CommitAsync();
 
+                    if (_securityService != null)
+                    {
+                        await _securityService.RecordAttendanceCommittedAsync(
+                            securityResult.AttemptId,
+                            emp.Employee_Id,
+                            orgId,
+                            "CheckIn",
+                            newAttendance.Id,
+                            securityResult.ValidationStatus);
+                    }
+
                     // 4. Success Response
                     return new OkObjectResult(new
                     {
@@ -877,6 +1000,8 @@ namespace EmployeeManagementSystem.Services
                         CheckInLongitude = dto.Longitude,
                         CheckInAddress = dto.Address,
                         CheckInVerificationId = newAttendance.CheckInVerificationId,
+                        CheckInSecurityAttemptId = newAttendance.CheckInSecurityAttemptId,
+                        SecurityValidationStatus = newAttendance.SecurityValidationStatus,
                         MissedCheckouts = missedCheckoutCount,
                         Reminder = missedCheckoutCount > 0
                             ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
@@ -1013,11 +1138,35 @@ namespace EmployeeManagementSystem.Services
 
                 if (att.Check_Out != null)
                 {
+                    var normalizedIdempotencyKeyEarly = dto != null && !string.IsNullOrWhiteSpace(dto.IdempotencyKey)
+                        ? dto.IdempotencyKey.Trim()
+                        : null;
+
+                    if (!string.IsNullOrWhiteSpace(normalizedIdempotencyKeyEarly) &&
+                        string.Equals(att.IdempotencyKey, normalizedIdempotencyKeyEarly, StringComparison.Ordinal))
+                    {
+                        var matchesVerification = !dto!.VerificationId.HasValue ||
+                            !att.CheckOutVerificationId.HasValue ||
+                            att.CheckOutVerificationId.Value == dto.VerificationId.Value;
+                        var matchesSecurityAttempt = !dto.SecurityAttemptId.HasValue ||
+                            !att.CheckOutSecurityAttemptId.HasValue ||
+                            att.CheckOutSecurityAttemptId.Value == dto.SecurityAttemptId.Value;
+
+                        if (matchesVerification && matchesSecurityAttempt)
+                        {
+                            return BuildCheckOutReplayResult(att);
+                        }
+                    }
+
                     return new ConflictObjectResult(new
                     {
                         message = "You have already checked out today."
                     });
                 }
+
+                var normalizedIdempotencyKey = dto != null && !string.IsNullOrWhiteSpace(dto.IdempotencyKey)
+                    ? dto.IdempotencyKey.Trim()
+                    : null;
 
                 var empSw = Stopwatch.StartNew();
                 var emp = await _context.Employees.AsNoTracking()
@@ -1077,6 +1226,40 @@ namespace EmployeeManagementSystem.Services
                     {
                         message = "Check-out payload is required."
                     });
+                }
+
+                AttendanceSecurityValidationResult securityResult = new()
+                {
+                    IsAllowed = true,
+                    StatusCode = 200,
+                    EffectiveMode = AttendanceSecurityModes.Disabled,
+                    ValidationStatus = "Disabled"
+                };
+
+                if (_securityService != null)
+                {
+                    securityResult = await _securityService.ValidateAuthorizationForAttendanceAsync(
+                        emp,
+                        orgId,
+                        "CheckOut",
+                        dto.SecurityAttemptId,
+                        dto.SecurityAuthorizationToken,
+                        dto.Latitude,
+                        dto.Longitude,
+                        user);
+
+                    if (!securityResult.IsAllowed)
+                    {
+                        return new ObjectResult(new
+                        {
+                            success = false,
+                            errorCode = securityResult.ErrorCode,
+                            message = securityResult.ErrorMessage ?? "Attendance security verification failed."
+                        })
+                        {
+                            StatusCode = securityResult.StatusCode
+                        };
+                    }
                 }
 
                 if (faceIdentityEnabled &&
@@ -1155,14 +1338,9 @@ namespace EmployeeManagementSystem.Services
                 }
 
                 // 4. GPS / Geofencing Validation
-                if (dto == null)
+                if (!GeoHelper.IsValidCoordinatePair((double)dto.Latitude, (double)dto.Longitude))
                 {
-                    return new BadRequestObjectResult(new { message = "Checkout payload is null" });
-                }
-
-                if (dto.Latitude == 0 || dto.Longitude == 0)
-                {
-                    return new BadRequestObjectResult(new { message = "Latitude/Longitude missing" });
+                    return new BadRequestObjectResult(new { errorCode = "INVALID_LOCATION", message = "Latitude/Longitude missing or out of valid geographic range." });
                 }
 
                 decimal? checkOutLatitude = dto.Latitude;
@@ -1181,15 +1359,17 @@ namespace EmployeeManagementSystem.Services
                 if (att.CheckInLatitude.HasValue && att.CheckInLongitude.HasValue)
                 {
                     var gpsSw = Stopwatch.StartNew();
-                    var distance = GeoHelper.CalculateDistance(
+                    var distanceMetersActual = GeoHelper.CalculateDistanceMeters(
                         (double)att.CheckInLatitude.Value,
                         (double)att.CheckInLongitude.Value,
                         (double)dto.Latitude,
                         (double)dto.Longitude);
+                    var distanceKm = Math.Round(distanceMetersActual / 1000.0, 2);
+                    var thresholdMeters = GetCheckoutLocationChangeThresholdMeters();
 
-                    distanceMeters = (decimal)distance;
+                    distanceMeters = (decimal)distanceKm;
 
-                    if (distance <= 1)
+                    if (distanceMetersActual <= thresholdMeters)
                     {
                         locationStatus = "VALID";
                         isLocationMismatch = false;
@@ -1199,7 +1379,8 @@ namespace EmployeeManagementSystem.Services
                     {
                         if (string.IsNullOrWhiteSpace(dto.LocationChangeReason))
                         {
-                            // Preserve and briefly extend the verified checkout ticket for the second request carrying LocationChangeReason.
+                            // Preserve and briefly extend both the verified checkout face ticket and security authorization
+                            // for the second request carrying LocationChangeReason, without consuming either ticket.
                             if (ticketResult.VerificationSessionId.HasValue)
                             {
                                 await _faceVerificationService.ValidateTicketForAttendanceAsync(
@@ -1212,18 +1393,29 @@ namespace EmployeeManagementSystem.Services
      forceRequireFace: faceIdentityEnabled);
                             }
 
+                            if (_securityService != null && securityResult.AttemptId.HasValue)
+                            {
+                                await _securityService.ExtendAuthorizationForContinuationAsync(
+                                    securityResult.AttemptId.Value,
+                                    emp.Employee_Id,
+                                    orgId);
+                            }
+
                             return new BadRequestObjectResult(new
                             {
                                 requiresReason = true,
                                 verificationId = ticketResult.VerificationSessionId,
-                                message = "Reason is required when checkout location is more than 1 KM away."
+                                securityAttemptId = securityResult.AttemptId,
+                                distanceMeters = Math.Round(distanceMetersActual, 2),
+                                thresholdMeters = thresholdMeters,
+                                message = $"Reason is required when checkout location is more than {FormatThresholdLabel(thresholdMeters)} away."
                             });
                         }
 
                         locationStatus = "MISMATCH";
                         isLocationMismatch = true;
                         locationChangeReason = dto.LocationChangeReason.Trim();
-                        mismatchDistance = (decimal)distance;
+                        mismatchDistance = (decimal)distanceKm;
 
                         var allowedRoles = new[]
                         {
@@ -1317,25 +1509,18 @@ namespace EmployeeManagementSystem.Services
 
                         if (dbAtt.Check_Out != null)
                         {
-                            if (ticketResult.VerificationSessionId.HasValue &&
-                                dbAtt.CheckOutVerificationId == ticketResult.VerificationSessionId)
+                            var isIdempotentCheckOutReplay =
+                                (ticketResult.VerificationSessionId.HasValue &&
+                                 dbAtt.CheckOutVerificationId == ticketResult.VerificationSessionId) ||
+                                (securityResult.AttemptId.HasValue &&
+                                 dbAtt.CheckOutSecurityAttemptId == securityResult.AttemptId) ||
+                                (!string.IsNullOrWhiteSpace(normalizedIdempotencyKey) &&
+                                 string.Equals(dbAtt.IdempotencyKey, normalizedIdempotencyKey, StringComparison.Ordinal));
+
+                            if (isIdempotentCheckOutReplay)
                             {
                                 await transaction.RollbackAsync();
-                                return new OkObjectResult(new
-                                {
-                                    Message = "Check-out successful",
-                                    CheckOutTime = ConvertToIST(dbAtt.Check_Out.Value).ToString("hh:mm:ss tt"),
-                                    CheckOutLatitude = dbAtt.CheckOutLatitude,
-                                    CheckOutLongitude = dbAtt.CheckOutLongitude,
-                                    CheckOutSelfieUploaded = !string.IsNullOrWhiteSpace(dbAtt.CheckOutSelfieUrl),
-                                    CheckOutSelfieCapturedAt = dbAtt.CheckOutSelfieCapturedAt,
-                                    CheckOutVerificationId = dbAtt.CheckOutVerificationId,
-                                    Distance = Math.Round((double)(dbAtt.DistanceMeters ?? 0), 2),
-                                    DistanceUnit = "KM",
-                                    WorkingHours = FormatHours(dbAtt.WorkingMinutes),
-                                    BreakMinutes = dbAtt.TotalBreakMinutes,
-                                    Status = dbAtt.Status
-                                });
+                                return BuildCheckOutReplayResult(dbAtt);
                             }
 
                             await transaction.RollbackAsync();
@@ -1362,6 +1547,30 @@ namespace EmployeeManagementSystem.Services
                             }
                         }
 
+                        if (_securityService != null &&
+                            securityResult.ShouldConsumeAuthorization &&
+                            securityResult.AttemptId.HasValue &&
+                            !string.IsNullOrWhiteSpace(securityResult.TokenHash))
+                        {
+                            var securityConsumed = await _securityService.ConsumeAuthorizationAtomicallyAsync(
+                                securityResult.AttemptId.Value,
+                                securityResult.TokenHash,
+                                emp.Employee_Id,
+                                orgId,
+                                "CheckOut",
+                                dbAtt.Id);
+                            if (!securityConsumed)
+                            {
+                                await transaction.RollbackAsync();
+                                return new ConflictObjectResult(new
+                                {
+                                    success = false,
+                                    errorCode = "SECURITY_AUTHORIZATION_REUSED",
+                                    message = "This attendance security authorization has already been used or expired. Please verify again."
+                                });
+                            }
+                        }
+
                         dbAtt.Check_Out = checkOutTimeUtc;
                         dbAtt.WorkingMinutes = workingMinutes;
                         dbAtt.Status = finalStatus;
@@ -1374,9 +1583,24 @@ namespace EmployeeManagementSystem.Services
                         dbAtt.CheckOutSelfieUrl = checkOutSelfieKey;
                         dbAtt.CheckOutSelfieCapturedAt = checkOutSelfieCapturedAt;
                         dbAtt.CheckOutVerificationId = ticketResult.VerificationSessionId;
+                        dbAtt.CheckOutSecurityAttemptId = securityResult.AttemptId;
+                        dbAtt.SecurityValidationStatus = securityResult.ValidationStatus;
+                        if (!string.IsNullOrWhiteSpace(normalizedIdempotencyKey))
+                            dbAtt.IdempotencyKey = normalizedIdempotencyKey;
 
                         await _context.SaveChangesAsync();
                         await transaction.CommitAsync();
+
+                        if (_securityService != null)
+                        {
+                            await _securityService.RecordAttendanceCommittedAsync(
+                                securityResult.AttemptId,
+                                emp.Employee_Id,
+                                orgId,
+                                "CheckOut",
+                                dbAtt.Id,
+                                securityResult.ValidationStatus);
+                        }
 
                         return new OkObjectResult(new
                         {
@@ -1387,6 +1611,8 @@ namespace EmployeeManagementSystem.Services
                             CheckOutSelfieUploaded = !string.IsNullOrWhiteSpace(dbAtt.CheckOutSelfieUrl),
                             CheckOutSelfieCapturedAt = dbAtt.CheckOutSelfieCapturedAt,
                             CheckOutVerificationId = dbAtt.CheckOutVerificationId,
+                            CheckOutSecurityAttemptId = dbAtt.CheckOutSecurityAttemptId,
+                            SecurityValidationStatus = dbAtt.SecurityValidationStatus,
                             Distance = Math.Round((double)(dbAtt.DistanceMeters ?? 0), 2),
                             DistanceUnit = "KM",
                             WorkingHours = FormatHours(dbAtt.WorkingMinutes),
@@ -3326,7 +3552,19 @@ namespace EmployeeManagementSystem.Services
                 attendance.Status = "Absent";
             }
 
+            attendance.SecurityValidationStatus = "HrCorrected";
+
             await _context.SaveChangesAsync();
+
+            if (_securityService != null)
+            {
+                await _securityService.RecordHrExceptionEventAsync(
+                    email,
+                    employeeId,
+                    admin.OrganizationId ?? targetEmployee.OrganizationId ?? 0,
+                    utcDate,
+                    attendance.Id);
+            }
 
             return new OkObjectResult(new { message = "Attendance updated successfully." });
         }
@@ -3597,6 +3835,11 @@ namespace EmployeeManagementSystem.Services
      int month,
      int year)
         {
+            if (user?.Identity?.IsAuthenticated != true || !FaceRecognitionContextHelper.IsHrOrAdmin(user))
+            {
+                throw new UnauthorizedAccessException("Only authorized HR/Admin users can upload monthly attendance.");
+            }
+
             try
             {
                 // =========================================================
@@ -6115,7 +6358,57 @@ namespace EmployeeManagementSystem.Services
 
         //
 
+        private IActionResult BuildCheckInReplayResult(
+            Attendance attendance,
+            string? address,
+            int missedCheckoutCount)
+        {
+            return new OkObjectResult(new
+            {
+                Message = "Check-in successful",
+                IdempotentReplay = true,
+                CheckInTime = attendance.Check_In.HasValue
+                    ? ConvertToIST(attendance.Check_In.Value).ToString("hh:mm:ss tt")
+                    : null,
+                Status = attendance.Status,
+                SelfieUploaded = !string.IsNullOrWhiteSpace(attendance.CheckInSelfieUrl),
+                SelfieCapturedAt = attendance.CheckInSelfieCapturedAt,
+                CheckInLatitude = attendance.CheckInLatitude,
+                CheckInLongitude = attendance.CheckInLongitude,
+                CheckInAddress = address,
+                CheckInVerificationId = attendance.CheckInVerificationId,
+                CheckInSecurityAttemptId = attendance.CheckInSecurityAttemptId,
+                SecurityValidationStatus = attendance.SecurityValidationStatus,
+                MissedCheckouts = missedCheckoutCount,
+                Reminder = missedCheckoutCount > 0
+                    ? $"You have {missedCheckoutCount} missed checkout(s) this week. On the 3rd missed checkout, LOP will be applied."
+                    : null
+            });
+        }
 
+        private IActionResult BuildCheckOutReplayResult(Attendance attendance)
+        {
+            return new OkObjectResult(new
+            {
+                Message = "Check-out successful",
+                IdempotentReplay = true,
+                CheckOutTime = attendance.Check_Out.HasValue
+                    ? ConvertToIST(attendance.Check_Out.Value).ToString("hh:mm:ss tt")
+                    : null,
+                CheckOutLatitude = attendance.CheckOutLatitude,
+                CheckOutLongitude = attendance.CheckOutLongitude,
+                CheckOutSelfieUploaded = !string.IsNullOrWhiteSpace(attendance.CheckOutSelfieUrl),
+                CheckOutSelfieCapturedAt = attendance.CheckOutSelfieCapturedAt,
+                CheckOutVerificationId = attendance.CheckOutVerificationId,
+                CheckOutSecurityAttemptId = attendance.CheckOutSecurityAttemptId,
+                SecurityValidationStatus = attendance.SecurityValidationStatus,
+                Distance = Math.Round((double)(attendance.DistanceMeters ?? 0), 2),
+                DistanceUnit = "KM",
+                WorkingHours = FormatHours(attendance.WorkingMinutes),
+                BreakMinutes = attendance.TotalBreakMinutes,
+                Status = attendance.Status
+            });
+        }
     }
 }
 
