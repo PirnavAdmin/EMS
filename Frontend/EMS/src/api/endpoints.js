@@ -196,6 +196,12 @@ export const API = {
             `/Attendance/working-hours/${employeeId}`,
     },
 
+    // ================= ATTENDANCE SECURITY =================
+    ATTENDANCE_SECURITY: {
+        CHALLENGE: "/AttendanceSecurity/challenge",
+        VERIFY: "/AttendanceSecurity/verify",
+    },
+
     // ================= FACE RECOGNITION =================
     FACE_RECOGNITION: {
         STATUS: "/FaceRecognition/status",
@@ -1149,6 +1155,10 @@ export const API_ENDPOINTS = {
         uploadMonthly: API.ATTENDANCE.UPLOAD_MONTHLY,
 
         workingHours: API.ATTENDANCE.WORKING_HOURS,
+    },
+    attendanceSecurity: {
+        challenge: API.ATTENDANCE_SECURITY.CHALLENGE,
+        verify: API.ATTENDANCE_SECURITY.VERIFY,
     },
     faceRecognition: {
         status: API.FACE_RECOGNITION.STATUS,

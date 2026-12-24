@@ -833,6 +833,38 @@ button:hover::after {
   animation: spinLoader 0.8s linear infinite;
 }
 
+.attendance-security-status {
+  margin: -10px auto 22px;
+  max-width: 680px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  border: 1px solid var(--attendance-border);
+}
+
+.attendance-security-status.info {
+  background: var(--attendance-summary);
+  color: var(--attendance-text);
+}
+
+.attendance-security-status.success {
+  background: var(--attendance-status-present-soft, rgba(22, 163, 74, 0.1));
+  color: var(--theme-success-strong, #15803d);
+  border-color: rgba(22, 163, 74, 0.25);
+}
+
+.attendance-security-status.error {
+  background: var(--attendance-status-danger-soft, rgba(220, 38, 38, 0.1));
+  color: var(--attendance-status-danger, #b91c1c);
+  border-color: rgba(220, 38, 38, 0.25);
+}
+
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }

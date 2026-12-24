@@ -7,12 +7,31 @@ import {
   getInputDateValue } from
 "../utils/date";
 import {
-  acquireReliableLocation,
-  getGeolocationErrorMessage,
-  prefetchReliableLocation } from
+  acquireFreshAttendanceLocation } from
 "./gpsLocation";
 import { preloadFaceLandmarker } from "./BlinkDetectionService";
 import { createAttendancePerfSession } from "./attendancePerformance";
+import {
+  createAttendanceSecurityChallenge,
+  extractAttendanceErrorCode,
+  isRestartableSecurityErrorCode,
+  mapAttendanceSecurityError,
+  verifyAttendanceSecurity } from
+"../services/attendanceSecurityApi";
+import {
+  buildAttendanceMultipartFormData,
+  ensureSecurityContinuityBeforeSubmit,
+  hasAuthSessionChanged,
+  isContinuationExpired,
+  prepareContinuationCheckoutState,
+  reconcileUncertainAttendanceSubmission,
+  runAttendanceSecurityPrecheck } from
+"./attendanceSecurityFlow";
+import {
+  getStoredEmployeeId,
+  getStoredOrganizationId,
+  getStoredToken } from
+"../utils/authStorage";
 import SelfieCaptureModal from "./SelfieCaptureModal";
 import FaceRegistration from "./FaceRegistration";
 import FaceVerification from "./FaceVerification";
@@ -37,40 +56,12 @@ import {
   FaArrowLeft,
   FaTimes,
   FaSpinner,
-  FaUserShield } from
+  FaUserShield,
+  FaCheckCircle,
+  FaExclamationTriangle } from
 "react-icons/fa";
 
 /* eslint-disable react-hooks/exhaustive-deps */
-
-const createAttendanceFormData = (
-  payload,
-  selfie,
-  locationChangeReason,
-  verificationId
-) => {
-  const formData = new FormData();
-
-  if (selfie) {
-    formData.append("Selfie", selfie, "attendance-selfie.jpg");
-  }
-  formData.append("Latitude", String(payload.latitude));
-  formData.append("Longitude", String(payload.longitude));
-
-  if (payload.address) {
-    formData.append("Address", payload.address);
-  }
-
-  if (locationChangeReason) {
-    formData.append("LocationChangeReason", locationChangeReason);
-  }
-
-  if (verificationId) {
-    formData.append("VerificationId", verificationId);
-    formData.append("LivenessVerificationToken", verificationId);
-  }
-
-  return formData;
-};
 
 const isWeeklyOffStatus = (status) =>
   ["weeklyoff", "weeklyoffday"].includes(
@@ -96,12 +87,17 @@ function UserAttendance() {
   const [weeklyOffToday, setWeeklyOffToday] = useState(false);
   const [checkInLoading, setCheckInLoading] = useState(false);
   const [checkOutLoading, setCheckOutLoading] = useState(false);
+  const [securityPrecheckLoading, setSecurityPrecheckLoading] = useState(false);
+  const [securityAction, setSecurityAction] = useState(null);
+  const [securityBanner, setSecurityBanner] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [viewType, setViewType] = useState("week");
   const [attendanceData, setAttendanceData] = useState([]);
   const attendanceRequestRef = useRef(0);
   const attendanceSubmitRef = useRef(false);
+  const securityFlowLockRef = useRef(false);
+  const securityContextRef = useRef(null);
   const perfSessionRef = useRef(null);
   const submitAbortRef = useRef(null);
 
@@ -389,169 +385,143 @@ function UserAttendance() {
   }
 };
 
+  const getSessionSnapshot = useCallback(() => ({
+    token: getStoredToken(),
+    employeeId: getStoredEmployeeId(),
+    organizationId: getStoredOrganizationId(),
+  }), []);
+
+  const clearTemporarySecurityState = useCallback((clearBanner = false) => {
+    submitAbortRef.current?.abort();
+    securityContextRef.current = null;
+    securityFlowLockRef.current = false;
+    setSecurityPrecheckLoading(false);
+    setSecurityAction(null);
+    if (clearBanner) {
+      setSecurityBanner(null);
+    }
+  }, []);
+
   useEffect(() => {
     loadFaceStatus(true);
-    return () => {
-      submitAbortRef.current?.abort();
+
+    const handleAuthCleared = () => {
+      clearTemporarySecurityState(true);
+      setFaceVerifyAction(null);
+      setSelfieAction(null);
+      setShowReasonPopup(false);
+      setPendingCheckoutData(null);
+      setReason("");
     };
-  }, []);
+
+    window.addEventListener("ems-auth-cleared", handleAuthCleared);
+    return () => {
+      window.removeEventListener("ems-auth-cleared", handleAuthCleared);
+      clearTemporarySecurityState(false);
+    };
+  }, [clearTemporarySecurityState]);
 
   useEffect(() => {
     fetchAttendanceHistory(viewType);
   }, [viewType]);
 
-  // --- SHARED: Resolve a reliable GPS location, or show the appropriate ---
-  // error/warning toast and return null when the location cannot be used.
-  // Returns the { latitude, longitude, accuracy } payload on success -
-  // this shape is intentionally identical to the original API contract.
-  const resolveAccurateLocation = async () => {
-    if (!navigator.geolocation) {
-      toastError("Geolocation is not supported by your browser.");
-      return null;
-    }
+  const submitAttendance = useCallback(async (actionName, selfie = null, verificationId = null) => {
+    const isCheckOut = actionName === "checkOut";
+    const attendanceType = isCheckOut ? "CheckOut" : "CheckIn";
 
-    try {
-      const result = await acquireReliableLocation();
-
-      // > 200m accuracy -> reject submission entirely
-      if (!result.allowed) {
-        toastError(result.warning);
-        return null;
-      }
-
-      // 100m < accuracy <= 200m -> accept, but warn the user
-      if (result.warning) {
-        toastWarning(result.warning);
-      }
-
-      const { latitude, longitude, accuracy } = result;
-
-      if (
-      latitude === null ||
-      latitude === undefined ||
-      longitude === null ||
-      longitude === undefined ||
-      Number.isNaN(latitude) ||
-      Number.isNaN(longitude))
-      {
-        toastError("Latitude and Longitude are required for this action.");
-        return null;
-      }
-
-      // Payload kept identical to the existing API contract.
-      return { latitude, longitude, accuracy };
-    } catch (error) {
-
-      toastError(getGeolocationErrorMessage(error));
-      return null;
-    }
-  };
-  // -------------------------------------------------------------------------
-
-
-const handleCheckIn = useCallback(() => {
-  if (
-    selfieAction ||
-    faceVerifyAction ||
-    showFaceRegistration ||
-    checkInLoading ||
-    checkOutLoading ||
-    faceStatusLoading
-  ) {
-    return;
-  }
-
-  if (weeklyOffToday) {
-    toastWarning("Today is your Weekly Off Day. Attendance actions are unavailable.");
-    return;
-  }
-
-  if (checkedIn) {
-    toastWarning("Already checked in");
-    return;
-  }
-
-  // Do not guess the organization's face-verification setting.
-  if (typeof faceStatus?.isFaceVerificationRequired !== "boolean") {
-    toastError("Unable to determine your organization's attendance verification settings. Please try again.");
-    return;
-  }
-
-  const faceRequired = faceStatus.isFaceVerificationRequired;
-
-  // Module 81 disabled: use normal selfie + GPS attendance.
- // Module 81 disabled: use normal selfie + GPS attendance.
-if (!faceRequired) {
-  perfSessionRef.current = createAttendancePerfSession("checkIn");
-  prefetchReliableLocation();
-  void submitCheckIn(null, null);
-  return;
-}
-
-  // Module 81 enabled: enforce face verification.
-  if (faceStatus.isRevoked) {
-    toastError("Your face profile has been revoked. Please contact HR/Admin.");
-    return;
-  }
-
-  if (!faceStatus.isRegistered || faceStatus.requiresReRegistration) {
-    toastWarning("Please complete face registration before checking in.");
-    setShowFaceRegistration(true);
-    return;
-  }
-
-  perfSessionRef.current = createAttendancePerfSession("checkIn");
-  prefetchReliableLocation();
-  setFaceVerifyAction("checkIn");
-}, [
-  selfieAction,
-  faceVerifyAction,
-  showFaceRegistration,
-  checkInLoading,
-  checkOutLoading,
-  faceStatusLoading,
-  weeklyOffToday,
-  checkedIn,
-  faceStatus,
-]);
-
-
-  const submitCheckIn = useCallback(async (selfie, verificationId = null) => {
     if (attendanceSubmitRef.current) {
       return false;
     }
 
     attendanceSubmitRef.current = true;
-    setCheckInLoading(true);
-    const activePerf = perfSessionRef.current || createAttendancePerfSession("checkIn");
+    if (isCheckOut) {
+      setCheckOutLoading(true);
+    } else {
+      setCheckInLoading(true);
+    }
+
+    const activePerf = perfSessionRef.current || createAttendancePerfSession(actionName);
     submitAbortRef.current?.abort();
     const controller = new AbortController();
     submitAbortRef.current = controller;
 
-    try {
-      const payload = await activePerf.timeAsync("GpsAcquisitionMs", () =>
-        resolveAccurateLocation()
-      );
+    let validatedSecurity = null;
 
-      if (!payload) {
-        activePerf.finalize("gps_error");
+    try {
+      validatedSecurity = await activePerf.timeAsync("GpsAcquisitionMs", () =>
+        ensureSecurityContinuityBeforeSubmit({
+          securityContext: securityContextRef.current,
+          createChallenge: createAttendanceSecurityChallenge,
+          verifySecurity: verifyAttendanceSecurity,
+          acquireLocation: acquireFreshAttendanceLocation,
+          getSessionSnapshot,
+          onStatusChange: (text) => setSecurityBanner({ type: "info", text }),
+          signal: controller.signal,
+        })
+      );
+      securityContextRef.current = validatedSecurity;
+    } catch (securityErr) {
+      if (controller.signal.aborted) {
+        if (isCheckOut) {
+          setCheckOutLoading(false);
+        } else {
+          setCheckInLoading(false);
+        }
+        attendanceSubmitRef.current = false;
         return false;
       }
 
+      const code = extractAttendanceErrorCode(securityErr);
+      if (isRestartableSecurityErrorCode(code)) {
+        securityContextRef.current = null;
+      }
+
+      const msg = mapAttendanceSecurityError(
+        securityErr,
+        "Your location could not be verified. Please try again."
+      );
+      setSecurityBanner({ type: "error", text: msg });
+      toastError(msg);
+      activePerf.finalize("security_error");
+      if (isCheckOut) {
+        setCheckOutLoading(false);
+      } else {
+        setCheckInLoading(false);
+      }
+      attendanceSubmitRef.current = false;
+      return false;
+    }
+
+    try {
+      const formData = buildAttendanceMultipartFormData({
+        payload: validatedSecurity.location,
+        selfie,
+        locationChangeReason: null,
+        verificationId,
+        securityAttemptId: validatedSecurity.attemptId,
+        securityAuthorizationToken: validatedSecurity.securityAuthorizationToken,
+        idempotencyKey: validatedSecurity.idempotencyKey,
+      });
+
+      const apiCall = isCheckOut ? checkOutAttendance : checkInAttendance;
       await activePerf.timeAsync("AttendanceApiMs", () =>
-        checkInAttendance(
-          createAttendanceFormData(payload, selfie, null, verificationId),
-          {
-            signal: controller.signal,
-            headers: { "X-Correlation-Id": activePerf.correlationId },
-          }
-        )
+        apiCall(formData, {
+          signal: controller.signal,
+          headers: { "X-Correlation-Id": activePerf.correlationId },
+        })
       );
 
-      toastSuccess("Checked in successfully");
+      toastSuccess(isCheckOut ? "Checked out successfully" : "Checked in successfully");
 
-      setCheckedIn(true);
-      setCheckedOut(false);
+      if (isCheckOut) {
+        setCheckedOut(true);
+      } else {
+        setCheckedIn(true);
+        setCheckedOut(false);
+      }
+
+      securityContextRef.current = null;
+      setSecurityBanner(null);
       setSelfieAction(null);
       setFaceVerifyAction(null);
       activePerf.finalize("success");
@@ -565,171 +535,231 @@ if (!faceRequired) {
       if (controller.signal.aborted) {
         return false;
       }
-      activePerf.finalize("error");
-      toastError(
-        err?.response?.data?.message ||
-        err?.response?.data ||
-        "Check-in failed"
-      );
-      return false;
-    } finally {
-      setCheckInLoading(false);
-      attendanceSubmitRef.current = false;
-    }
-  }, [viewType]);
 
-  // --- HANDLE CHECKOUT WITH RELIABLE GEOLOCATION ---
- 
-const handleCheckOut = useCallback(() => {
-  if (
-    selfieAction ||
-    faceVerifyAction ||
-    showFaceRegistration ||
-    checkInLoading ||
-    checkOutLoading ||
-    faceStatusLoading
-  ) {
-    return;
-  }
-
-  if (weeklyOffToday) {
-    toastWarning("Today is your Weekly Off Day. Attendance actions are unavailable.");
-    return;
-  }
-
-  if (!checkedIn || checkedOut) {
-    return;
-  }
-
-  if (typeof faceStatus?.isFaceVerificationRequired !== "boolean") {
-    toastError("Unable to determine your organization's attendance verification settings. Please try again.");
-    return;
-  }
-
-  const faceRequired = faceStatus.isFaceVerificationRequired;
-
-  // Module 81 disabled: normal selfie + GPS checkout.
-  // Module 81 disabled: direct GPS-only check-out.
-if (!faceRequired) {
-  perfSessionRef.current = createAttendancePerfSession("checkOut");
-  prefetchReliableLocation();
-  void submitCheckOut(null, null);
-  return;
-}
-
-  // Module 81 enabled: enforce face verification.
-  if (faceStatus.isRevoked) {
-    toastError("Your face profile has been revoked. Please contact HR/Admin.");
-    return;
-  }
-
-  if (!faceStatus.isRegistered || faceStatus.requiresReRegistration) {
-    toastWarning("Please complete face registration before checking out.");
-    setShowFaceRegistration(true);
-    return;
-  }
-
-  perfSessionRef.current = createAttendancePerfSession("checkOut");
-  prefetchReliableLocation();
-  setFaceVerifyAction("checkOut");
-}, [
-  selfieAction,
-  faceVerifyAction,
-  showFaceRegistration,
-  checkInLoading,
-  checkOutLoading,
-  faceStatusLoading,
-  weeklyOffToday,
-  checkedIn,
-  checkedOut,
-  faceStatus,
-]);
-
-  const submitCheckOut = useCallback(async (selfie, verificationId = null) => {
-    if (attendanceSubmitRef.current) {
-      return false;
-    }
-
-    attendanceSubmitRef.current = true;
-    setCheckOutLoading(true);
-    const activePerf = perfSessionRef.current || createAttendancePerfSession("checkOut");
-    submitAbortRef.current?.abort();
-    const controller = new AbortController();
-    submitAbortRef.current = controller;
-    let payload;
-
-    try {
-      payload = await activePerf.timeAsync("GpsAcquisitionMs", () =>
-        resolveAccurateLocation()
-      );
-
-      if (!payload) {
-        activePerf.finalize("gps_error");
-        return false;
-      }
-
-      await activePerf.timeAsync("AttendanceApiMs", () =>
-        checkOutAttendance(
-          createAttendanceFormData(payload, selfie, null, verificationId),
-          {
-            signal: controller.signal,
-            headers: { "X-Correlation-Id": activePerf.correlationId },
-          }
-        )
-      );
-
-      toastSuccess("Checked out successfully");
-      setCheckedOut(true);
-      setSelfieAction(null);
-      setFaceVerifyAction(null);
-      activePerf.finalize("success");
-
-      await Promise.all([
-        fetchAttendanceHistory(viewType, true),
-        loadFaceStatus(true),
-      ]);
-      return true;
-    }
-    catch (err) {
-      if (controller.signal.aborted) {
-        return false;
-      }
       const responseData =
-      err?.response?.data?.data ||
-      err?.response?.data ||
-      {};
+        err?.response?.data?.data ||
+        err?.response?.data ||
+        {};
 
-      const needsReason =
-      responseData?.requiresReason === true;
-
-      if (needsReason) {
-        setPendingCheckoutData({
-          payload,
+      if (isCheckOut && responseData?.requiresReason === true) {
+        const continuationState = prepareContinuationCheckoutState({
+          securityContext: validatedSecurity,
+          payload: validatedSecurity.location,
           selfie,
-          verificationId: responseData?.verificationId || verificationId,
+          verificationId,
+          responseData,
         });
+        setPendingCheckoutData(continuationState);
         setSelfieAction(null);
         setFaceVerifyAction(null);
+        setSecurityBanner(null);
         setShowReasonPopup(true);
         activePerf.finalize("location_reason_required");
         return true;
       }
 
-      activePerf.finalize("error");
-      const errorMsg = responseData?.errors ?
-      Object.values(responseData.errors).flat().join(", ") :
-      responseData?.message || "Server error during check-out";
+      // If network/timeout leaves outcome uncertain, check authoritative backend state first.
+      if (!err?.response || err?.code === "ECONNABORTED") {
+        const reconciled = await reconcileUncertainAttendanceSubmission({
+          attendanceType,
+          getWeeklyAttendanceFn: getWeeklyAttendance,
+          todayStr: getInputDateValue(new Date()),
+          formatDateKeyFn: getInputDateValue,
+        });
 
+        if (reconciled.reconciled) {
+          if (isCheckOut) {
+            setCheckedOut(true);
+          } else {
+            setCheckedIn(true);
+            setCheckedOut(false);
+          }
+          securityContextRef.current = null;
+          setSecurityBanner(null);
+          setSelfieAction(null);
+          setFaceVerifyAction(null);
+          toastSuccess(isCheckOut ? "Checked out successfully" : "Checked in successfully");
+          activePerf.finalize("reconciled_after_timeout");
+          await Promise.all([
+            fetchAttendanceHistory(viewType, true),
+            loadFaceStatus(true),
+          ]);
+          return true;
+        }
+      }
+
+      const errorCode = extractAttendanceErrorCode(err);
+      if (isRestartableSecurityErrorCode(errorCode)) {
+        securityContextRef.current = null;
+      }
+
+      activePerf.finalize("error");
+      const errorMsg = mapAttendanceSecurityError(
+        err,
+        isCheckOut ? "Server error during check-out" : "Check-in failed"
+      );
+      setSecurityBanner({ type: "error", text: errorMsg });
       toastError(errorMsg);
       return false;
     } finally {
-      setCheckOutLoading(false);
+      if (isCheckOut) {
+        setCheckOutLoading(false);
+      } else {
+        setCheckInLoading(false);
+      }
       attendanceSubmitRef.current = false;
     }
-  }, [viewType]);
-  // ------------------------------------------------
+  }, [getSessionSnapshot, viewType]);
 
-  // --- NEW FUNCTION TO SUBMIT REASON AND COMPLETE CHECKOUT ---
+  const startAttendanceFlow = useCallback(async (actionName) => {
+    if (
+      selfieAction ||
+      faceVerifyAction ||
+      showFaceRegistration ||
+      checkInLoading ||
+      checkOutLoading ||
+      faceStatusLoading ||
+      securityPrecheckLoading ||
+      securityFlowLockRef.current ||
+      attendanceSubmitRef.current ||
+      showReasonPopup
+    ) {
+      return;
+    }
+
+    if (weeklyOffToday) {
+      toastWarning("Today is your Weekly Off Day. Attendance actions are unavailable.");
+      return;
+    }
+
+    if (actionName === "checkIn" && checkedIn) {
+      toastWarning("Already checked in");
+      return;
+    }
+
+    if (actionName === "checkOut" && (!checkedIn || checkedOut)) {
+      return;
+    }
+
+    if (typeof faceStatus?.isFaceVerificationRequired !== "boolean") {
+      toastError("Unable to determine your organization's attendance verification settings. Please try again.");
+      return;
+    }
+
+    const faceRequired = faceStatus.isFaceVerificationRequired;
+
+    if (faceRequired) {
+      if (faceStatus.isRevoked) {
+        toastError("Your face profile has been revoked. Please contact HR/Admin.");
+        return;
+      }
+
+      if (!faceStatus.isRegistered || faceStatus.requiresReRegistration) {
+        toastWarning(
+          actionName === "checkOut"
+            ? "Please complete face registration before checking out."
+            : "Please complete face registration before checking in."
+        );
+        setShowFaceRegistration(true);
+        return;
+      }
+    }
+
+    securityFlowLockRef.current = true;
+    securityContextRef.current = null;
+    setSecurityPrecheckLoading(true);
+    setSecurityAction(actionName);
+    setSecurityBanner({ type: "info", text: "Verifying attendance security..." });
+
+    const attendanceType = actionName === "checkOut" ? "CheckOut" : "CheckIn";
+    const activePerf = createAttendancePerfSession(actionName);
+    perfSessionRef.current = activePerf;
+
+    submitAbortRef.current?.abort();
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
+
+    try {
+      const securityContext = await runAttendanceSecurityPrecheck({
+        attendanceType,
+        createChallenge: createAttendanceSecurityChallenge,
+        verifySecurity: verifyAttendanceSecurity,
+        acquireLocation: acquireFreshAttendanceLocation,
+        getSessionSnapshot,
+        onStatusChange: (text) => {
+          setSecurityBanner({
+            type: text.includes("Location verified") ? "success" : "info",
+            text,
+          });
+        },
+        signal: controller.signal,
+      });
+
+      securityContextRef.current = securityContext;
+      setSecurityPrecheckLoading(false);
+      setSecurityAction(null);
+      securityFlowLockRef.current = false;
+
+      if (!faceRequired) {
+        await submitAttendance(actionName, null, null);
+        return;
+      }
+
+      setFaceVerifyAction(actionName);
+    } catch (error) {
+      securityContextRef.current = null;
+      setSecurityPrecheckLoading(false);
+      setSecurityAction(null);
+      securityFlowLockRef.current = false;
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      const errorMsg = mapAttendanceSecurityError(
+        error,
+        "Your location could not be verified. Please try again."
+      );
+      setSecurityBanner({ type: "error", text: errorMsg });
+      toastError(errorMsg);
+      activePerf.finalize("security_precheck_error");
+    }
+  }, [
+    selfieAction,
+    faceVerifyAction,
+    showFaceRegistration,
+    checkInLoading,
+    checkOutLoading,
+    faceStatusLoading,
+    securityPrecheckLoading,
+    showReasonPopup,
+    weeklyOffToday,
+    checkedIn,
+    checkedOut,
+    faceStatus,
+    getSessionSnapshot,
+    submitAttendance,
+  ]);
+
+  const handleCheckIn = useCallback(() => {
+    void startAttendanceFlow("checkIn");
+  }, [startAttendanceFlow]);
+
+  const handleCheckOut = useCallback(() => {
+    void startAttendanceFlow("checkOut");
+  }, [startAttendanceFlow]);
+
+  const submitCheckIn = useCallback(
+    (selfie, verificationId = null) => submitAttendance("checkIn", selfie, verificationId),
+    [submitAttendance]
+  );
+
+  const submitCheckOut = useCallback(
+    (selfie, verificationId = null) => submitAttendance("checkOut", selfie, verificationId),
+    [submitAttendance]
+  );
+
+  // --- SUBMIT REASON AND COMPLETE CHECKOUT WITH PRESERVED CONTINUATION TOKENS ---
   const submitCheckoutReason = async () => {
     if (weeklyOffToday) {
       toastWarning("Today is your Weekly Off Day. Attendance actions are unavailable.");
@@ -737,6 +767,36 @@ if (!faceRequired) {
     }
 
     if (reasonSubmitting || attendanceSubmitRef.current) {
+      return;
+    }
+
+    if (!pendingCheckoutData) {
+      setShowReasonPopup(false);
+      return;
+    }
+
+    if (
+      pendingCheckoutData.sessionSnapshot &&
+      hasAuthSessionChanged(pendingCheckoutData.sessionSnapshot, getSessionSnapshot())
+    ) {
+      setShowReasonPopup(false);
+      setPendingCheckoutData(null);
+      setReason("");
+      clearTemporarySecurityState(false);
+      const sessionMsg = mapAttendanceSecurityError({ code: "SESSION_CHANGED" });
+      setSecurityBanner({ type: "error", text: sessionMsg });
+      toastError(sessionMsg);
+      return;
+    }
+
+    if (isContinuationExpired(pendingCheckoutData)) {
+      setShowReasonPopup(false);
+      setPendingCheckoutData(null);
+      setReason("");
+      clearTemporarySecurityState(false);
+      const expiredMsg = "Your verification expired. Please start again.";
+      setSecurityBanner({ type: "error", text: expiredMsg });
+      toastError(expiredMsg);
       return;
     }
 
@@ -756,12 +816,15 @@ if (!faceRequired) {
     attendanceSubmitRef.current = true;
 
     try {
-      const formData = createAttendanceFormData(
-        pendingCheckoutData.payload,
-        pendingCheckoutData.selfie,
-        trimmedReason,
-        pendingCheckoutData.verificationId
-      );
+      const formData = buildAttendanceMultipartFormData({
+        payload: pendingCheckoutData.payload,
+        selfie: pendingCheckoutData.selfie,
+        locationChangeReason: trimmedReason,
+        verificationId: pendingCheckoutData.verificationId,
+        securityAttemptId: pendingCheckoutData.securityAttemptId,
+        securityAuthorizationToken: pendingCheckoutData.securityAuthorizationToken,
+        idempotencyKey: pendingCheckoutData.idempotencyKey,
+      });
       await checkOutAttendance(formData);
 
       toastSuccess("Checked out successfully");
@@ -769,21 +832,56 @@ if (!faceRequired) {
       setShowReasonPopup(false);
       setReason("");
       setPendingCheckoutData(null);
+      securityContextRef.current = null;
+      setSecurityBanner(null);
 
       await Promise.all([
         fetchAttendanceHistory(viewType, true),
         loadFaceStatus(true),
       ]);
-    }
-    catch (err) {
-      const responseData =
-      err?.response?.data?.data ||
-      err?.response?.data ||
-      {};
+    } catch (err) {
+      if (!err?.response || err?.code === "ECONNABORTED") {
+        const reconciled = await reconcileUncertainAttendanceSubmission({
+          attendanceType: "CheckOut",
+          getWeeklyAttendanceFn: getWeeklyAttendance,
+          todayStr: getInputDateValue(new Date()),
+          formatDateKeyFn: getInputDateValue,
+        });
 
-      const errorMsg = responseData?.errors ?
-      Object.values(responseData.errors).flat().join(", ") :
-      responseData?.message || "Failed to submit checkout reason";
+        if (reconciled.reconciled) {
+          setCheckedOut(true);
+          setShowReasonPopup(false);
+          setReason("");
+          setPendingCheckoutData(null);
+          securityContextRef.current = null;
+          setSecurityBanner(null);
+          toastSuccess("Checked out successfully");
+          await Promise.all([
+            fetchAttendanceHistory(viewType, true),
+            loadFaceStatus(true),
+          ]);
+          return;
+        }
+      }
+
+      const errorCode = extractAttendanceErrorCode(err);
+      const errorMsg = mapAttendanceSecurityError(
+        err,
+        "Failed to submit checkout reason"
+      );
+
+      if (
+        isRestartableSecurityErrorCode(errorCode) ||
+        errorCode === "SESSION_EXPIRED" ||
+        errorCode === "TICKET_REUSED"
+      ) {
+        setShowReasonPopup(false);
+        setPendingCheckoutData(null);
+        setReason("");
+        securityContextRef.current = null;
+        setSecurityBanner({ type: "error", text: errorMsg });
+      }
+
       toastError(errorMsg);
     } finally {
       setReasonSubmitting(false);
@@ -842,6 +940,8 @@ if (!faceRequired) {
             perfSession={perfSessionRef.current}
             onCancel={() => {
               perfSessionRef.current?.finalize("cancelled");
+              securityContextRef.current = null;
+              setSecurityBanner(null);
               setFaceVerifyAction(null);
             }}
             onVerified={async ({ verificationId, selfieBlob }) => {
@@ -876,6 +976,7 @@ if (!faceRequired) {
                   setShowReasonPopup(false);
                   setReason("");
                   setPendingCheckoutData(null);
+                  clearTemporarySecurityState(true);
                 }}
                 disabled={reasonSubmitting}>
                 
@@ -890,7 +991,7 @@ if (!faceRequired) {
 
               <p className="reason-popup-message">
 
-                Your checkout location is more than 500 meters away from your check-in location.
+                Your checkout location is more than {pendingCheckoutData?.thresholdMeters || 500} meters away from your check-in location.
 
                 Please provide a reason for this change.
 
@@ -921,6 +1022,7 @@ if (!faceRequired) {
                   setShowReasonPopup(false);
                   setReason("");
                   setPendingCheckoutData(null);
+                  clearTemporarySecurityState(true);
                 }}
                 disabled={reasonSubmitting}>
                 
@@ -1058,19 +1160,25 @@ if (!faceRequired) {
     faceStatus?.isFaceVerificationRequired === true &&
     faceStatus?.isRevoked
   ) ||
+  securityPrecheckLoading ||
   checkInLoading ||
   checkOutLoading ||
   reasonSubmitting
 }>
               
 
-              <FaSignInAlt />
+              {(securityPrecheckLoading && securityAction === "checkIn") || checkInLoading ?
+                <FaSpinner className="attendance-button-spinner" aria-hidden="true" /> :
+                <FaSignInAlt />
+              }
 
 
 
-              {checkInLoading ?
-              "Processing..." :
-              "CHECK IN"}
+              {securityPrecheckLoading && securityAction === "checkIn"
+                ? "Verifying..."
+                : checkInLoading
+                  ? "Processing..."
+                  : "CHECK IN"}
 
             </button>
 
@@ -1098,6 +1206,7 @@ if (!faceRequired) {
     faceStatus?.isFaceVerificationRequired === true &&
     faceStatus?.isRevoked
   ) ||
+  securityPrecheckLoading ||
   checkInLoading ||
   checkOutLoading ||
   reasonSubmitting
@@ -1105,19 +1214,43 @@ if (!faceRequired) {
               title="">
               
 
-              <FaSignOutAlt />
+              {(securityPrecheckLoading && securityAction === "checkOut") || checkOutLoading ?
+                <FaSpinner className="attendance-button-spinner" aria-hidden="true" /> :
+                <FaSignOutAlt />
+              }
 
 
 
-              {checkOutLoading ?
-              "Processing..." :
-              "CHECK OUT"}
+              {securityPrecheckLoading && securityAction === "checkOut"
+                ? "Verifying..."
+                : checkOutLoading
+                  ? "Processing..."
+                  : "CHECK OUT"}
 
             </button>
 
 
 
           </div>
+
+          {securityBanner && (
+            <div
+              className={`attendance-security-status ${securityBanner.type}`}
+              role={securityBanner.type === "error" ? "alert" : "status"}
+              aria-live="polite"
+            >
+              {securityBanner.type === "info" && (
+                <FaSpinner className="attendance-button-spinner" aria-hidden="true" />
+              )}
+              {securityBanner.type === "success" && (
+                <FaCheckCircle aria-hidden="true" />
+              )}
+              {securityBanner.type === "error" && (
+                <FaExclamationTriangle aria-hidden="true" />
+              )}
+              <span>{securityBanner.text}</span>
+            </div>
+          )}
 
           {weeklyOffToday &&
           <p className="attendance-weekly-off-message" role="status">

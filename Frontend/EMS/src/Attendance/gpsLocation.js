@@ -23,6 +23,13 @@ export const GPS_CONFIG = {
   TIMEOUT_MS: 12000
 };
 
+export const WEB_SECURITY_GPS_CONFIG = {
+  DEFAULT_MAX_ACCURACY_M: 200,
+  MAX_FRESHNESS_AGE_MS: 30000,
+  MAX_FUTURE_SKEW_MS: 60000,
+  TIMEOUT_MS: 20000
+};
+
 const ACQUISITION_WINDOW_MS = 6000;
 const MIN_READINGS_TARGET = 2;
 const MAX_READING_AGE_MS = 60000;
@@ -603,21 +610,266 @@ export const getGeolocationErrorMessage = (error) => {
     return "Geolocation is not supported by your browser.";
   }
 
+  if (error?.code === "INSECURE_CONTEXT") {
+    return "Location capture requires a secure HTTPS connection.";
+  }
+
   if (error?.code === "GEOLOCATION_ACCURACY_UNAVAILABLE") {
     return FINAL_ACCURACY_WARNING;
   }
 
+  if (error?.code === "GPS_ACCURACY_EXCEEDED") {
+    return (
+      error?.message ||
+      "Your GPS accuracy is too low to verify attendance. Please move to an open area or enable location services and retry."
+    );
+  }
+
+  if (error?.code === "STALE_LOCATION_FIX") {
+    return "Location reading is outdated or has an invalid timestamp. Please retry.";
+  }
+
+  if (error?.code === "INVALID_LOCATION" || error?.code === "INVALID_READING") {
+    return "Your location could not be verified. Please try again.";
+  }
+
   switch (error?.code) {
     case 1: // PERMISSION_DENIED
-      return "Location permission is required to mark attendance.";
+      return "Location permission is required to record attendance. Enable Location access in your browser site settings and try again.";
     case 2: // POSITION_UNAVAILABLE
-      return "Unable to retrieve GPS location. Please ensure GPS is enabled.";
+      return "Unable to retrieve GPS location. Please ensure device location services are enabled and try again.";
     case 3: // TIMEOUT
-      return "Location request timed out. Please try again.";
+      return "Location request timed out. Please move to a spot with better signal and try again.";
     default:
-      return "Unable to obtain GPS location. Please try again.";
+      return error?.message || "Your location could not be verified. Please try again.";
   }
 };
+
+export const calculateCoordinatesDistanceMeters = (pointA, pointB) => {
+  if (
+    !pointA ||
+    !pointB ||
+    !isFiniteNumber(pointA.latitude) ||
+    !isFiniteNumber(pointA.longitude) ||
+    !isFiniteNumber(pointB.latitude) ||
+    !isFiniteNumber(pointB.longitude)
+  ) {
+    return Number.NaN;
+  }
+
+  return distanceMeters(pointA, pointB);
+};
+
+export const validateWebLocationReading = (
+  reading,
+  {
+    maxAccuracyMeters = WEB_SECURITY_GPS_CONFIG.DEFAULT_MAX_ACCURACY_M,
+    maxAgeMs = WEB_SECURITY_GPS_CONFIG.MAX_FRESHNESS_AGE_MS,
+    nowMs = Date.now()
+  } = {}
+) => {
+  if (!reading || typeof reading !== "object") {
+    throw createLocationError("INVALID_LOCATION", "Valid location coordinates are required.");
+  }
+
+  const latitude = Number(reading.latitude);
+  const longitude = Number(reading.longitude);
+  const accuracy = Number(reading.accuracy);
+  const timestamp = Number(reading.timestamp);
+
+  if (
+    !isFiniteNumber(latitude) ||
+    !isFiniteNumber(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180 ||
+    (latitude === 0 && longitude === 0)
+  ) {
+    throw createLocationError(
+      "INVALID_LOCATION",
+      "Your location could not be verified. Please try again."
+    );
+  }
+
+  if (!isFiniteNumber(accuracy) || accuracy <= 0) {
+    throw createLocationError(
+      "INVALID_LOCATION",
+      "Location accuracy information was unavailable. Please try again."
+    );
+  }
+
+  const normalizedMaxAccuracy =
+    isFiniteNumber(maxAccuracyMeters) && maxAccuracyMeters > 0
+      ? maxAccuracyMeters
+      : WEB_SECURITY_GPS_CONFIG.DEFAULT_MAX_ACCURACY_M;
+
+  if (accuracy > normalizedMaxAccuracy) {
+    throw createLocationError(
+      "GPS_ACCURACY_EXCEEDED",
+      `Your GPS accuracy (${Math.round(accuracy)}m) exceeds the allowed ${Math.round(normalizedMaxAccuracy)}m limit. Move near a window or open area and retry.`
+    );
+  }
+
+  if (!isFiniteNumber(timestamp) || timestamp <= 0) {
+    throw createLocationError(
+      "STALE_LOCATION_FIX",
+      "Location timestamp was missing or invalid. Please retry."
+    );
+  }
+
+  const ageMs = nowMs - timestamp;
+  if (ageMs > maxAgeMs || ageMs < -WEB_SECURITY_GPS_CONFIG.MAX_FUTURE_SKEW_MS) {
+    throw createLocationError(
+      "STALE_LOCATION_FIX",
+      "Location reading is stale. Please refresh your location and try again."
+    );
+  }
+
+  return {
+    latitude,
+    longitude,
+    accuracy,
+    timestamp
+  };
+};
+
+const resolveSecureContext = (isSecureContextOverride) => {
+  if (typeof isSecureContextOverride === "function") {
+    return Boolean(isSecureContextOverride());
+  }
+
+  if (typeof isSecureContextOverride === "boolean") {
+    return isSecureContextOverride;
+  }
+
+  if (typeof window !== "undefined") {
+    if (window.isSecureContext === false) {
+      return false;
+    }
+
+    if (window.isSecureContext === true) {
+      return true;
+    }
+
+    const hostname = window.location?.hostname || "";
+    const protocol = window.location?.protocol || "";
+    if (protocol === "https:" || hostname === "localhost" || hostname === "127.0.0.1") {
+      return true;
+    }
+    return false;
+  }
+
+  return true;
+};
+
+/**
+ * Acquires a fresh browser geolocation reading using getCurrentPosition with maximumAge: 0.
+ * Preserves the exact position.timestamp from the browser (never replaces with Date.now())
+ * and never falls back to cached coordinates on failure.
+ */
+export const acquireFreshAttendanceLocation = ({
+  maxAccuracyMeters = WEB_SECURITY_GPS_CONFIG.DEFAULT_MAX_ACCURACY_M,
+  maxAgeMs = WEB_SECURITY_GPS_CONFIG.MAX_FRESHNESS_AGE_MS,
+  timeoutMs = WEB_SECURITY_GPS_CONFIG.TIMEOUT_MS,
+  isSecureContext,
+  geolocation
+} = {}) =>
+  new Promise((resolve, reject) => {
+    if (!resolveSecureContext(isSecureContext)) {
+      reject(
+        createLocationError(
+          "INSECURE_CONTEXT",
+          "Location capture requires a secure HTTPS connection."
+        )
+      );
+      return;
+    }
+
+    const geoApi =
+      geolocation ??
+      (typeof navigator !== "undefined" ? navigator.geolocation : null);
+
+    if (!geoApi || typeof geoApi.getCurrentPosition !== "function") {
+      reject(
+        createLocationError(
+          "UNSUPPORTED",
+          "Geolocation is not supported by your browser."
+        )
+      );
+      return;
+    }
+
+    const effectiveTimeoutMs =
+      isFiniteNumber(timeoutMs) && timeoutMs > 0
+        ? timeoutMs
+        : WEB_SECURITY_GPS_CONFIG.TIMEOUT_MS;
+
+    let settled = false;
+    const guardTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(
+        createLocationError(
+          3,
+          "Location request timed out. Please try again."
+        )
+      );
+    }, effectiveTimeoutMs + 500);
+
+    const finalizeSuccess = (position) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guardTimer);
+
+      const coords = position?.coords;
+      const rawTimestamp = position?.timestamp;
+      if (rawTimestamp === null || rawTimestamp === undefined || !Number.isFinite(Number(rawTimestamp))) {
+        reject(
+          createLocationError(
+            "STALE_LOCATION_FIX",
+            "Location timestamp was missing or invalid. Please retry."
+          )
+        );
+        return;
+      }
+
+      try {
+        const validated = validateWebLocationReading(
+          {
+            latitude: coords?.latitude,
+            longitude: coords?.longitude,
+            accuracy: coords?.accuracy,
+            timestamp: Number(rawTimestamp)
+          },
+          {
+            maxAccuracyMeters,
+            maxAgeMs
+          }
+        );
+        resolve(validated);
+      } catch (validationError) {
+        reject(validationError);
+      }
+    };
+
+    const finalizeError = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guardTimer);
+      reject(normalizeGeolocationError(err));
+    };
+
+    try {
+      geoApi.getCurrentPosition(finalizeSuccess, finalizeError, {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: effectiveTimeoutMs
+      });
+    } catch (err) {
+      finalizeError(err);
+    }
+  });
 
 /**
  * Attempts to acquire the best possible live GPS fix.
