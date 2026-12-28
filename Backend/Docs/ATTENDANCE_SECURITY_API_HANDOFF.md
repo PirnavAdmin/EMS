@@ -145,10 +145,11 @@ The backend recomputes this exact digest server-side and compares it in constant
   - `IdempotencyKey` (`string?` — pass the same client UUID on network-timeout retries to receive `IdempotentReplay: true` without duplicate check-in/out)
 - **Checkout Distance Threshold & Continuation (`requiresReason`):**
   - Default threshold: **`500 meters`** (`AttendanceSecurity:CheckoutLocationChangeThresholdMeters = 500`).
-  - If checkout is `> 500 meters` from check-in without `LocationChangeReason`, `/checkout` returns `400` `{ "requiresReason": true, "verificationId": "...", "securityAttemptId": "...", "distanceMeters": ..., "thresholdMeters": 500, "message": "Reason is required when checkout location is more than 500 meters away." }`.
+  - If checkout is `> 500 meters` from check-in without `LocationChangeReason`, `/checkout` returns `400` `{ "requiresReason": true, "verificationId": "...", "securityAttemptId": "...", "authorizationExpiresAtUtc": "2026-12-23T10:43:00Z", "distanceMeters": ..., "thresholdMeters": 500, "message": "Reason is required when checkout location is more than 500 meters away." }`.
   - **Neither** the face verification ticket **nor** the security authorization token is consumed on this response; both are extended by `ContinuationGraceMinutes` (5 min) so the retry carrying `LocationChangeReason` succeeds and consumes both atomically.
 
-### D. HR/Admin Geofence, Policy & Security Audit Endpoints (`[Authorize]` + HR/Admin or Attendance Permission)
+### D. HR/Admin Geofence, Policy, Readiness & Security Audit Endpoints (`[Authorize]` + HR/Admin or Attendance Permission)
+- `GET /api/AttendanceSecurity/readiness` — Sanitized runtime readiness check (`schemaReady`, `effectiveMode`, `androidEffectiveMode`, `webEffectiveMode`, `androidPackageName`, `playIntegrityCredentialsConfigured`, `activeGeofenceCount`, `activePolicyCount`, `checkoutLocationChangeThresholdMeters`, `maxGpsAccuracyMeters`, timestamps — exposes no secrets or file paths)
 - `GET /api/AttendanceSecurity/geofences`
 - `POST /api/AttendanceSecurity/geofences` — `{ name, branchId?, latitude, longitude, radiusMeters, isActive }`
 - `DELETE /api/AttendanceSecurity/geofences/{id}`

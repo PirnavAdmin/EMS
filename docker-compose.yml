@@ -25,6 +25,16 @@ services:
       ASPNETCORE_URLS: http://+:8080
 
       FIREBASE_CREDENTIALS_PATH: /run/secrets/firebase-admin.json
+
+      AttendanceSecurity__Mode: ${ATTENDANCE_SECURITY_MODE:-AUDIT_ONLY}
+
+      AttendanceSecurity__CheckoutLocationChangeThresholdMeters: ${ATTENDANCE_CHECKOUT_THRESHOLD_METERS:-500}
+
+      AttendanceSecurity__Android__PackageName: ${ATTENDANCE_ANDROID_PACKAGE_NAME:-com.pirnav.hrms}
+
+      AttendanceSecurity__Android__GoogleCredentialsPath: ${GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH:-}
+
+      GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH: ${GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH:-}
  
     extra_hosts:
 

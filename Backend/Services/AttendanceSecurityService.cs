@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Security.Claims;
 using System.Text.Json;
@@ -868,7 +869,7 @@ namespace EmployeeManagementSystem.Services
             };
         }
 
-        public async Task ExtendAuthorizationForContinuationAsync(
+        public async Task<DateTime?> ExtendAuthorizationForContinuationAsync(
             Guid attemptId,
             string employeeId,
             int organizationId,
@@ -884,21 +885,22 @@ namespace EmployeeManagementSystem.Services
                 attempt.AuthorizationConsumedAt.HasValue ||
                 !string.Equals(attempt.Status, "Verified", StringComparison.OrdinalIgnoreCase))
             {
-                return;
+                return null;
             }
-
-            if (attempt.ContinuationExtended)
-                return;
 
             var now = DateTime.UtcNow;
             if (!attempt.AuthorizationExpiresAt.HasValue || attempt.AuthorizationExpiresAt.Value <= now)
-                return;
+                return null;
+
+            if (attempt.ContinuationExtended)
+                return attempt.AuthorizationExpiresAt;
 
             var graceMinutes = Math.Clamp(_optionsMonitor.CurrentValue.ContinuationGraceMinutes, 1, 15);
             attempt.ContinuationExtended = true;
             attempt.AuthorizationExpiresAt = now.AddMinutes(graceMinutes);
             attempt.UpdatedAt = now;
             await _context.SaveChangesAsync(cancellationToken);
+            return attempt.AuthorizationExpiresAt;
         }
 
         public async Task<bool> ConsumeAuthorizationAtomicallyAsync(
@@ -1052,6 +1054,55 @@ namespace EmployeeManagementSystem.Services
                 .ToListAsync(cancellationToken);
 
             return items;
+        }
+
+        public async Task<AttendanceSecurityReadinessDto> GetReadinessStatusAsync(
+            ClaimsPrincipal user,
+            CancellationToken cancellationToken = default)
+        {
+            await _schemaInitializer.EnsureSchemaAsync(cancellationToken);
+            var (orgId, _) = await RequireHrOrAdminAsync(user, cancellationToken);
+            var options = _optionsMonitor.CurrentValue;
+            var orgCode = user.FindFirst("OrganizationCode")?.Value?.Trim()
+                ?? await ResolveOrganizationCodeAsync(orgId, cancellationToken);
+
+            var activeGeofenceCount = await _context.AttendanceGeofences
+                .AsNoTracking()
+                .CountAsync(g => g.OrganizationId == orgId && g.IsActive, cancellationToken);
+
+            var activePolicyCount = await _context.EmployeeAttendancePolicies
+                .AsNoTracking()
+                .CountAsync(p => p.OrganizationId == orgId && p.IsActive, cancellationToken);
+
+            var configuredCredPath = options.Android.GoogleCredentialsPath;
+            if (string.IsNullOrWhiteSpace(configuredCredPath))
+                configuredCredPath = Environment.GetEnvironmentVariable("GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH");
+            if (string.IsNullOrWhiteSpace(configuredCredPath))
+                configuredCredPath = Environment.GetEnvironmentVariable("GOOGLE_APPLICATION_CREDENTIALS");
+
+            var credentialsConfigured =
+                !string.IsNullOrWhiteSpace(configuredCredPath) && File.Exists(configuredCredPath);
+
+            return new AttendanceSecurityReadinessDto
+            {
+                SchemaReady = true,
+                EffectiveMode = options.ResolveEffectiveMode(orgId, orgCode, null),
+                AndroidEffectiveMode = options.ResolveEffectiveMode(orgId, orgCode, "Android"),
+                WebEffectiveMode = options.ResolveEffectiveMode(orgId, orgCode, "Web"),
+                AndroidPackageName = string.IsNullOrWhiteSpace(options.Android.PackageName)
+                    ? "com.pirnav.hrms"
+                    : options.Android.PackageName.Trim(),
+                PlayIntegrityCredentialsConfigured = credentialsConfigured,
+                RequireIntegrityInEnforcedMode = options.Android.RequireIntegrityInEnforcedMode,
+                ActiveGeofenceCount = activeGeofenceCount,
+                ActivePolicyCount = activePolicyCount,
+                MaxGpsAccuracyMeters = options.MaxGpsAccuracyMeters,
+                CheckoutLocationChangeThresholdMeters = options.CheckoutLocationChangeThresholdMeters,
+                ChallengeExpirySeconds = Math.Clamp(options.ChallengeExpirySeconds, 30, 600),
+                AuthorizationExpirySeconds = Math.Clamp(options.AuthorizationExpirySeconds, 60, 900),
+                ContinuationGraceMinutes = Math.Clamp(options.ContinuationGraceMinutes, 1, 15),
+                ServerUtcNow = DateTime.UtcNow
+            };
         }
 
         public async Task<IReadOnlyList<object>> GetGeofencesAsync(

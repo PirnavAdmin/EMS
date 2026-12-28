@@ -84,54 +84,54 @@ if (args.Contains("--verify-face"))
 
 // Firebase configuration for Mobile Push Notifications
 
-const string firebaseProjectId = "peoplehrsync";
+//const string firebaseProjectId = "peoplehrsync";
 
-var firebaseCredentialsPath =
-    Environment.GetEnvironmentVariable("FIREBASE_CREDENTIALS_PATH")
-    ?? builder.Configuration["Firebase:CredentialsPath"]
-    ?? (builder.Environment.IsDevelopment()
-        ? null
-        : "/run/secrets/firebase-admin.json");
+//var firebaseCredentialsPath =
+//    Environment.GetEnvironmentVariable("FIREBASE_CREDENTIALS_PATH")
+//    ?? builder.Configuration["Firebase:CredentialsPath"]
+//    ?? (builder.Environment.IsDevelopment()
+//        ? null
+//        : "/run/secrets/firebase-admin.json");
 
-if (string.IsNullOrWhiteSpace(firebaseCredentialsPath))
-{
-    throw new InvalidOperationException(
-        "Firebase credentials path is not configured.");
-}
+//if (string.IsNullOrWhiteSpace(firebaseCredentialsPath))
+//{
+//    throw new InvalidOperationException(
+//        "Firebase credentials path is not configured.");
+//}
 
-if (!File.Exists(firebaseCredentialsPath))
-{
-    throw new FileNotFoundException(
-        "Firebase service account file not found.",
-        firebaseCredentialsPath);
-}
+//if (!File.Exists(firebaseCredentialsPath))
+//{
+//    throw new FileNotFoundException(
+//        "Firebase service account file not found.",
+//        firebaseCredentialsPath);
+//}
 
-try
-{
-    // Reuse an existing Firebase app, or initialize it.
-    var firebaseApp = FirebaseApp.DefaultInstance
-        ?? FirebaseApp.Create(new AppOptions
-        {
-            Credential = GoogleCredential.FromFile(
-                firebaseCredentialsPath),
-            ProjectId = firebaseProjectId
-        });
+//try
+//{
+//    // Reuse an existing Firebase app, or initialize it.
+//    var firebaseApp = FirebaseApp.DefaultInstance
+//        ?? FirebaseApp.Create(new AppOptions
+//        {
+//            Credential = GoogleCredential.FromFile(
+//                firebaseCredentialsPath),
+//            ProjectId = firebaseProjectId
+//        });
 
-    // Get messaging instance for the initialized app.
-    var messaging = FirebaseMessaging.GetMessaging(firebaseApp);
+//    // Get messaging instance for the initialized app.
+//    var messaging = FirebaseMessaging.GetMessaging(firebaseApp);
 
-    // Register Firebase Messaging with dependency injection.
-    builder.Services.AddSingleton<FirebaseMessaging>(messaging);
+//    // Register Firebase Messaging with dependency injection.
+//    builder.Services.AddSingleton<FirebaseMessaging>(messaging);
 
-    Console.WriteLine(
-        $"[Firebase] Initialized successfully: {firebaseProjectId}");
-}
-catch (Exception ex)
-{
-    throw new InvalidOperationException(
-        "Firebase initialization failed. Check the service account configuration.",
-        ex);
-}
+//    Console.WriteLine(
+//        $"[Firebase] Initialized successfully: {firebaseProjectId}");
+//}
+//catch (Exception ex)
+//{
+//    throw new InvalidOperationException(
+//        "Firebase initialization failed. Check the service account configuration.",
+//        ex);
+//}
 
 // ================= SERVICES =================
 

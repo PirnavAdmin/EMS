@@ -45,7 +45,7 @@ namespace EmployeeManagementSystem.Interfaces
             ClaimsPrincipal? user = null,
             CancellationToken cancellationToken = default);
 
-        Task ExtendAuthorizationForContinuationAsync(
+        Task<DateTime?> ExtendAuthorizationForContinuationAsync(
             Guid attemptId,
             string employeeId,
             int organizationId,
@@ -80,6 +80,10 @@ namespace EmployeeManagementSystem.Interfaces
         Task<IReadOnlyList<object>> GetAuditEventsAsync(
             ClaimsPrincipal user,
             AttendanceSecurityAuditQueryDto query,
+            CancellationToken cancellationToken = default);
+
+        Task<AttendanceSecurityReadinessDto> GetReadinessStatusAsync(
+            ClaimsPrincipal user,
             CancellationToken cancellationToken = default);
 
         Task<IReadOnlyList<object>> GetGeofencesAsync(

@@ -1393,9 +1393,10 @@ namespace EmployeeManagementSystem.Services
      forceRequireFace: faceIdentityEnabled);
                             }
 
+                            DateTime? extendedSecurityExpiresAtUtc = null;
                             if (_securityService != null && securityResult.AttemptId.HasValue)
                             {
-                                await _securityService.ExtendAuthorizationForContinuationAsync(
+                                extendedSecurityExpiresAtUtc = await _securityService.ExtendAuthorizationForContinuationAsync(
                                     securityResult.AttemptId.Value,
                                     emp.Employee_Id,
                                     orgId);
@@ -1406,6 +1407,7 @@ namespace EmployeeManagementSystem.Services
                                 requiresReason = true,
                                 verificationId = ticketResult.VerificationSessionId,
                                 securityAttemptId = securityResult.AttemptId,
+                                authorizationExpiresAtUtc = extendedSecurityExpiresAtUtc,
                                 distanceMeters = Math.Round(distanceMetersActual, 2),
                                 thresholdMeters = thresholdMeters,
                                 message = $"Reason is required when checkout location is more than {FormatThresholdLabel(thresholdMeters)} away."

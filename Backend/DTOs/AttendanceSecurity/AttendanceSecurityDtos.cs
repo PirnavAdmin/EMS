@@ -175,4 +175,23 @@ namespace EmployeeManagementSystem.DTOs.AttendanceSecurity
         public DateTime? ToUtc { get; set; }
         public int Limit { get; set; } = 100;
     }
+
+    public class AttendanceSecurityReadinessDto
+    {
+        public bool SchemaReady { get; set; }
+        public string EffectiveMode { get; set; } = string.Empty;
+        public string AndroidEffectiveMode { get; set; } = string.Empty;
+        public string WebEffectiveMode { get; set; } = string.Empty;
+        public string AndroidPackageName { get; set; } = string.Empty;
+        public bool PlayIntegrityCredentialsConfigured { get; set; }
+        public bool RequireIntegrityInEnforcedMode { get; set; }
+        public int ActiveGeofenceCount { get; set; }
+        public int ActivePolicyCount { get; set; }
+        public double MaxGpsAccuracyMeters { get; set; }
+        public double CheckoutLocationChangeThresholdMeters { get; set; }
+        public int ChallengeExpirySeconds { get; set; }
+        public int AuthorizationExpirySeconds { get; set; }
+        public int ContinuationGraceMinutes { get; set; }
+        public DateTime ServerUtcNow { get; set; }
+    }
 }

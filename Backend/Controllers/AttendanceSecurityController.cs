@@ -96,6 +96,19 @@ namespace EmployeeManagementSystem.Controllers
             });
         }
 
+        [HttpGet("readiness")]
+        public async Task<IActionResult> GetReadiness(CancellationToken cancellationToken)
+        {
+            if (!await HasAttendanceAdminAccessAsync(PermissionAction.View))
+                return Forbid();
+
+            return await ExecuteSafeAsync(async () =>
+            {
+                var status = await _securityService.GetReadinessStatusAsync(User, cancellationToken);
+                return Ok(status);
+            });
+        }
+
         [HttpGet("audit-logs")]
         public async Task<IActionResult> GetAuditLogs(
             [FromQuery] AttendanceSecurityAuditQueryDto? query,

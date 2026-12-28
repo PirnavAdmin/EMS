@@ -1011,7 +1011,12 @@ public sealed class AttendanceSecurityTests
         var badReq = Assert.IsType<BadRequestObjectResult>(firstOut);
         var json = JsonSerializer.Serialize(badReq.Value);
         Assert.Contains("requiresReason", json);
+        Assert.Contains("authorizationExpiresAtUtc", json);
         Assert.Contains("500", json);
+
+        using var doc = JsonDocument.Parse(json);
+        Assert.True(doc.RootElement.TryGetProperty("authorizationExpiresAtUtc", out var expProp));
+        Assert.True(expProp.ValueKind == JsonValueKind.String && DateTime.TryParse(expProp.GetString(), out _));
 
         // Neither ticket was consumed!
         Assert.Null((await fx.Context.FaceVerificationSessions.AsNoTracking().FirstAsync(s => s.Id == outFace)).ConsumedAt);
@@ -1303,5 +1308,26 @@ public sealed class AttendanceSecurityTests
             SecurityAuthorizationToken = outTok
         });
         Assert.IsType<OkObjectResult>(checkOutRes);
+    }
+
+    [Fact]
+    public async Task Test37_ReadinessEndpoint_ReportsEffectiveModeAndSanitizedConfig()
+    {
+        using var fx = new SecurityTestFixture(AttendanceSecurityModes.AuditOnly);
+        var adminController = fx.CreateSecurityController(fx.AdminUser);
+        var okResult = Assert.IsType<OkObjectResult>(
+            await adminController.GetReadiness(CancellationToken.None));
+        var status = Assert.IsType<AttendanceSecurityReadinessDto>(okResult.Value);
+
+        Assert.True(status.SchemaReady);
+        Assert.Equal(AttendanceSecurityModes.AuditOnly, status.EffectiveMode);
+        Assert.Equal("com.pirnav.hrms", status.AndroidPackageName);
+        Assert.Equal(500.0, status.CheckoutLocationChangeThresholdMeters);
+        Assert.Equal(200.0, status.MaxGpsAccuracyMeters);
+        Assert.Equal(1, status.ActiveGeofenceCount);
+
+        var empController = fx.CreateSecurityController(fx.EmpAUser);
+        var forbidden = await empController.GetReadiness(CancellationToken.None);
+        Assert.IsType<ForbidResult>(forbidden);
     }
 }

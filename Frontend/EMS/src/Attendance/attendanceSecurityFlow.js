@@ -266,6 +266,12 @@ export const prepareContinuationCheckoutState = ({
 } = {}) => {
   const existingExpiry = Number(securityContext?.authorizationExpiresAtMs || 0);
   const graceExpiry = nowFn() + CHECKOUT_REASON_GRACE_MS;
+  const serverExpiryRaw =
+    responseData?.authorizationExpiresAtUtc ?? responseData?.AuthorizationExpiresAtUtc;
+  const parsedServerExpiry = serverExpiryRaw ? Date.parse(String(serverExpiryRaw)) : Number.NaN;
+  const resolvedExpiry = Number.isFinite(parsedServerExpiry)
+    ? parsedServerExpiry
+    : Math.max(existingExpiry, graceExpiry);
 
   return {
     payload,
@@ -280,7 +286,8 @@ export const prepareContinuationCheckoutState = ({
       createAttendanceSecurityIdempotencyKey(),
     distanceMeters: responseData?.distanceMeters ?? null,
     thresholdMeters: responseData?.thresholdMeters ?? 500,
-    authorizationExpiresAtMs: Math.max(existingExpiry, graceExpiry),
+    authorizationExpiresAtUtc: serverExpiryRaw || null,
+    authorizationExpiresAtMs: resolvedExpiry,
     sessionSnapshot: securityContext?.sessionSnapshot || null,
   };
 };

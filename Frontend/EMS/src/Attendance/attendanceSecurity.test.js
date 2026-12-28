@@ -467,6 +467,28 @@ test("25-27: checkout reason continuation preserves selfie, face ticket, securit
     sessionSnapshot: { token: "jwt-1", employeeId: "E1", organizationId: "4" },
   };
 
+  const serverDeadline = new Date(now + 180000).toISOString();
+  const continuationWithServerExpiry = prepareContinuationCheckoutState({
+    securityContext,
+    payload: makeValidLocation(),
+    selfie,
+    verificationId: "face-co-1",
+    responseData: {
+      requiresReason: true,
+      verificationId: "face-co-1",
+      securityAttemptId: "sec-attempt-co",
+      authorizationExpiresAtUtc: serverDeadline,
+      distanceMeters: 742.5,
+      thresholdMeters: 500,
+    },
+    nowFn: () => now,
+  });
+
+  assert.equal(continuationWithServerExpiry.authorizationExpiresAtUtc, serverDeadline);
+  assert.equal(continuationWithServerExpiry.authorizationExpiresAtMs, Date.parse(serverDeadline));
+  assert.equal(isContinuationExpired(continuationWithServerExpiry, () => now + 179000), false);
+  assert.equal(isContinuationExpired(continuationWithServerExpiry, () => now + 181000), true);
+
   const continuation = prepareContinuationCheckoutState({
     securityContext,
     payload: makeValidLocation(),
