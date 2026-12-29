@@ -81,6 +81,15 @@ export const getDisplayDays = (wfoDays, wfhDays, weeklyOffDays = []) => {
   return { wfoDays: normalizedWfoDays, wfhDays: normalizedWfhDays };
 };
 
+export const getMyTeamAssignmentDisplayDays = (member = {}, team = {}, weeklyOffDays = []) =>
+  getDisplayDays(
+    member?.customReportingDays === true
+      ? member?.overrideWfoDays
+      : team?.reportingDays,
+    member?.overrideWfhDays,
+    weeklyOffDays
+  );
+
 const toScheduleDate = (value) => {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     return [value.getUTCFullYear(), String(value.getUTCMonth() + 1).padStart(2, "0"), String(value.getUTCDate()).padStart(2, "0")].join("-");

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { FaArrowLeft } from "react-icons/fa";
 import { addDays, addWeeks, format, startOfWeek } from "date-fns";
 import { toastError, toastInfo, toastSuccess } from "@/components/common/Toast/toastService";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import "./Teams.css";
 import EmptyState from "../components/EmptyState";
 import { CardSkeleton, TableSkeleton } from "../components/Skeletons";
@@ -193,9 +193,39 @@ const normalizeTeamResponse = (payload) => {
   return null;
 };
 
+const findTeamInAdminList = (payload, teamId) => {
+  const selectedId = normalizeLookupId(teamId);
+  const record = normalizeCollection(payload).find((candidate) =>
+    normalizeLookupId(candidate?.teamId ?? candidate?.team_Id ?? candidate?.teamID) === selectedId
+  );
+  return record ? normalizeTeamRecord(record) : null;
+};
+
+const getReportingDatesForWeek = (records, weekStart) => {
+  const start = getWeekDateValue(weekStart);
+  const end = format(addDays(getWeekMonday(weekStart), 6), "yyyy-MM-dd");
+  const dayAliases = new Map([
+    ["mon", "Mon"], ["monday", "Mon"], ["tue", "Tue"], ["tues", "Tue"], ["tuesday", "Tue"],
+    ["wed", "Wed"], ["wednesday", "Wed"], ["thu", "Thu"], ["thur", "Thu"], ["thurs", "Thu"], ["thursday", "Thu"],
+    ["fri", "Fri"], ["friday", "Fri"], ["sat", "Sat"], ["saturday", "Sat"], ["sun", "Sun"], ["sunday", "Sun"]
+  ]);
+  return normalizeCollection(records).flatMap((record) => {
+    const day = dayAliases.get(String(record?.dayName ?? "").trim().toLowerCase());
+    if (!day) return [];
+    const effectiveFrom = typeof record.effectiveFrom === "string" ? record.effectiveFrom.slice(0, 10) : "";
+    const effectiveTo = typeof record.effectiveTo === "string" ? record.effectiveTo.slice(0, 10) : "";
+    return normalizeCollection(record.actualDates)
+      .map((value) => typeof value === "string" ? value.slice(0, 10) : "")
+      .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= start && date <= end &&
+        (!effectiveFrom || date >= effectiveFrom) && (!effectiveTo || date <= effectiveTo))
+      .map((date) => ({ day, date }));
+  }).sort((left, right) => left.date.localeCompare(right.date));
+};
+
 function TeamDetails({ mode = "management" }) {
   const params = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const isMyTeamMode = mode === "my-team";
   const teamId = isMyTeamMode ? null : params.teamId;
 
@@ -210,6 +240,7 @@ function TeamDetails({ mode = "management" }) {
   const reportingScheduleRequestId = useRef(0);
   const reportingScheduleController = useRef(null);
   const reportingSaveInFlight = useRef(false);
+  const suppressReportingSaveRefresh = useRef(false);
   const selectedRosterWeekRef = useRef(getWeekMonday(new Date()));
   const [isLoading, setIsLoading] = useState(true);
   const [selectedRosterWeek, setSelectedRosterWeek] = useState(() =>
@@ -401,10 +432,13 @@ function TeamDetails({ mode = "management" }) {
           setIsLoading(true);
         }
 
+        const myTeamDate = isMyTeamMode ? getWeekDateValue(selectedRosterWeekRef.current) : "";
         const res = isMyTeamMode
           ? await getMyTeam({
             signal,
-            cacheTTL
+            cacheTTL,
+            params: { date: myTeamDate },
+            dedupe: false
           })
           : await getTeamById(teamId, {
             signal,
@@ -412,36 +446,20 @@ function TeamDetails({ mode = "management" }) {
           });
 
         let normalizedTeam = normalizeTeamRecord(res.data);
-        const myTeamRecord = isMyTeamMode ? normalizedTeam : null;
-        let requestedRosterDate = "";
-        if (isMyTeamMode && normalizedTeam?.teamId != null) {
-          requestedRosterDate = getWeekDateValue(selectedRosterWeekRef.current);
-          const weekResponse = await getTeamById(normalizedTeam.teamId, {
-            signal,
-            cacheTTL: 0,
-            params: { date: requestedRosterDate }
-          });
-          if (
-            requestedRosterDate !==
-            getWeekDateValue(selectedRosterWeekRef.current)
-          ) {
-            return null;
-          }
-          const weeklyTeam = normalizeTeamResponse(weekResponse.data);
-          if (!weeklyTeam) {
-            throw new Error("The selected week's team details response was empty.");
-          }
+        if (!isMyTeamMode) {
+          const teamListResponse = await getTeams({ signal, cacheTTL: 0, dedupe: false });
+          const adminTeam = findTeamInAdminList(teamListResponse.data, teamId);
+          if (!adminTeam) throw new Error("The selected team was not returned by the admin team list.");
           normalizedTeam = {
-            ...weeklyTeam,
-            teamNumber: weeklyTeam.teamNumber || myTeamRecord.teamNumber,
-            teamName: weeklyTeam.teamName || myTeamRecord.teamName,
-            projectId: weeklyTeam.projectId || myTeamRecord.projectId,
-            projectName: weeklyTeam.projectName || myTeamRecord.projectName,
-            engagementType: weeklyTeam.engagementType || myTeamRecord.engagementType,
-            reportingManagerId: weeklyTeam.reportingManagerId || myTeamRecord.reportingManagerId,
-            reportingManagerName: weeklyTeam.reportingManagerName || myTeamRecord.reportingManagerName,
-            reportingManager: weeklyTeam.reportingManager || myTeamRecord.reportingManager
+            ...(normalizedTeam || adminTeam),
+            reportingDays: adminTeam.reportingDays,
+            reportingDayRecords: adminTeam.reportingDayRecords,
+            weeklyOffDays: adminTeam.weeklyOffDays,
+            members: normalizedTeam?.members?.length ? normalizedTeam.members : adminTeam.members
           };
+        }
+        if (isMyTeamMode && myTeamDate !== getWeekDateValue(selectedRosterWeekRef.current)) {
+          return null;
         }
 
         setTeam(normalizedTeam);
@@ -513,6 +531,21 @@ function TeamDetails({ mode = "management" }) {
     };
   }, [team]);
 
+  const selectedWeekReportingDates = useMemo(
+    () => {
+      if (!team || normalizeLookupId(team.teamId) !== normalizeLookupId(teamId)) return [];
+      return getReportingDatesForWeek(team.reportingDayRecords, selectedRosterWeek);
+    },
+    [selectedRosterWeek, team, teamId]
+  );
+
+  const selectedWeekReportingDays = useMemo(
+    () => TEAM_REPORTING_DAY_OPTIONS.filter((day) =>
+      selectedWeekReportingDates.some((item) => item.day === day)
+    ),
+    [selectedWeekReportingDates]
+  );
+
   const refreshTeam = useCallback(async () => {
     if (backgroundTeamRefreshInFlight.current) {
       return backgroundTeamRefreshInFlight.current;
@@ -555,13 +588,18 @@ function TeamDetails({ mode = "management" }) {
         throw new Error("Your assigned team could not be identified.");
       }
 
-      const response = await getTeamById(selectedTeamId, {
-        signal: controller.signal,
-        cacheTTL: 0,
-        ...(currentWeek && !isMyTeamMode
-          ? {}
-          : { params: { date: getWeekDateValue(weekStart) } })
-      });
+      const response = isMyTeamMode
+        ? await getMyTeam({
+          signal: controller.signal,
+          cacheTTL: 0,
+          dedupe: false,
+          params: { date: getWeekDateValue(weekStart) }
+        })
+        : await getTeamById(selectedTeamId, {
+          signal: controller.signal,
+          cacheTTL: 0,
+          ...(currentWeek ? {} : { params: { date: getWeekDateValue(weekStart) } })
+        });
       if (requestId !== rosterRequestId.current) return null;
 
       const weeklyTeam = normalizeTeamResponse(response.data);
@@ -569,13 +607,25 @@ function TeamDetails({ mode = "management" }) {
         throw new Error("The team details response was empty.");
       }
 
+      const adminTeam = isMyTeamMode
+        ? null
+        : findTeamInAdminList((await getTeams({ signal: controller.signal, cacheTTL: 0, dedupe: false })).data, selectedTeamId);
+      if (requestId !== rosterRequestId.current) return null;
+      if (!isMyTeamMode && !adminTeam) throw new Error("The selected team was not returned by the admin team list.");
+
       const normalizedTeam = isMyTeamMode
         ? {
           ...weeklyTeam,
           teamNumber: weeklyTeam.teamNumber || team?.teamNumber,
           teamName: weeklyTeam.teamName || team?.teamName
         }
-        : weeklyTeam;
+        : {
+          ...weeklyTeam,
+          reportingDays: adminTeam.reportingDays,
+          reportingDayRecords: adminTeam.reportingDayRecords,
+          weeklyOffDays: adminTeam.weeklyOffDays,
+          members: weeklyTeam.members?.length ? weeklyTeam.members : adminTeam.members
+        };
 
       setTeam(normalizedTeam);
       setDraftReportingDays([...normalizedTeam.reportingDays]);
@@ -679,6 +729,8 @@ function TeamDetails({ mode = "management" }) {
     if (isMyTeamMode || !canViewTeam || teamId == null) return undefined;
 
     const refreshAfterTeamUpdate = (detail = {}) => {
+      if (detail.reason === "reporting-days-updated" && suppressReportingSaveRefresh.current) return;
+
       const changedTeamIds = [detail.teamId, ...(detail.teamIds || [])]
         .filter((id) => id !== undefined && id !== null)
         .map(String);
@@ -752,17 +804,39 @@ function TeamDetails({ mode = "management" }) {
         );
       }
 
+      setIsEditingReportingDays(false);
+      reportingScheduleController.current?.abort();
+      const refreshedTeam = await loadRosterWeek(selectedRosterWeek, {
+        currentWeek: getWeekDateValue(selectedRosterWeek) === getWeekDateValue(new Date())
+      });
+      suppressReportingSaveRefresh.current = true;
       notifyTeamDataChanged({ teamId: team.teamId, reason: "reporting-days-updated" });
+      queueMicrotask(() => { suppressReportingSaveRefresh.current = false; });
+
+      if (!refreshedTeam) {
+        toastError("Reporting days were saved, but the selected week's schedule could not be refreshed.");
+        return;
+      }
+
+      const verificationWeek = selectedTimeline.value === "default"
+        ? selectedRosterWeek
+        : selectedTimeline.start;
+      const returnedDates = getReportingDatesForWeek(
+        refreshedTeam.reportingDayRecords,
+        verificationWeek
+      );
+      const returnedDays = new Set(returnedDates.map(({ day }) => day));
+      const missingDays = payload.reportingDays.filter((day) => !returnedDays.has(day));
+      if (!isDefaultAllWeeks && missingDays.length > 0) {
+        toastError(
+          `Save request succeeded, but the refreshed team data did not include dates for: ${missingDays.join(", ")}.`
+        );
+        return;
+      }
 
       toastSuccess(
         `Reporting days updated: ${payload.reportingDays.join(", ") || "none"}`
       );
-
-      setIsEditingReportingDays(false);
-      reportingScheduleController.current?.abort();
-      await loadRosterWeek(selectedRosterWeek, {
-        currentWeek: getWeekDateValue(selectedRosterWeek) === getWeekDateValue(new Date())
-      });
     } catch (error) {
       toastError(extractApiErrorMessage(error, "Unable to update reporting days"));
     } finally {
@@ -772,7 +846,7 @@ function TeamDetails({ mode = "management" }) {
   };
 
   const handleOpenReportingDays = () => {
-    const currentWeek = getWeekDateValue(new Date());
+    const currentWeek = getWeekDateValue(selectedRosterWeek);
     setIsEditingReportingDays(true);
     setDraftReportingDays([]);
     void loadReportingSchedule(currentWeek);
@@ -1472,6 +1546,13 @@ function TeamDetails({ mode = "management" }) {
 
   const backButtonLabel = isMyTeamMode ? "Back to Dashboard" : "Back to Teams";
   const backButtonTarget = isMyTeamMode ? "/dashboard" : "/teams";
+  const handleBack = () => {
+    if (!isMyTeamMode && location.state?.fromTeamsListing === true) {
+      navigate(-1);
+      return;
+    }
+    navigate(backButtonTarget);
+  };
 
   if (isLoading) {
     return (
@@ -1507,7 +1588,7 @@ function TeamDetails({ mode = "management" }) {
         <button
           type="button"
           className="teams-back-btn"
-          onClick={() => navigate(backButtonTarget)}
+          onClick={handleBack}
         >
           <FaArrowLeft />
           {backButtonLabel}
@@ -1530,7 +1611,7 @@ function TeamDetails({ mode = "management" }) {
       <button
         type="button"
         className="teams-back-btn"
-        onClick={() => navigate(backButtonTarget)}
+        onClick={handleBack}
       >
         <FaArrowLeft />
         {backButtonLabel}
@@ -1639,7 +1720,7 @@ function TeamDetails({ mode = "management" }) {
 
       {!isMyTeamMode && <TeamReportingDays
         teamName={team.teamName}
-        days={summary?.reportingDays ?? []}
+        days={selectedWeekReportingDays}
         weeklyOffDays={team.weeklyOffDays ?? []}
         draftDays={draftReportingDays}
         isEditing={isEditingReportingDays}
@@ -1665,6 +1746,7 @@ function TeamDetails({ mode = "management" }) {
       <TeamMembersTable
         members={team.members || []}
         teamData={team}
+        selectedWeekReportingDates={selectedWeekReportingDates}
         selectedWeek={selectedRosterWeek}
         weekLoading={isLoadingRosterWeek}
         weekError={rosterWeekError}

@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { addDays, addWeeks, format, isSameDay, isBefore, startOfWeek } from "date-fns";
-import { getDisplayDays } from "./teamUtils";
+import { getDisplayDays, getMyTeamAssignmentDisplayDays } from "./teamUtils";
+import { TEAM_REPORTING_DAY_OPTIONS } from "./teamsData";
 import { hasEmployeeShift } from "../utils/shiftUtils";
 
 const normalizeId = (value) => String(value ?? "").trim();
@@ -84,6 +85,7 @@ function TeamMembersTable({
   onSwapShift,
   onOverride,
   onRemove,
+  selectedWeekReportingDates = [],
   selectedWeek: selectedWeekProp,
   weekLoading = false,
   weekError = "",
@@ -318,17 +320,26 @@ function TeamMembersTable({
                   member.weeklyOffDays ??
                   member.WeeklyOffDays ??
                   [];
-            const { wfoDays: wfoList, wfhDays: wfhList } = getDisplayDays(
-              member.wfoDays,
-              member.wfhDays,
-              weeklyOffDays
-            );
+            const { wfoDays: memberWfoDays, wfhDays: memberWfhDays } = selfServiceShiftActions
+              ? getMyTeamAssignmentDisplayDays(member.raw, teamData?.raw, weeklyOffDays)
+              : getDisplayDays(member.wfoDays, member.wfhDays, weeklyOffDays);
+            const isAdminRoster = isAdmin && !selfServiceShiftActions;
+            const selectedWeekDaySet = new Set(selectedWeekReportingDates.map((item) => item.day));
+            const { wfoDays: wfoList, wfhDays: wfhList } = isAdminRoster
+              ? selectedWeekReportingDates.length
+                ? getDisplayDays(
+                  [...selectedWeekDaySet],
+                  TEAM_REPORTING_DAY_OPTIONS.filter((day) => !selectedWeekDaySet.has(day)),
+                  weeklyOffDays
+                )
+                : { wfoDays: [], wfhDays: [] }
+              : { wfoDays: memberWfoDays, wfhDays: memberWfhDays };
             const getChipDate = (day) => weekDates[day];
-            const isPastChipDate = (day) => isBefore(getChipDate(day), today) && !isSameDay(getChipDate(day), today);
-            const renderDayChip = (day, kind) => {
-              const date = getChipDate(day);
+            const renderDayChip = (day, kind, dateOverride = null) => {
+              const date = dateOverride || getChipDate(day);
               const isToday = isSameDay(date, today);
-              return <span key={day} className={`team-members-reference__day team-members-reference__day--${kind} team-members-reference__day-date${isToday ? " is-today" : ""}${isPastChipDate(day) ? " is-past" : ""}`}>
+              const isPast = isBefore(date, today) && !isSameDay(date, today);
+              return <span key={`${day}-${format(date, "yyyy-MM-dd")}`} className={`team-members-reference__day team-members-reference__day--${kind} team-members-reference__day-date${isToday ? " is-today" : ""}${isPast ? " is-past" : ""}`}>
                 <span>{day}</span><small>{format(date, "d MMM")}</small>
               </span>;
             };
@@ -363,8 +374,11 @@ function TeamMembersTable({
                 )) : hasShift ? <span className={`team-members-reference__shift-pill inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border shadow-2xs ${shiftBadgeTone(displayShift)} ${!hasKnownShiftTone ? "team-members-reference__shift-pill--neutral" : ""}`}><span className={`w-1 h-1 rounded-full ${shiftDotTone(displayShift)}`} />{displayShift}</span> : <span className="team-members-reference__day team-members-reference__day--wfo team-members-reference__no-shift inline-flex items-center rounded-full text-[11px] font-semibold">No shift</span>}
                 {hasShift && (member.isTemporaryShift || member.shift?.isTemporary || member.currentShift?.isTemporary) && shiftEffectiveTo && <span className="team-members-reference__shift-temporary">Temporary · until {formatShiftEndDate(shiftEffectiveTo)}</span>}
               </div></td>
-              <td className="team-members-reference__days-cell team-members-reference__days-cell--wfo py-3.5 px-4 text-center align-middle whitespace-nowrap"><div className="team-members-reference__days">{wfoList.length ? wfoList.map((day) => renderDayChip(day, "wfo")) : <span className="team-day-empty">-</span>}</div></td>
-              <td className="team-members-reference__days-cell team-members-reference__days-cell--wfh py-3.5 px-4 text-center align-middle whitespace-nowrap"><div className="team-members-reference__days">{wfhList.length ? wfhList.map((day) => renderDayChip(day, "wfh")) : <span className="team-day-empty">-</span>}</div></td>
+              <td className="team-members-reference__days-cell team-members-reference__days-cell--wfo py-3.5 px-4 text-center align-middle whitespace-nowrap"><div className="team-members-reference__days">{wfoList.length ? isAdminRoster ? selectedWeekReportingDates.map(({ day, date }) => {
+                const [year, month, dayOfMonth] = date.split("-").map(Number);
+                return renderDayChip(day, "wfo", new Date(year, month - 1, dayOfMonth, 12));
+              }) : wfoList.map((day) => renderDayChip(day, "wfo")) : <span className="team-day-empty">{isAdminRoster || selfServiceShiftActions ? "Not Assigned Yet" : "-"}</span>}</div></td>
+              <td className="team-members-reference__days-cell team-members-reference__days-cell--wfh py-3.5 px-4 text-center align-middle whitespace-nowrap"><div className="team-members-reference__days">{wfhList.length ? wfhList.map((day) => renderDayChip(day, "wfh")) : <span className="team-day-empty">{isAdminRoster || selfServiceShiftActions ? "Not Assigned Yet" : "-"}</span>}</div></td>
               {selfServiceShiftActions && <td className="team-members-reference__shift-actions py-3.5 px-4 text-center align-middle whitespace-nowrap"><div className="team-members-reference__shift-actions-inner">{isOwnRow
                 ? <button type="button" className="team-members-reference__self-menu-trigger" aria-label="Open shift request options" aria-haspopup="menu" aria-expanded={activeUserMenu?.key === key} onClick={(event) => toggleUserMenu(event, key, member)}>⋮</button>
                 : null}</div></td>}

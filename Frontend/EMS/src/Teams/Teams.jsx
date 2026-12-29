@@ -378,7 +378,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FaCalendarAlt, FaChevronDown, FaFileExcel, FaPlus, FaSearch, FaUsers } from "react-icons/fa";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toastError, toastSuccess } from "@/components/common/Toast/toastService";
 import "./Teams.css";
 import AppPagination from "../components/AppPagination";
@@ -539,9 +539,14 @@ const enrichTeamMemberCount = async (team, signal, cacheTTL = 60 * 1000) => {
 
 function Teams() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const restoredListingState = location.state?.teamsListingState;
   const [teams, setTeams] = useState([]);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [currentPage, setCurrentPage] = useState(1);
+  const [searchTerm, setSearchTerm] = useState(() => String(restoredListingState?.searchTerm ?? ""));
+  const [currentPage, setCurrentPage] = useState(() => {
+    const page = Number(restoredListingState?.currentPage);
+    return Number.isInteger(page) && page > 0 ? page : 1;
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [isAddTeamOpen, setIsAddTeamOpen] = useState(false);
   const [isSavingTeam, setIsSavingTeam] = useState(false);
@@ -566,6 +571,7 @@ function Teams() {
   const [isUploadsMenuOpen, setIsUploadsMenuOpen] = useState(false);
   const [activeReportingUpload, setActiveReportingUpload] = useState(null);
   const canAddTeam = hasAddPermission("Teams");
+  const previousSearchTerm = useRef(searchTerm);
   const canEditTeams = hasEditPermission("Teams");
   const isReportingUploadInProgress = isUploadingReportingDays || isUploadingTeamReportingDays;
   const numericTeamTemplateId = Number(teamTemplateId);
@@ -749,8 +755,26 @@ function Teams() {
   }), [fetchTeams]);
 
   useEffect(() => {
-    setCurrentPage(1);
+    if (previousSearchTerm.current !== searchTerm) {
+      previousSearchTerm.current = searchTerm;
+      setCurrentPage(1);
+    }
   }, [searchTerm]);
+
+  useEffect(() => {
+    const teamsListingState = { searchTerm, currentPage, pageSize: PAGE_SIZE };
+    const currentState = location.state?.teamsListingState;
+    if (
+      currentState?.searchTerm === teamsListingState.searchTerm &&
+      currentState?.currentPage === teamsListingState.currentPage &&
+      currentState?.pageSize === teamsListingState.pageSize
+    ) return;
+
+    navigate(`${location.pathname}${location.search}`, {
+      replace: true,
+      state: { ...(location.state ?? {}), teamsListingState }
+    });
+  }, [currentPage, location.pathname, location.search, location.state, navigate, searchTerm]);
 
   const filteredTeams = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
@@ -783,10 +807,16 @@ function Teams() {
   const safeCurrentPage = Math.min(currentPage, totalPages);
 
   useEffect(() => {
-    if (safeCurrentPage !== currentPage) {
+    if (!isLoading && safeCurrentPage !== currentPage) {
       setCurrentPage(safeCurrentPage);
     }
-  }, [currentPage, safeCurrentPage]);
+  }, [currentPage, isLoading, safeCurrentPage]);
+
+  const currentTeamsListingState = {
+    searchTerm,
+    currentPage: safeCurrentPage,
+    pageSize: PAGE_SIZE
+  };
 
   const paginatedTeams = useMemo(() => {
     const startIndex = (safeCurrentPage - 1) * PAGE_SIZE;
@@ -1565,7 +1595,11 @@ function Teams() {
                   }
 
                   navigate(`/teams/${teamRouteId}`, {
-                    state: { team }
+                    state: {
+                      team,
+                      fromTeamsListing: true,
+                      teamsListingState: currentTeamsListingState
+                    }
                   });
                 }}
               />
@@ -1590,7 +1624,12 @@ function Teams() {
         onOpenExistingTeam={(teamId) => {
           setIsAddTeamOpen(false);
           if (teamId) {
-            navigate(`/teams/${teamId}`);
+            navigate(`/teams/${teamId}`, {
+              state: {
+                fromTeamsListing: true,
+                teamsListingState: currentTeamsListingState
+              }
+            });
           }
         }}
         saving={isSavingTeam}
