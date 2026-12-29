@@ -1,6 +1,8 @@
 using System;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Amazon.Runtime;
 using EmployeeManagementSystem.Authorization;
 using EmployeeManagementSystem.Constants;
 using EmployeeManagementSystem.DTOs;
@@ -486,6 +488,16 @@ namespace EmployeeManagementSystem.Controllers
                     success = false,
                     errorCode = "REQUEST_TIMEOUT",
                     message = "The face verification request timed out. Please try again."
+                });
+            }
+            catch (Exception ex) when (ex is AmazonClientException || ex is AmazonServiceException || ex is HttpRequestException)
+            {
+                _logger.LogError(ex, "External face verification dependency failure in FaceRecognitionController.");
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+                {
+                    success = false,
+                    errorCode = "AWS_SERVICE_UNAVAILABLE",
+                    message = "Face verification service is temporarily unavailable. Please try again shortly."
                 });
             }
             catch (Exception ex)

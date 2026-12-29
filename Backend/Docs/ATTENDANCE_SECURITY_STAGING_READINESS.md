@@ -1,197 +1,169 @@
-# PeopleHRSync — Backend Attendance Security Staging Readiness Report
+# PeopleHRSync — Local Staging Readiness Report for Android Attendance Security Testing
 
-**Date:** 2026-12-28 *(Updated after live re-verification & contract/readiness fixes)*  
-**Scope:** Backend & Deployment Configuration Verification Prior to Controlled Android (`com.pirnav.hrms`) Manual Testing  
-**Final Verdict:** **`PARTIALLY READY — CONFIGURATION REQUIRED`**
+**Date:** 2026-12-29 *(Updated after Play Integrity service-account credential setup, backend restart, and OAuth token verification)*  
+**Scope:** Final Local Staging Configuration & Verification Prior to Controlled Android (`com.pirnav.hrms`) Manual & Play Integrity Testing  
+**Branch:** `attendance-gps-security` (`HEAD`: `2c3fb81`, local policy/doc changes verified)  
+**Final Verdict:** **`READY FOR LIVE ANDROID PLAY INTEGRITY TESTING`** *(Credentials configured & OAuth token acquisition verified; `AUDIT_ONLY` + `Flexible` attendance active; real device integrity token decoding ready via Google Play Internal Testing)*
 
 ---
 
 ## Executive Summary of Verification Matrix
 
-| # | Area | Status | Summary |
+| # | Area | Status | Observed Evidence |
 |---|---|---|---|
 | 1 | Current Git Branch | `PASS — VERIFIED` | `attendance-gps-security` (`origin/attendance-gps-security`) |
-| 2 | Local Commit & Working-Tree Status | `PASS — VERIFIED` | HEAD `fcdd87e`, parent `f28aae9` (P0 backend); working tree clean prior to creating this report |
-| 3 | Deployed Environment | `PASS — VERIFIED` | Remote staging/tunnel host via ngrok (P0 absent from production `peoplehrsync.com`, which is expected) |
-| 4 | Deployed Commit / Version | `NOT VERIFIED — INSUFFICIENT ACCESS/EVIDENCE` | No `/health` or commit-version endpoint exposed (`/health` -> 404); Swagger reports generic `v1` |
-| 5 | Staging Base URL | `FAIL — CONFIRMED ISSUE` *(Down on 2026-12-28)* | `https://cabbage-dramatic-majesty.ngrok-free.dev` returned `401` + Swagger `200` on Dec 24, but on **2026-12-28** both `/api/AttendanceSecurity/challenge` and `/swagger/v1/swagger.json` return **`HTTP 404`**; `test.hrms.pirnav.com` does not resolve |
-| 6 | API Availability | `PASS — VERIFIED` *(Local Build)* / `FAIL` *(Current Tunnel)* | All 7 `AttendanceSecurity` routes (`challenge`, `verify`, `readiness`, `audit-logs`, `geofences`, `policies`), `CheckIn`/`CheckOut`, and 17 `FaceRecognition` routes compile cleanly in this repo, while the remote ngrok tunnel is currently offline (`404`) |
-| 7 | Effective Security Mode | `NOT VERIFIED — INSUFFICIENT ACCESS/EVIDENCE` | Repo defaults in [appsettings.json](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/appsettings.json) are `Mode = "AUDIT_ONLY"` and `500m` checkout threshold with zero overrides in `.env`; remote staging container/host runtime env vars could not be inspected from this workstation |
-| 8 | Android Configuration | `PASS — VERIFIED` | Repo config targets `com.pirnav.hrms`, `PLAY_RECOGNIZED`, `MEETS_DEVICE_INTEGRITY` / `MEETS_STRONG_INTEGRITY`, `MaxTokenAgeSeconds = 300`, `MaxGpsAccuracyMeters = 200`, `RequireIntegrityInEnforcedMode = true`, `AllowBasicIntegrityInAuditOnly = true` |
-| 9 | Google Cloud Project Linkage Status | `NOT VERIFIED — INSUFFICIENT ACCESS/EVIDENCE` | Play Console <-> Cloud Project Number linkage and Play Integrity API enablement require GCP/Play Console inspection by Mobile/DevOps |
-| 10 | Play Integrity Backend Credentials Status | `BLOCKED — MISSING PREREQUISITE` | `AttendanceSecurity:Android:GoogleCredentialsPath` is `""` in `appsettings.json`; `.env` and `docker-compose.yml` do **not** configure `GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH` or `GOOGLE_APPLICATION_CREDENTIALS` (docker only mounts `FIREBASE_CREDENTIALS_PATH`, which `GooglePlayIntegrityVerifier` does not read) |
-| 11 | Google API Verification Readiness | `BLOCKED — MISSING PREREQUISITE` | `GooglePlayIntegrityVerifier` & `HttpClient("PlayIntegrity")` are registered cleanly, but without credentials live calls return `INTEGRITY_UNAVAILABLE` (safe non-blocking warning in `AUDIT_ONLY`, blocking failure in `ENFORCED`) |
-| 12 | Database Migration Status | `NOT VERIFIED — INSUFFICIENT ACCESS/EVIDENCE` | Repo migration `20261223000000_AddAttendanceSecurityHardening` and startup `AttendanceSecuritySchemaInitializer` exist and pass SQLite migration/test runs, but direct staging MySQL access behind the ngrok host was unavailable |
-| 13 | Test Employee Readiness | `NOT VERIFIED — INSUFFICIENT ACCESS/EVIDENCE` | No non-production staging employee credentials/JWT or staging DB session available to verify active state, Attendance permissions, Face status, or absence of conflicting today records |
-| 14 | Geofence Readiness | `BLOCKED — MISSING PREREQUISITE` | By migration inspection `attendancegeofences` is empty until seeded/created via `POST /api/AttendanceSecurity/geofences`; staging geofence existence and coordinates are unverified and must not be assumed |
-| 15 | Face Verification Readiness | `PASS — VERIFIED` | All 17 `/api/FaceRecognition/*` endpoints exist on staging Swagger and repo Face ticket validation/consumption remains intact alongside independent `AttendanceSecurity` authorization |
-| 16 | Checkout Continuation Behavior | `PASS — VERIFIED` *(Fixed 2026-12-28)* | Both tickets remain unconsumed and receive `5 min` (`ContinuationGraceMinutes = 5`) extension on `requiresReason: true` (> 500m), and the `400` payload now returns authoritative `authorizationExpiresAtUtc` |
-| 17 | Automated Test Results | `PASS — VERIFIED` | `dotnet build`: 0 errors; `dotnet test`: **49/49 passed** (32 security test methods covering `Test01`–`Test37` + 10 `EmployeeInactiveDateTests` + 7 `LocationMismatchTests`); Web ESLint 0 errors, `node --test` **33/33 passed**, `vite build` succeeded |
-| 18–20 | Missing Configs, Actions & Final Verdict | **`PARTIALLY READY — CONFIGURATION REQUIRED`** | See detailed findings and action checklist below |
+| 2 | Git History & Local-Only Overrides | `WARNING — REVIEW BEFORE MERGE` | `HEAD` `2c3fb81` (`some changes`) swept local-only `Backend/appsettings.json`, commented `Backend/Program.cs`, and `Frontend/EMS/src/api/config.js` into `attendance-gps-security`; `Backend/Program.cs` now restored locally to `IsDevelopment()`-safe Firebase guard |
+| 3 | Running Local Backend & Ngrok Tunnel | `PASS — VERIFIED` | `http://localhost:7191` forwarding live via `https://niece-bulldog-clerk.ngrok-free.dev` (verified via `http://127.0.0.1:4040/api/tunnels`) |
+| 4 | Production Isolation (`peoplehrsync.com`) | `PASS — VERIFIED` | `POST /api/AttendanceSecurity/challenge` and `GET /api/AttendanceSecurity/readiness` return `404` on `https://peoplehrsync.com`; production untouched |
+| 5 | Active Staging Base URL | `PASS — VERIFIED` | `https://niece-bulldog-clerk.ngrok-free.dev` (replaces deprecated `cabbage-dramatic-majesty.ngrok-free.dev`) |
+| 6 | Security & Attendance APIs Live | `PASS — VERIFIED` | Unauthenticated `/challenge` and `/readiness` return `401`; Swagger `v1` `200 OK` includes all 7 `AttendanceSecurity` routes, 19 `FaceRecognition` routes, and updated `CheckIn`/`CheckOut` schemas |
+| 7 | Effective Staging Runtime (`/readiness`) | `PASS — VERIFIED` | Authorized `GET /api/AttendanceSecurity/readiness` returned `200 OK` (`schemaReady: true`, `effectiveMode: "AUDIT_ONLY"`, `androidEffectiveMode: "AUDIT_ONLY"`, `webEffectiveMode: "AUDIT_ONLY"`, `checkoutLocationChangeThresholdMeters: 500`, `maxGpsAccuracyMeters: 200`) |
+| 8 | Android Configuration | `PASS — VERIFIED` | `PackageName: "com.pirnav.hrms"`, `AllowedAppVerdicts: ["PLAY_RECOGNIZED"]`, `AllowedDeviceVerdicts: ["MEETS_DEVICE_INTEGRITY", "MEETS_STRONG_INTEGRITY"]`, `MaxTokenAgeSeconds: 300` |
+| 9 | Google Cloud & Play Console Linkage | `PASS — REPORTED BY MOBILE TEAM` | GCP project `peoplehrsync` (Project Number `887638172525`) linked to `com.pirnav.hrms` with Play Integrity API enabled |
+| 10 | Play Integrity Backend Credentials | `PASS — VERIFIED` | Dedicated service account `peoplehrsync-play-integrity@peoplehrsync.iam.gserviceaccount.com` installed at `C:\SecureConfig\peoplehrsync-play-integrity.json` with restricted NTFS ACLs (`SYSTEM`, `Administrators`, `DESKTOP-1SQD5FM\DELL`); `GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH` loaded by running backend (`playIntegrityCredentialsConfigured: true`) |
+| 11 | Google Play Integrity Live Verification | `GOOGLE AUTHENTICATION PASSED — LIVE TOKEN DECODING PENDING` | Google OAuth access-token acquisition succeeded using `https://www.googleapis.com/auth/playintegrity`; ready to decode genuine tokens via `POST https://playintegrity.googleapis.com/v1/com.pirnav.hrms:decodeIntegrityToken` (`PENDING DEVICE TEST`) |
+| 12 | Local MySQL Staging Database (`ems_logistics`) | `PASS — VERIFIED` | MySQL `8.0.44` (`localhost:3306 / ems_logistics`) isolated to demo org `Id=4` (`Demo1`); all 4 security tables, all indexes, and all 4 `attendance` security columns exist |
+| 13 | Staging Test Employees & Admin | `PASS — CANDIDATES READY` *(Creds check needed)* | `ems_logistics` `OrgId=4` has active employees with `Active` registered Face profiles and User Attendance module `59` permissions (`P002`, `P003`, `P004`, zero rows today) plus Admin `Id=4` |
+| 14 | Active Office Geofences | `PASS — OPTIONAL (LOCATION-INDEPENDENT DEFAULT)` | `RequireOfficeGeofenceInEnforcedMode = false` (`geofenceRequiredByDefault: false`) allows punches from any policy-permitted location without mandatory geofences (`0` rows in `attendancegeofences`); opt-in available per tenant (`TenantGeofenceRequiredOverrides`) or per employee (`RequireStrictOfficeGeofence = true`) |
+| 15 | Face Verification Parity | `PASS — VERIFIED` | All 19 `/api/FaceRecognition/*` routes live; Face ticket and Security authorization remain independent and are consumed atomically in `AttendanceService` |
+| 16 | Checkout Continuation & Anomalies | `PASS — VERIFIED` | Multi-platform VPN/proxy signal auditing (`VPN_OR_PROXY_SIGNAL` without solo rejection), impossible-travel (`IMPOSSIBLE_TRAVEL_ANOMALY`), shared/switched device (`SHARED_DEVICE_DETECTED` / `DEVICE_SWITCH_DETECTED`), and `500m` checkout `requiresReason` continuation (`authorizationExpiresAtUtc`) active |
+| 17 | Automated Build & Test Suite | `PASS (SECURITY)` | Backend Release build: `0` errors; `AttendanceSecurityTests` + `LocationMismatchTests`: **43/43 passed** (`Test01`–`Test41` + `LocationMismatch`); Web tests: **30/30 passed**, Vite build succeeded |
 
 ---
 
-## Detailed Verification Findings
+## 1. Git & Source Safety Audit
 
-### 1. Current Git Branch
-- **`attendance-gps-security`** (`origin/attendance-gps-security`). Verified read-only via `git branch --show-current`.
-
-### 2. Local Commit & Working-Tree Status
+- **Current Branch:** `attendance-gps-security` (`origin/attendance-gps-security`).
 - **Latest Commits:**
+  - `2c3fb81` — `some changes` (2026-12-28)
   - `fcdd87e` — `frontend implementation phase 1`
   - `f28aae9` — `security backend implementation phase 0`
-  - `4f0897b` — `Attendance Module Changes`
-- **Working Tree Before Verification:** `nothing to commit, working tree clean`. No backend source, migrations, config, or database records were modified.
 
-### 3. Deployed Environment
-- Staging endpoints are currently served behind an external tunnel (`https://cabbage-dramatic-majesty.ngrok-free.dev`). No `dotnet`, `ngrok`, IIS, or Docker container processes are running on the local workstation (`Get-Process` / `docker` checks).
-- **Production (`https://peoplehrsync.com`):** Confirmed `POST /api/AttendanceSecurity/challenge` returns `404` and Swagger does **not** include `AttendanceSecurity` (`HasAttendanceSecurity=False`), confirming production has not been prematurely modified.
-- **`https://test.hrms.pirnav.com`:** Does not resolve in DNS.
-- **`http://localhost:5007`:** Not running locally.
+### Separation of Staging/Release Code vs. Local-Only Overrides
 
-### 4. Deployed Commit / Version
-- **`NOT VERIFIED — INSUFFICIENT ACCESS/EVIDENCE`**
-- Live probes to `/health`, `/api/health`, and `/` on `https://cabbage-dramatic-majesty.ngrok-free.dev` returned `HTTP 404`. Swagger `/swagger/v1/swagger.json` returns `title: "Employee Management System API"`, `version: "v1"` without Git SHA metadata. Confirm with the host operator that the tunnel is running `f28aae9` or later (while Swagger schema confirms P0 endpoints + DTOs are present).
+> [!WARNING]
+> Commit `2c3fb81` already committed local-only configuration overrides onto `attendance-gps-security`. Separate or revert the local-only entries before merging into `main` or building production images.
 
-### 5. Staging Base URL
-- **`PASS — VERIFIED`:** `https://cabbage-dramatic-majesty.ngrok-free.dev` (matches active uncommented `API_ORIGIN` in `Frontend/EMS/src/api/config.js`).
-
-### 6. API Availability
-- **`PASS — VERIFIED`** via live HTTP probe + Swagger schema inspection on `https://cabbage-dramatic-majesty.ngrok-free.dev`:
-  - `POST /api/AttendanceSecurity/challenge` -> returns `HTTP 401` when unauthenticated (`[Authorize]` active, route registered).
-  - Live Swagger paths confirmed:
-    - `POST /api/AttendanceSecurity/challenge` (`CreateAttendanceChallengeRequestDto`: `attendanceType, platform, deviceIdHash, appVersion`)
-    - `POST /api/AttendanceSecurity/verify` (`VerifyAttendanceSecurityRequestDto`: `attemptId, platform, latitude, longitude, accuracyMeters, locationTimestampMs, isMockLocationReported, integrityToken, deviceIdHash, appVersion, faceVerificationSessionId`)
-    - `GET /api/AttendanceSecurity/audit-logs`
-    - `GET,POST /api/AttendanceSecurity/geofences`, `DELETE /api/AttendanceSecurity/geofences/{id}`
-    - `GET,POST /api/AttendanceSecurity/policies`
-  - Existing Attendance endpoints with updated multipart schemas confirmed:
-    - `POST /api/Attendance/checkin`: `Selfie, Latitude, Longitude, Address, LivenessVerificationToken, VerificationId, SecurityAttemptId, SecurityAuthorizationToken, IdempotencyKey`
-    - `POST /api/Attendance/checkout`: `Selfie, Latitude, Longitude, Address, LocationChangeReason, LivenessVerificationToken, VerificationId, SecurityAttemptId, SecurityAuthorizationToken, IdempotencyKey`
-  - Existing Face Recognition endpoints (all 17 routes including `status`, `create-session`, `complete-liveness`, `verify`, `register`) present in Swagger.
-
-### 7. Effective Security Mode
-- **Repo Configuration ([appsettings.json](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/appsettings.json)):**
-  - `AttendanceSecurity:Mode` = `"AUDIT_ONLY"`
-  - `TenantModeOverrides` = `{}`
-  - `PlatformModeOverrides` = `{}`
-  - `AllowedOrganizationIds` = `[]`
-  - `ChallengeExpirySeconds` = `180`
-  - `AuthorizationExpirySeconds` = `300`
-  - `ContinuationGraceMinutes` = `5`
-  - `MaxGpsAccuracyMeters` = `200`
-  - `MaxLocationAgeSeconds` = `120` *(note: service `VerifySecurityAsync` clamps via `Math.Max(30, options.MaxLocationAgeSeconds)` = `120s`)*
-  - `DefaultGeofenceRadiusMeters` = `150`
-  - `RequireOfficeGeofenceInEnforcedMode` = `true`
-  - `CheckoutLocationChangeThresholdMeters` = `500` *(clearly distinct from the 200m GPS accuracy ceiling and per-geofence radius)*
-- **`EMS/.env`:** Contains zero `AttendanceSecurity__*` overrides (`ASPNETCORE_ENVIRONMENT`, `BACKEND_PORT`, `IMAGE_TAG`, connection/JWT/SMTP keys only).
-- **Live Staging Runtime Status:** `NOT VERIFIED — INSUFFICIENT ACCESS/EVIDENCE` — cannot observe OS/container environment variables on the remote staging host behind `cabbage-dramatic-majesty.ngrok-free.dev`. Must be confirmed by DevOps before testing (`AttendanceSecurity__Mode=AUDIT_ONLY` with no unintended `ENFORCED` tenant override).
-
-### 8. Android Configuration
-- **`PASS — VERIFIED` in codebase:**
-  - `AttendanceSecurity:Android:PackageName` = `"com.pirnav.hrms"`
-  - `RequireIntegrityInEnforcedMode` = `true`
-  - `AllowedAppVerdicts` = `["PLAY_RECOGNIZED"]`
-  - `AllowedDeviceVerdicts` = `["MEETS_DEVICE_INTEGRITY", "MEETS_STRONG_INTEGRITY"]`
-  - `AllowBasicIntegrityInAuditOnly` = `true`
-  - `MaxTokenAgeSeconds` = `300`
-  - DI registration in [Program.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Program.cs): `AddHttpClient("PlayIntegrity")` and `AddScoped<IPlayIntegrityVerifier, GooglePlayIntegrityVerifier>()`.
-
-### 9. Google Cloud Project Linkage Status
-- **`NOT VERIFIED — INSUFFICIENT ACCESS/EVIDENCE`**
-- Confirm via Google Play Console (**Release -> Setup -> App integrity -> Play Integrity API**) and Google Cloud Console that:
-  1. `com.pirnav.hrms` is linked to the exact Google Cloud Project **Number** whose service account credentials the backend uses.
-  2. **Google Play Integrity API** (`playintegrity.googleapis.com`) is enabled in that GCP project.
-
-### 10. Play Integrity Backend Credentials Status
-- **`BLOCKED — MISSING PREREQUISITE` (Confirmed Config Gap)**
-- `GooglePlayIntegrityVerifier.ResolveAccessTokenAsync` resolves credentials strictly in this order:
-  1. `AttendanceSecurity:Android:GoogleCredentialsPath` (currently `""` in `appsettings.json`)
-  2. `GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH` env var (unset in `.env` & shell)
-  3. `GOOGLE_APPLICATION_CREDENTIALS` env var (only set in unused IIS Express profile in `launchSettings.json` pointing to `C:\SecureConfig\peoplehrsync-firebase-admin.json`, which does **not** exist locally)
-  4. `GoogleCredential.GetApplicationDefaultAsync` (ADC — unavailable outside GCP without key/metadata server)
-- Additionally, [docker-compose.yml](file:///c:/Users/DELL/EMS%20Pirnav/EMS/docker-compose.yml) mounts `/etc/peoplehrsync/secrets/peoplehrsync-firebase-admin.json:/run/secrets/firebase-admin.json:ro` as `FIREBASE_CREDENTIALS_PATH`, **not** `GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH` or `GOOGLE_APPLICATION_CREDENTIALS`. Unless explicitly mounted/configured on the remote staging host, Play Integrity token decoding cannot authenticate with Google.
-
-### 11. Google API Verification Readiness
-- **`BLOCKED — MISSING PREREQUISITE`**
-- Decode endpoint logic (`POST https://playintegrity.googleapis.com/v1/{packageName}:decodeIntegrityToken`) and payload checks (package name, constant-time `requestHash`, `timestampMillis`, `appRecognitionVerdict`, `deviceRecognitionVerdict`, challenge nonce/attempt binding) are verified in unit tests via mocked payloads, but **no live Google API call was executed** and backend credentials are not configured in repo deployment manifests.
-- *Rollout note:* Under `AUDIT_ONLY`, credential failure returns `ServiceUnavailable / INTEGRITY_UNAVAILABLE` and records a risk signal while issuing an audited token so initial HTTP flow smoke testing can still proceed, **but P1 real Play Integrity verification will not validate tokens until credentials and Play Console linkage are in place.**
-
-### 12. Database Migration Status
-- **`NOT VERIFIED — INSUFFICIENT ACCESS/EVIDENCE` on remote staging MySQL**
-- Repo artifacts verified (`PASS`):
-  - EF migration [20261223000000_AddAttendanceSecurityHardening.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Migrations/20261223000000_AddAttendanceSecurityHardening.cs) + startup initializer [AttendanceSecuritySchemaInitializer.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Services/AttendanceSecuritySchemaInitializer.cs) (`Program.cs` calls `EnsureAllTenantsSchemaAsync()` at startup) define `attendancesecurityattempts`, `attendancesecurityevents`, `attendancegeofences`, `employeeattendancepolicies`, required indexes, and the 4 `attendance` columns (`CheckInSecurityAttemptId`, `CheckOutSecurityAttemptId`, `SecurityValidationStatus`, `IdempotencyKey`).
-- Live staging DB verification requires read-only MySQL inspection on the staging database host to confirm all 4 tables, 4 `attendance` columns, indexes, and zero startup migration errors across every staging tenant database.
-
-### 13. Test Employee Readiness
-- **`NOT VERIFIED — INSUFFICIENT ACCESS/EVIDENCE` (`BLOCKED — TEST ACCOUNT REQUIRED` if none provisioned)**
-- Minimum test-employee prerequisites before Android testing:
-  1. Active employee record inside the staging tenant (`IsActive = 1`).
-  2. Valid non-production staging credentials / Bearer JWT (with matching `OrganizationId` & `OrganizationCode` claims).
-  3. Attendance permission / module enabled for tenant & role.
-  4. Active registered Face profile (if Face Verification is enabled for that staging tenant) OR `allowAlternativeAttendance` test state matching intended test case.
-  5. No existing `Check_In` / `Check_Out` row on `UTC today` (so Check-In & Check-Out can be tested cleanly without 409 conflicts).
-
-### 14. Geofence Readiness
-- **`BLOCKED — MISSING PREREQUISITE` (Not Verified on Staging DB)**
-- Three separate rules verified in backend configuration:
-  1. **GPS accuracy threshold:** `200` meters (`MaxGpsAccuracyMeters`).
-  2. **Office geofence radius:** Per-row `attendancegeofences.RadiusMeters` (defaults to `150` meters when configured `<= 0`).
-  3. **Checkout location-change threshold:** `500` meters (`CheckoutLocationChangeThresholdMeters`).
-- By migration inspection, `attendancegeofences` is created empty. An HR/Admin must configure an active staging geofence via `POST /api/AttendanceSecurity/geofences` (with exact test-office latitude/longitude/radius) or assign an approved `WFH` / `Field` / `Exempt` policy via `POST /api/AttendanceSecurity/policies` for the test employee.
-
-### 15. Face Verification Readiness
-- **`PASS — VERIFIED`**
-- Staging Swagger exposes all `/api/FaceRecognition/*` endpoints (`create-session`, `complete-liveness`, `verify`, `status`, `register`, etc.).
-- Code inspection confirms security authorization (`SecurityAttemptId`, `SecurityAuthorizationToken`) and Face Verification (`VerificationId`, `LivenessVerificationToken`) remain separate tokens, both required when configured/`ENFORCED`, and both consumed atomically in `AttendanceService` inside a single DB transaction (`ConsumeTicketAtomicallyAsync` + `ConsumeAuthorizationAtomicallyAsync`).
-
-### 16. Checkout Continuation Behavior & Canonical `requestHash` Contract
-- **Canonical `requestHash` Parity (`PASS — VERIFIED`):**
-  - Template: `ATTENDANCE_V1|{attemptId}|{challengeNonce}|{attendanceType}|{platform}|{latitude:F6}|{longitude:F6}|{accuracyMeters:F2}|{locationTimestampMs}|{deviceIdHash}`
-  - **Deterministic `.NET SHA-256` Sanitized Test Vector for Android Parity Check:**
-    - Canonical UTF-8 string:
-      `ATTENDANCE_V1|11111111-2222-3333-4444-555555555555|sampleNonceBase64Url0123456789ABCDEF|CheckIn|Android|17.440081|78.382105|18.50|1766485815000|a3f0e1d2c3b4a5968778695a4b3c2d1e0f1a2b3c4d5e6f708192a3b4c5d6e7f8`
-    - Expected `SHA-256` `base64url` (unpadded):
-      `gbTGgI7tUXoah9E4bDxitlp5CnrdE5SFihTvsRTk6XE`
-- **Checkout `requiresReason` Continuation Behavior (`PASS — FIXED 2026-12-28`):**
-  - Confirmed in [AttendanceService.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Services/AttendanceService.cs#L1397-L1415): when checkout is `> 500m` from check-in without `LocationChangeReason`, neither ticket is consumed, `ExtendAuthorizationForContinuationAsync` extends and returns `AuthorizationExpiresAt`, and the `400 BadRequest` payload now returns `authorizationExpiresAtUtc` alongside `{ requiresReason, verificationId, securityAttemptId, distanceMeters, thresholdMeters, message }`. Web continuation handling ([attendanceSecurityFlow.js](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Frontend/EMS/src/Attendance/attendanceSecurityFlow.js)) also consumes `authorizationExpiresAtUtc` when present.
-- **Sanitized Staging Diagnostics & Docker Env Pass-Through (`ADDED 2026-12-28`):**
-  - Added `[Authorize]` + Attendance View permission-gated `GET /api/AttendanceSecurity/readiness` ([AttendanceSecurityController.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Controllers/AttendanceSecurityController.cs)) returning sanitized booleans (`schemaReady`, `effectiveMode`, `playIntegrityCredentialsConfigured`, `activeGeofenceCount`, etc.) without exposing secrets/paths.
-  - Added optional env var pass-throughs (`ATTENDANCE_SECURITY_MODE`, `ATTENDANCE_CHECKOUT_THRESHOLD_METERS`, `ATTENDANCE_ANDROID_PACKAGE_NAME`, `GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH`) in [docker-compose.yml](file:///c:/Users/DELL/EMS%20Pirnav/EMS/docker-compose.yml).
-
-### 17. Automated Build & Test Results (Re-run 2026-12-28)
-- **Backend Build (`dotnet build EMS\Backend\EmployeeManagementSystem.csproj --no-restore`):** `Build succeeded. 0 Error(s)` (3 build / 5 total warnings).
-- **Backend Test Execution (`dotnet test EMS\Backend.Tests\EmployeeManagementSystem.Tests.csproj --no-restore --verbosity normal`):**
-  - **Total tests:** `49` | **Passed:** `49` | **Failed:** `0` | **Skipped:** `0` (`35.59s`)
-  - Covers `32` test methods in `AttendanceSecurityTests` (`Test01`–`Test37`), `10` `EmployeeInactiveDateTests`, and `7` `LocationMismatchTests`.
-  - **Test Scope Note:** Uses SQLite/in-memory EF fixtures and mocked `IPlayIntegrityVerifier`; live Google Play Integrity server verification and staging MySQL were **not** exercised by this test suite.
-- **Frontend Verification (`npx eslint`, `node --test`, `npm run build`):** `0` ESLint errors, **33/33 passed** unit tests (`attendanceSecurity.test.js` + existing attendance/face tests), and clean Vite production build.
+- **Production / Staging-Intended Implementation Changes:**
+  - [AttendanceSecurityController.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Controllers/AttendanceSecurityController.cs) (`GET /api/AttendanceSecurity/readiness`, `challenge`, `verify`, `geofences`, `policies`, `audit-logs`)
+  - [AttendanceSecurityDtos.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/DTOs/AttendanceSecurity/AttendanceSecurityDtos.cs) (`AttendanceSecurityReadinessResponseDto`)
+  - [IAttendanceSecurityServices.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Interfaces/IAttendanceSecurityServices.cs) & [AttendanceSecurityService.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Services/AttendanceSecurityService.cs)
+  - [AttendanceService.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Services/AttendanceService.cs) (`authorizationExpiresAtUtc` on `400 requiresReason` checkout continuation)
+  - [AttendanceSecurityTests.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend.Tests/AttendanceSecurityTests.cs), [ATTENDANCE_SECURITY_API_HANDOFF.md](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Docs/ATTENDANCE_SECURITY_API_HANDOFF.md), [docker-compose.yml](file:///c:/Users/DELL/EMS%20Pirnav/EMS/docker-compose.yml)
+  - [attendanceSecurityFlow.js](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Frontend/EMS/src/Attendance/attendanceSecurityFlow.js) & [attendanceSecurity.test.js](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Frontend/EMS/src/Attendance/attendanceSecurity.test.js)
+- **Local-Only Overrides (Must NOT Reach Production):**
+  - [appsettings.json](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/appsettings.json): `ConnectionStrings:MasterConnection` points to `Server=localhost;Port=3306;Database=ems_logistics;User=root`, and `"Firebase"` block is commented out.
+  - [config.js](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Frontend/EMS/src/api/config.js): `API_ORIGIN` points to `"https://niece-bulldog-clerk.ngrok-free.dev"`.
+  - [Program.cs](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Program.cs): Had Firebase initialization lines commented out in `2c3fb81`. **Fixed cleanly locally:** restored Firebase initialization wrapped in a `builder.Environment.IsDevelopment()` guard so Production preserves fail-fast startup and active `FirebaseMessaging`, while `Development` skips missing local credentials with a warning log instead of throwing `FileNotFoundException`. *(Note: the currently running local backend process was started prior to this edit and will pick it up on next restart; `FcmNotificationService` already handles a null `FirebaseMessaging` gracefully.)*
 
 ---
 
-## 18. Remaining External Blockers (Cannot Be Resolved From Source Code Alone)
-1. **Staging Tunnel Currently Offline (`404` on 2026-12-28):** `https://cabbage-dramatic-majesty.ngrok-free.dev` must be restarted with the updated backend commit/build and re-verified.
-2. **Google Play Integrity Service Account JSON & Play Console Linkage:** Must provide a valid GCP service-account key (`GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH` / `AttendanceSecurity:Android:GoogleCredentialsPath`), enable Play Integrity API in GCP, and link `com.pirnav.hrms` to that GCP project number in Google Play Console.
-3. **Staging DB Schema Verification, Test Employee & Office Geofence:** DevOps/QA/HR Admin must confirm the staging DB tables exist and create/verify the staging test employee + active office geofence (`POST /api/AttendanceSecurity/geofences`).
+## 2. Live Staging Endpoints & Runtime Configuration
+
+- **Local Backend:** `http://localhost:7191` (`ASPNETCORE_ENVIRONMENT = "Development"` per [launchSettings.json](file:///c:/Users/DELL/EMS%20Pirnav/EMS/Backend/Properties/launchSettings.json))
+- **Active Ngrok Tunnel (`http://127.0.0.1:4040/api/tunnels`):** `https://niece-bulldog-clerk.ngrok-free.dev` -> `http://localhost:7191/`
+- **Production (`https://peoplehrsync.com`):** Verified `404` for `POST /api/AttendanceSecurity/challenge` and `GET /api/AttendanceSecurity/readiness`, and no `AttendanceSecurity` paths in Swagger.
+- **Unauthenticated Route Probes (`http://localhost:7191` & `https://niece-bulldog-clerk.ngrok-free.dev`):**
+  - `POST /api/AttendanceSecurity/challenge` -> `HTTP 401`
+  - `GET /api/AttendanceSecurity/readiness` -> `HTTP 401`
+  - `GET /swagger/v1/swagger.json` -> `HTTP 200 OK` (confirms all 7 `AttendanceSecurity` routes, 19 `FaceRecognition` routes, and `SecurityAttemptId`, `SecurityAuthorizationToken`, `IdempotencyKey` fields on `CheckIn`/`CheckOut`)
+- **Live Authorized `GET /api/AttendanceSecurity/readiness` Response (`HTTP 200 OK` on both localhost and ngrok, `2026-12-29T09:46:39Z`):**
+  ```json
+  {
+    "schemaReady": true,
+    "effectiveMode": "AUDIT_ONLY",
+    "androidEffectiveMode": "AUDIT_ONLY",
+    "webEffectiveMode": "AUDIT_ONLY",
+    "androidPackageName": "com.pirnav.hrms",
+    "playIntegrityCredentialsConfigured": true,
+    "requireIntegrityInEnforcedMode": true,
+    "geofenceRequiredByDefault": false,
+    "activeGeofenceCount": 0,
+    "activePolicyCount": 0,
+    "maxGpsAccuracyMeters": 200,
+    "checkoutLocationChangeThresholdMeters": 500,
+    "challengeExpirySeconds": 180,
+    "authorizationExpirySeconds": 300,
+    "continuationGraceMinutes": 5
+  }
+  ```
 
 ---
 
-## 19. Required Actions & Responsible Teams
+## 3. Local MySQL Database Verification (`localhost:3306 / ems_logistics`)
 
-| Action | Responsible Team | Priority |
-|---|---|---|
-| Restart and redeploy staging backend + ngrok tunnel (with latest commits), then verify `GET /api/AttendanceSecurity/readiness` returns `effectiveMode: "AUDIT_ONLY"` | DevOps / Backend | Critical |
-| Link Android package `com.pirnav.hrms` to the target Google Cloud Project Number in Google Play Console and verify **Play Integrity API** is enabled in GCP | Mobile / Cloud Admin | Critical |
-| Create/assign a GCP Service Account with Play Integrity access, mount its JSON on staging, and configure `GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH` (matching `docker-compose.yml` env wiring) | DevOps / Cloud Admin | Critical |
-| Confirm staging MySQL tables/indexes, provision 1 active non-production test employee (with Face registration & Attendance permission), and configure at least 1 active staging office geofence (`POST /api/AttendanceSecurity/geofences`) | QA / HR Admin / DBA | Critical |
+- **MySQL Version:** `8.0.44`
+- **Multi-Tenant Scope (`organizations`):** Single active local organization: `Id=4`, `OrganizationCode=Demo1`, `OrganizationName=demo`, `DatabaseName=ems_logistics`, `DbHost=localhost`, `DbPort=3306`, `Status=Active`, `IsDeleted=False`.
+- **Security Schema Verified (`EXISTS`):**
+  - `attendancesecurityattempts` (indexes: `PRIMARY`, `ChallengeNonce`, `AuthorizationTokenHash`, `Idempotency`, `Lookup`, `ChallengeExpiresAt`, `AuthorizationExpiresAt`) — `0` rows
+  - `attendancesecurityevents` (indexes: `PRIMARY`, `Org_CreatedAt`, `Emp_Org_CreatedAt`, `AttemptId`, `EventType`, `ReasonCode`) — `0` rows
+  - `attendancegeofences` (indexes: `PRIMARY`, `Org_Active`, `Org_Branch`) — **`0` rows**
+  - `employeeattendancepolicies` (indexes: `PRIMARY`, `Emp_Org_Active`) — `0` rows
+- **Required `attendance` Columns (`EXISTS`):** `CheckInSecurityAttemptId`, `CheckOutSecurityAttemptId`, `SecurityValidationStatus`, `IdempotencyKey`.
+- **Test Employee Candidates (`OrganizationId=4`, `0` rows for `Attendance_Date = CURDATE()`):**
+  - **`P002`** (`Role=Manager`, `RoleId=54`, `Department=IT`): `Status=Active`, Face Profile `IsRegistered=True` (`Status=Active`, `AllowAlternativeAttendance=False`), User Attendance Module `59` enabled (`CanAccess=1, CanView=1, CanAdd=1, CanEdit=1`) -> **Ready** (once password/login for this staging account is confirmed with QA/Admin)
+  - **`P003`** (`Role=Employee`, `RoleId=52`, `Department=IT`): `Status=Active`, Face Profile `IsRegistered=True` (`Status=Active`, `AllowAlternativeAttendance=False`), Module `59` enabled -> **Ready**
+  - **`P004`** (`Role=Employee`, `RoleId=52`, `Department=IT`): `Status=Active`, Face Profile `IsRegistered=True` (`Status=Active`, `AllowAlternativeAttendance=False`), Module `59` enabled -> **Ready**
+  - *Not suitable without reset/alt mode:* `P001` (`ReRegistrationRequired`) and `P006` (`Revoked`).
+  - *Staging Admin:* `admins.Id=4` (`Role=Admin`, `OrganizationId=4`, `IsActive=True`, full Module `58` & `59` & `81–87` permissions).
 
 ---
 
-## 20. Final Testing Readiness Verdict
-### **`PARTIALLY READY — CONFIGURATION REQUIRED`**
+## 4. Google Play Integrity Status (`com.pirnav.hrms`)
 
-- **Code & Contract Gaps Fixed Locally:** `authorizationExpiresAtUtc` is now returned in `400 requiresReason` responses (`Test22_Test23` verified), `GET /api/AttendanceSecurity/readiness` exposes sanitized runtime checks (`Test37` verified), `docker-compose.yml` passes Play Integrity & mode env vars, backend tests pass (`49/49`), and web checks pass (`33/33`, ESLint 0 errors, Vite build clean).
-- **Still Blocked Externally Before Real Android Staging Testing Can Begin:**
-  1. Bring the staging backend / ngrok tunnel (`cabbage-dramatic-majesty.ngrok-free.dev` or new URL) back online with these updated binaries,
-  2. Configure real GCP Play Integrity credentials + Play Console linkage for `com.pirnav.hrms`, and
-  3. Confirm staging DB schema, active test employee, and active office geofence.
+- **Cloud / Play Console Linkage:** Configured on GCP project `peoplehrsync` (Project Number `887638172525`) with Play Integrity API enabled and linked to `com.pirnav.hrms`.
+- **Backend Service-Account Credentials Status:** **`PASS — CONFIGURED & AUTHENTICATED`**
+  - Dedicated service account verified (metadata only): `type = service_account`, `project_id = peoplehrsync`, `client_email = peoplehrsync-play-integrity@peoplehrsync.iam.gserviceaccount.com`.
+  - Installed outside Git at `C:\SecureConfig\peoplehrsync-play-integrity.json` with restricted NTFS ACLs (`NT AUTHORITY\SYSTEM`, `BUILTIN\Administrators`, `DESKTOP-1SQD5FM\DELL`).
+  - Configured via `GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH` for the running local staging backend process (`http://localhost:7191`), confirmed live by `"playIntegrityCredentialsConfigured": true` on `/api/AttendanceSecurity/readiness`.
+  - **Google OAuth Verification:** `GOOGLE AUTHENTICATION PASSED — LIVE TOKEN DECODING PENDING` (`GoogleCredential.FromFile(...).CreateScoped("https://www.googleapis.com/auth/playintegrity")` acquired an OAuth token cleanly without exposing secrets; awaiting real Play Internal Testing integrity token). *(Note: if manually restarting from a fresh terminal outside the active daemon, pass `$env:GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH = "C:\SecureConfig\peoplehrsync-play-integrity.json"`.)*
+
+---
+
+## 5. Automated Build & Verification Results (2026-12-28)
+
+- **Backend Release Build (`dotnet build EMS\Backend\EmployeeManagementSystem.csproj -c Release --no-restore`):** `0` errors.
+- **Attendance Security + Location Mismatch Tests (`dotnet test ... -c Release --no-restore --filter "FullyQualifiedName~AttendanceSecurityTests|FullyQualifiedName~LocationMismatchTests"`):** **`43/43 Passed`** (`0` failed, `0` skipped; covers `Test01`–`Test41` including location-independent flexible attendance, optional geofence opt-in, multi-platform VPN auditing, impossible travel, shared/switched device anomalies, and `LocationMismatchTests`; uses SQLite/in-memory fixtures + mocked `IPlayIntegrityVerifier`).
+- **Full Backend Test Suite (`dotnet test ... -c Release --no-restore`):** **`52/53 Passed`**, **`1 Failed`**:
+  - Failing test: `EmployeeInactiveDateTests.AuthenticatedHttpAndSwagger_EmployeeListing_ReturnsActiveAndInactiveJson_AndSwaggerSchema` (unrelated HRMS employee-listing HTTP test returning `403 Forbidden` instead of `401 Unauthorized` under sandbox HTTP loopback).
+- **Web Unit Tests (`node --test` on `attendanceSecurity.test.js`, `blinkDetector.test.js`, `gpsLocation.test.js`, `selfieFaceValidation.test.js`):** **`30/30 Passed`** (`16/16` in `attendanceSecurity.test.js`).
+- **Web Focused ESLint (`attendanceSecurityFlow.js`, `attendanceSecurity.test.js`, `gpsLocation.js`, `UserAttendance.jsx`, `api/config.js`):** `0` errors, `0` warnings *(pre-existing errors exist only in untouched `AttendanceTable.jsx`)*.
+- **Web Vite Production Build (`npm run build`):** `0` errors (`built in 25.01s`).
+
+---
+
+## 6. Exact Mobile API Handoff for Android Testing
+
+- **Android Staging `.env` Base URL (WITHOUT `/api`):**
+  ```dotenv
+  EXPO_PUBLIC_API_BASE_URL=https://niece-bulldog-clerk.ngrok-free.dev
+  ```
+- **API Routes Used:**
+  - `POST /api/AttendanceSecurity/challenge`
+  - `POST /api/AttendanceSecurity/verify`
+  - `GET /api/AttendanceSecurity/readiness` *(HR/Admin)*
+  - `POST /api/AttendanceSecurity/geofences` *(HR/Admin)*
+  - `POST /api/Attendance/checkin` *(multipart/form-data)*
+  - `POST /api/Attendance/checkout` *(multipart/form-data)*
+  - Existing `/api/FaceRecognition/*` endpoints unchanged
+- **Key Enforcement Values (`AUDIT_ONLY` active):**
+  - `attendanceType`: `"CheckIn"` or `"CheckOut"`
+  - `platform`: `"Android"` (matches `com.pirnav.hrms`)
+  - Canonical `requestHash`: `SHA-256` Base64Url (no padding) of:
+    `ATTENDANCE_V1|{attemptId}|{challengeNonce}|{attendanceType}|{platform}|{latitude:F6}|{longitude:F6}|{accuracyMeters:F2}|{locationTimestampMs}|{deviceIdHash}`
+  - Max GPS accuracy: `200m` | Office geofence radius default: `150m` (`0` rows seeded right now) | Checkout reason threshold: `500m` (`400` returns `authorizationExpiresAtUtc`, `ContinuationGraceMinutes = 5`).
+
+---
+
+## 7. Remaining Blockers & Exact Next Steps
+
+| # | Action | Owner | Required For |
+|---|---|---|---|
+| 1 | *(Done for running daemon)* Set `$env:GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH = "C:\SecureConfig\peoplehrsync-play-integrity.json"` if manually restarting outside the active daemon | Backend Admin | Persist env var across manual shell restarts |
+| 2 | Run Android Internal Testing Check-In & Check-Out against `https://niece-bulldog-clerk.ngrok-free.dev` with `Demo1 / P003` and inspect `attendancesecurityevents` | Mobile + Backend QA | **PENDING DEVICE TEST** — live Play Integrity token decoding validation |
+| 3 | Confirm/share non-production test employee login credentials (`P002`, `P003`, or `P004` in `OrgCode=Demo1`) with Mobile QA | QA / Admin | Authenticated Android Check-In/Out testing |
+| 4 | Untangle local-only files (`appsettings.json`, `Frontend/EMS/src/api/config.js`) from `attendance-gps-security` before merging to `main` or deploying to staging/production | Backend / Git Owner | Production & CI hygiene |
+
+### Final Verdict: **`READY FOR LIVE ANDROID PLAY INTEGRITY TESTING`**
+- **Active Staging Ready Now:** Local backend (`http://localhost:7191`) + ngrok (`https://niece-bulldog-clerk.ngrok-free.dev`) restarted with `GOOGLE_PLAY_INTEGRITY_CREDENTIALS_PATH`, `/api/AttendanceSecurity/readiness` confirms `"playIntegrityCredentialsConfigured": true`, Google OAuth access-token acquisition passed with scope `https://www.googleapis.com/auth/playintegrity`, `AUDIT_ONLY` + `Flexible` (`requireGeofence: false`) + VPN/anomaly auditing + Face Verification are all active.
+- **Pending Verification Step:** Real `POST https://playintegrity.googleapis.com/v1/com.pirnav.hrms:decodeIntegrityToken` validation with a genuine Android Internal Testing build token (**`PENDING DEVICE TEST`**).

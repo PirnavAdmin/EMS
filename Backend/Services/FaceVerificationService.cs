@@ -1,9 +1,11 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using EmployeeManagementSystem.Data;
@@ -168,7 +170,38 @@ namespace EmployeeManagementSystem.Services
                 }
 
                 var detectSw = Stopwatch.StartNew();
-                var qualityResult = await _faceMatchingService.ValidateSingleFaceImageAsync(capturedBytes, cancellationToken);
+                FaceQualityValidationResult qualityResult;
+                try
+                {
+                    qualityResult = await _faceMatchingService.ValidateSingleFaceImageAsync(capturedBytes, cancellationToken);
+                }
+                catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "FaceVerify pre-validation timed out: CorrelationId={CorrelationId}, EmployeeId={EmployeeId}, OrganizationId={OrganizationId}",
+                        correlationId,
+                        employee.Employee_Id,
+                        orgId);
+                    throw new FaceVerificationException(
+                        504,
+                        "NETWORK_TIMEOUT",
+                        "Face verification timed out. Please check your connection and try again.");
+                }
+                catch (Exception ex) when (ex is AmazonClientException || ex is AmazonServiceException || ex is HttpRequestException)
+                {
+                    _logger.LogError(
+                        ex,
+                        "FaceVerify pre-validation AWS/network failure: CorrelationId={CorrelationId}, EmployeeId={EmployeeId}, OrganizationId={OrganizationId}, DurationMs={DurationMs}",
+                        correlationId,
+                        employee.Employee_Id,
+                        orgId,
+                        totalSw.ElapsedMilliseconds);
+                    throw new FaceVerificationException(
+                        503,
+                        "AWS_SERVICE_UNAVAILABLE",
+                        "Face verification service is temporarily unavailable. Please try again shortly.");
+                }
                 detectSw.Stop();
                 faceDetectMs = detectSw.ElapsedMilliseconds;
 
@@ -265,7 +298,37 @@ namespace EmployeeManagementSystem.Services
                     targetAlreadyValidated: true,
                     cancellationToken);
 
-                await Task.WhenAll(uploadTask, matchTask);
+                try
+                {
+                    await Task.WhenAll(uploadTask, matchTask);
+                }
+                catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    _logger.LogWarning(
+                        ex,
+                        "FaceVerify upload/matching timed out: CorrelationId={CorrelationId}, EmployeeId={EmployeeId}, OrganizationId={OrganizationId}",
+                        correlationId,
+                        employee.Employee_Id,
+                        orgId);
+                    throw new FaceVerificationException(
+                        504,
+                        "NETWORK_TIMEOUT",
+                        "Face verification timed out. Please check your connection and try again.");
+                }
+                catch (Exception ex) when (ex is AmazonClientException || ex is AmazonServiceException || ex is HttpRequestException)
+                {
+                    _logger.LogError(
+                        ex,
+                        "FaceVerify upload/matching AWS failure: CorrelationId={CorrelationId}, EmployeeId={EmployeeId}, OrganizationId={OrganizationId}, DurationMs={DurationMs}",
+                        correlationId,
+                        employee.Employee_Id,
+                        orgId,
+                        totalSw.ElapsedMilliseconds);
+                    throw new FaceVerificationException(
+                        503,
+                        "AWS_SERVICE_UNAVAILABLE",
+                        "Face verification service is temporarily unavailable. Please try again shortly.");
+                }
                 matchSw.Stop();
                 faceMatchingMs = matchSw.ElapsedMilliseconds;
                 matchResult = matchTask.Result;
@@ -358,6 +421,24 @@ namespace EmployeeManagementSystem.Services
             }
 
             now = DateTime.UtcNow;
+            if (!matchResult.IsMatch &&
+                string.Equals(matchResult.MatchStatus, "Error", StringComparison.OrdinalIgnoreCase) &&
+                (string.Equals(matchResult.FailureReason, "AWS_SERVICE_UNAVAILABLE", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(matchResult.FailureReason, "NETWORK_ERROR", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(matchResult.FailureReason, "NETWORK_TIMEOUT", StringComparison.OrdinalIgnoreCase)))
+            {
+                var statusCode = string.Equals(matchResult.FailureReason, "NETWORK_TIMEOUT", StringComparison.OrdinalIgnoreCase)
+                    ? 504
+                    : 503;
+
+                throw new FaceVerificationException(
+                    statusCode,
+                    matchResult.FailureReason ?? "AWS_SERVICE_UNAVAILABLE",
+                    string.IsNullOrWhiteSpace(matchResult.UserMessage)
+                        ? "Face verification service is temporarily unavailable. Please try again shortly."
+                        : matchResult.UserMessage);
+            }
+
             if (!matchResult.IsMatch)
             {
                 profile.FailureCount += 1;

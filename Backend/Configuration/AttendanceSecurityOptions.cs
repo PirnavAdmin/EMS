@@ -51,7 +51,34 @@ namespace EmployeeManagementSystem.Configuration
 
         public int DefaultGeofenceRadiusMeters { get; set; } = 150;
 
-        public bool RequireOfficeGeofenceInEnforcedMode { get; set; } = true;
+        /// <summary>
+        /// Optional strict office geofence enforcement. Defaults to false so employees can Check In/Out
+        /// from any policy-permitted location while all anti-spoofing, integrity, VPN, and anomaly checks run.
+        /// Organizations or employee policies requiring office-only attendance can opt in.
+        /// </summary>
+        public bool RequireOfficeGeofenceInEnforcedMode { get; set; } = false;
+
+        /// <summary>
+        /// Per-organization opt-in overrides (OrganizationId or OrganizationCode -> true/false)
+        /// for requiring office geofence matching on default punches.
+        /// </summary>
+        public Dictionary<string, bool> TenantGeofenceRequiredOverrides { get; set; } =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Minimum distance (meters) before evaluating implied travel speed for impossible-travel anomalies.
+        /// </summary>
+        public double ImpossibleTravelMinDistanceMeters { get; set; } = 10000.0;
+
+        /// <summary>
+        /// Implied travel speed threshold (km/h) above which a punch is audited as an impossible-travel anomaly.
+        /// </summary>
+        public double ImpossibleTravelSpeedKmhThreshold { get; set; } = 250.0;
+
+        /// <summary>
+        /// Lookback window (hours) for location jump and device switching/sharing anomaly detection.
+        /// </summary>
+        public int AnomalyLookbackHours { get; set; } = 24;
 
         /// <summary>
         /// Distance (in meters) between check-in and check-out beyond which LocationChangeReason is required.
@@ -68,6 +95,23 @@ namespace EmployeeManagementSystem.Configuration
         public AttendanceSecurityRateLimitOptions RateLimit { get; set; } = new();
 
         public int RetentionDays { get; set; } = 180;
+
+        public bool IsOfficeGeofenceRequired(int organizationId, string? organizationCode)
+        {
+            if (organizationId > 0 &&
+                TenantGeofenceRequiredOverrides.TryGetValue(organizationId.ToString(), out var byId))
+            {
+                return byId;
+            }
+
+            if (!string.IsNullOrWhiteSpace(organizationCode) &&
+                TenantGeofenceRequiredOverrides.TryGetValue(organizationCode.Trim(), out var byCode))
+            {
+                return byCode;
+            }
+
+            return RequireOfficeGeofenceInEnforcedMode;
+        }
 
         public string ResolveEffectiveMode(int organizationId, string? organizationCode, string? platform)
         {

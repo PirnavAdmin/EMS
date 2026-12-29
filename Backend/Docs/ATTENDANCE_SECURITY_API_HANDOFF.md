@@ -7,13 +7,13 @@
 
 ## 1. End-to-End Attendance Flow
 
-1. **`POST /api/AttendanceSecurity/challenge`** — Start an attendance security attempt (`CheckIn` or `CheckOut`) and obtain `attemptId`, `challengeNonce`, `effectiveMode`, `attendanceMode`, and `canonicalHashTemplate`.
+1. **`POST /api/AttendanceSecurity/challenge`** — Start an attendance security attempt (`CheckIn` or `CheckOut`) and obtain `attemptId`, `challengeNonce`, `effectiveMode`, `attendanceMode` (defaults to `"Flexible"` for location-independent attendance; `"Office"` when geofencing is explicitly required), `requireGeofence`, and `canonicalHashTemplate`.
 2. **Client Collection & Attestation**
-   - Collect GPS (`latitude`, `longitude`, `accuracyMeters`, `locationTimestampMs`, `isMockLocationReported`).
+   - Collect GPS (`latitude`, `longitude`, `accuracyMeters`, `locationTimestampMs`, `isMockLocationReported`) and optional network transport metadata (`isVpnOrProxyDetected`, `networkTransport`).
    - **Android (`com.pirnav.hrms`):** Compute `requestHash` using the exact canonicalization rule below and request a Standard Play Integrity token from Google Play Integrity.
    - **Web:** Collect browser geolocation (`latitude`, `longitude`, `accuracyMeters`, `locationTimestampMs`). No mobile attestation token is required; browser coordinates and server-observed network signals are evaluated under Web policy.
    - **iOS:** Send `platform: "iOS"` with location evidence (native App Attest enforcement is currently deferred; `Ios.Enabled = false`).
-3. **`POST /api/AttendanceSecurity/verify`** — Submit challenge + location + platform evidence. On pass (or under `AUDIT_ONLY` rollout), backend returns `securityAuthorizationToken` (single-use opaque token, valid `300s`).
+3. **`POST /api/AttendanceSecurity/verify`** — Submit challenge + location + platform/network evidence. Evaluates anti-spoofing, GPS accuracy/freshness, Play Integrity, VPN/proxy risk signals (audited across all platforms without rejecting VPN usage alone), impossible-travel/device anomalies, and optional geofence rules. On pass (or under `AUDIT_ONLY`), backend returns `securityAuthorizationToken` (single-use opaque token, valid `300s`).
 4. **Existing Face Verification (`/api/FaceRecognition/create-session`, `complete-liveness`, `verify`)** — Unchanged; returns `verificationId`.
 5. **`POST /api/Attendance/checkin` or `POST /api/Attendance/checkout` (`multipart/form-data`)** — Submit existing payload + `SecurityAttemptId` + `SecurityAuthorizationToken` + optional `IdempotencyKey`.
 
@@ -99,6 +99,8 @@ The backend recomputes this exact digest server-side and compares it in constant
   "accuracyMeters": 18.5,
   "locationTimestampMs": 1766485815000,
   "isMockLocationReported": false,
+  "isVpnOrProxyDetected": false,
+  "networkTransport": "wifi",
   "integrityToken": "<GOOGLE_PLAY_INTEGRITY_TOKEN>",
   "deviceIdHash": "a3f0...91b2",
   "appVersion": "2.4.1",

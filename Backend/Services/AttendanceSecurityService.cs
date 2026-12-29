@@ -98,9 +98,11 @@ namespace EmployeeManagementSystem.Services
             var now = DateTime.UtcNow;
             var expiresAt = now.AddSeconds(Math.Clamp(options.ChallengeExpirySeconds, 30, 600));
 
-            var (attendanceMode, geofences) = await ResolveEmployeePolicyAndGeofencesAsync(
+            var (attendanceMode, geofences, requireGeofence) = await ResolveEmployeePolicyAndGeofencesAsync(
                 employee.Employee_Id,
                 orgId,
+                orgCode,
+                options,
                 now,
                 cancellationToken);
 
@@ -141,6 +143,7 @@ namespace EmployeeManagementSystem.Services
                     attendanceType,
                     attendanceMode,
                     effectiveMode,
+                    requireGeofence,
                     geofenceCount = geofences.Count
                 }),
                 ClientIpAddress = attempt.ClientIpAddress,
@@ -149,7 +152,6 @@ namespace EmployeeManagementSystem.Services
 
             await _context.SaveChangesAsync(cancellationToken);
 
-            var requireGeofence = string.Equals(attendanceMode, "Office", StringComparison.OrdinalIgnoreCase);
             var requireIntegrity =
                 string.Equals(platform, "Android", StringComparison.OrdinalIgnoreCase) &&
                 options.Android.RequireIntegrityInEnforcedMode &&
@@ -288,9 +290,11 @@ namespace EmployeeManagementSystem.Services
             }
 
             var effectiveMode = options.ResolveEffectiveMode(orgId, orgCode, attempt.Platform);
-            var (attendanceMode, geofences) = await ResolveEmployeePolicyAndGeofencesAsync(
+            var (attendanceMode, geofences, requireGeofence) = await ResolveEmployeePolicyAndGeofencesAsync(
                 employee.Employee_Id,
                 orgId,
+                orgCode,
+                options,
                 now,
                 cancellationToken);
 
@@ -422,7 +426,7 @@ namespace EmployeeManagementSystem.Services
                         attempt.MatchedGeofenceId = nearest.Id;
                         attempt.DistanceFromGeofenceMeters = distanceMeters;
 
-                        if (string.Equals(attendanceMode, "Office", StringComparison.OrdinalIgnoreCase))
+                        if (requireGeofence)
                         {
                             if (minDist > geofenceRadiusMeters.Value)
                             {
@@ -437,30 +441,56 @@ namespace EmployeeManagementSystem.Services
                                 locationStatus = "Valid";
                             }
                         }
-                        else
+                        else if (string.Equals(locationStatus, "Pending", StringComparison.OrdinalIgnoreCase))
                         {
-                            locationStatus = "RemoteAllowed";
+                            locationStatus = minDist <= geofenceRadiusMeters.Value ? "Valid" : "RemoteAllowed";
                         }
                     }
                 }
-                else if (string.Equals(attendanceMode, "Office", StringComparison.OrdinalIgnoreCase))
+                else if (requireGeofence)
                 {
                     locationStatus = "NoGeofenceConfigured";
                     riskSignals.Add("MISSING_OFFICE_GEOFENCE");
-                    if (options.RequireOfficeGeofenceInEnforcedMode)
-                    {
-                        riskLevel = EscalateRisk(riskLevel, "High");
-                        primaryFailureCode ??= "MISSING_OFFICE_GEOFENCE";
-                        primaryFailureMessage ??= "No approved office geofence is configured for your organization.";
-                    }
+                    riskLevel = EscalateRisk(riskLevel, "High");
+                    primaryFailureCode ??= "MISSING_OFFICE_GEOFENCE";
+                    primaryFailureMessage ??= "No approved office geofence is configured for your organization.";
                 }
-                else
+                else if (string.Equals(locationStatus, "Pending", StringComparison.OrdinalIgnoreCase))
                 {
-                    locationStatus = "RemoteAllowed";
+                    locationStatus = string.Equals(attendanceMode, "Flexible", StringComparison.OrdinalIgnoreCase)
+                        ? "LocationVerified"
+                        : "RemoteAllowed";
                 }
             }
 
-            // 2. Platform-specific Attestation / Policy Evaluation
+            // 2. VPN / Proxy / Network Risk Evaluation across all platforms (auditable signal; never sole reject reason)
+            var networkRiskSources = EvaluateVpnAndNetworkSignals(request);
+            attempt.VpnOrProxySignal = networkRiskSources.Count > 0;
+            if (attempt.VpnOrProxySignal)
+            {
+                riskSignals.Add("VPN_OR_PROXY_SIGNAL");
+                riskLevel = EscalateRisk(riskLevel, "Medium");
+            }
+
+            // 3. Location & Device Anomaly Evaluation (audited for HR review)
+            var detectedAnomalies = await EvaluateLocationAndDeviceAnomaliesAsync(
+                attempt,
+                orgId,
+                coordsValid,
+                request.Latitude,
+                request.Longitude,
+                deviceHash,
+                now,
+                options,
+                cancellationToken);
+
+            foreach (var anomaly in detectedAnomalies)
+            {
+                riskSignals.Add(anomaly.ReasonCode);
+                riskLevel = EscalateRisk(riskLevel, anomaly.Severity);
+            }
+
+            // 4. Platform-specific Attestation / Policy Evaluation
             if (string.Equals(attempt.Platform, "Android", StringComparison.OrdinalIgnoreCase))
             {
                 if (string.IsNullOrWhiteSpace(request.IntegrityToken))
@@ -512,15 +542,6 @@ namespace EmployeeManagementSystem.Services
             }
             else if (string.Equals(attempt.Platform, "Web", StringComparison.OrdinalIgnoreCase))
             {
-                var vpnSignal = DetectProxyOrVpnSignal();
-                attempt.VpnOrProxySignal = vpnSignal;
-                if (vpnSignal)
-                {
-                    riskSignals.Add("VPN_OR_PROXY_SIGNAL");
-                    riskLevel = EscalateRisk(riskLevel, "Medium");
-                    // Policy requirement: VPN signal alone must NOT cause automatic rejection.
-                }
-
                 if (!options.Web.AllowBrowserAttendance)
                 {
                     integrityStatus = "WebBlocked";
@@ -571,7 +592,9 @@ namespace EmployeeManagementSystem.Services
                 locationStatus,
                 integrityStatus,
                 primaryFailureCode,
-                riskSignals,
+                networkRiskSources,
+                Truncate(request.NetworkTransport, 32),
+                detectedAnomalies,
                 isEnforced,
                 cancellationToken);
 
@@ -1094,6 +1117,7 @@ namespace EmployeeManagementSystem.Services
                     : options.Android.PackageName.Trim(),
                 PlayIntegrityCredentialsConfigured = credentialsConfigured,
                 RequireIntegrityInEnforcedMode = options.Android.RequireIntegrityInEnforcedMode,
+                GeofenceRequiredByDefault = options.IsOfficeGeofenceRequired(orgId, orgCode),
                 ActiveGeofenceCount = activeGeofenceCount,
                 ActivePolicyCount = activePolicyCount,
                 MaxGpsAccuracyMeters = options.MaxGpsAccuracyMeters,
@@ -1385,12 +1409,16 @@ namespace EmployeeManagementSystem.Services
             return (orgId.Value, email);
         }
 
-        private async Task<(string AttendanceMode, List<AttendanceGeofence> Geofences)> ResolveEmployeePolicyAndGeofencesAsync(
+        private async Task<(string AttendanceMode, List<AttendanceGeofence> Geofences, bool RequireGeofence)> ResolveEmployeePolicyAndGeofencesAsync(
             string employeeId,
             int organizationId,
+            string organizationCode,
+            AttendanceSecurityOptions options,
             DateTime utcNow,
             CancellationToken cancellationToken)
         {
+            var orgRequiresOfficeGeofence = options.IsOfficeGeofenceRequired(organizationId, organizationCode);
+
             var policy = await _context.EmployeeAttendancePolicies
                 .AsNoTracking()
                 .Where(p =>
@@ -1413,7 +1441,9 @@ namespace EmployeeManagementSystem.Services
                     .ToListAsync(cancellationToken);
                 if (specific.Count > 0)
                 {
-                    return (policy.AttendanceMode, specific);
+                    var specificMode = string.Equals(policy.AttendanceMode, "Office", StringComparison.OrdinalIgnoreCase) &&
+                                       policy.RequireStrictOfficeGeofence != false;
+                    return (policy.AttendanceMode, specific, specificMode);
                 }
             }
 
@@ -1421,11 +1451,18 @@ namespace EmployeeManagementSystem.Services
 
             if (policy != null)
             {
-                var mode = policy.RequireStrictOfficeGeofence == false &&
-                           string.Equals(policy.AttendanceMode, "Office", StringComparison.OrdinalIgnoreCase)
-                    ? "Field"
-                    : policy.AttendanceMode;
-                return (mode, geofences);
+                if (string.Equals(policy.AttendanceMode, "Office", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (policy.RequireStrictOfficeGeofence == false)
+                        return ("Field", geofences, false);
+
+                    if (policy.RequireStrictOfficeGeofence == true || policy.ApprovedGeofenceId.HasValue)
+                        return ("Office", geofences, true);
+
+                    return (orgRequiresOfficeGeofence ? "Office" : "Flexible", geofences, orgRequiresOfficeGeofence);
+                }
+
+                return (policy.AttendanceMode, geofences, false);
             }
 
             // Automatically honor approved WFH for today from existing EMS leave / WFH tables
@@ -1459,7 +1496,12 @@ namespace EmployeeManagementSystem.Services
                     (AttendanceGate.IsWfh(l.ApprovedType) || AttendanceGate.IsWfh(l.LeaveType) || AttendanceGate.IsWfh(l.Status)));
             }
 
-            return (hasApprovedWfh ? "WFH" : "Office", geofences);
+            if (hasApprovedWfh)
+                return ("WFH", geofences, false);
+
+            return orgRequiresOfficeGeofence
+                ? ("Office", geofences, true)
+                : ("Flexible", geofences, false);
         }
 
         private async Task<string> ResolveOrganizationCodeAsync(int organizationId, CancellationToken cancellationToken)
@@ -1479,13 +1521,190 @@ namespace EmployeeManagementSystem.Services
             return string.Empty;
         }
 
+        private sealed record DetectedAnomalySignal(
+            string EventType,
+            string RiskCategory,
+            string ReasonCode,
+            string Severity,
+            object Details);
+
+        private async Task<List<DetectedAnomalySignal>> EvaluateLocationAndDeviceAnomaliesAsync(
+            AttendanceSecurityAttempt attempt,
+            int organizationId,
+            bool coordsValid,
+            decimal? latitude,
+            decimal? longitude,
+            string? deviceHash,
+            DateTime utcNow,
+            AttendanceSecurityOptions options,
+            CancellationToken cancellationToken)
+        {
+            var findings = new List<DetectedAnomalySignal>();
+            var lookbackHours = Math.Clamp(options.AnomalyLookbackHours, 1, 168);
+            var lookbackUtc = utcNow.AddHours(-lookbackHours);
+
+            if (coordsValid && latitude.HasValue && longitude.HasValue)
+            {
+                var currentFixUtc = attempt.LocationTimestampUtc ?? utcNow;
+
+                var prevAttempt = await _context.AttendanceSecurityAttempts
+                    .AsNoTracking()
+                    .Where(a =>
+                        a.OrganizationId == organizationId &&
+                        a.EmployeeId == attempt.EmployeeId &&
+                        a.Id != attempt.Id &&
+                        a.Latitude.HasValue &&
+                        a.Longitude.HasValue &&
+                        a.CreatedAt >= lookbackUtc &&
+                        a.Status != "Expired")
+                    .OrderByDescending(a => a.CreatedAt)
+                    .Select(a => new
+                    {
+                        a.Id,
+                        a.Latitude,
+                        a.Longitude,
+                        a.LocationTimestampUtc,
+                        a.CreatedAt
+                    })
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (prevAttempt != null && prevAttempt.Latitude.HasValue && prevAttempt.Longitude.HasValue)
+                {
+                    var prevFixUtc = prevAttempt.LocationTimestampUtc ?? prevAttempt.CreatedAt;
+                    var jumpMeters = GeoHelper.CalculateDistanceMeters(
+                        (double)prevAttempt.Latitude.Value,
+                        (double)prevAttempt.Longitude.Value,
+                        (double)latitude.Value,
+                        (double)longitude.Value);
+
+                    var elapsedSeconds = Math.Abs((currentFixUtc - prevFixUtc).TotalSeconds);
+                    var minDistanceMeters = Math.Max(1000.0, options.ImpossibleTravelMinDistanceMeters);
+                    var speedThresholdKmh = Math.Max(80.0, options.ImpossibleTravelSpeedKmhThreshold);
+
+                    if (jumpMeters >= minDistanceMeters && elapsedSeconds >= 10.0)
+                    {
+                        var speedKmh = (jumpMeters / 1000.0) / (elapsedSeconds / 3600.0);
+                        if (speedKmh > speedThresholdKmh)
+                        {
+                            findings.Add(new DetectedAnomalySignal(
+                                "LocationAnomaly",
+                                "Location",
+                                "IMPOSSIBLE_TRAVEL_ANOMALY",
+                                "High",
+                                new
+                                {
+                                    previousAttemptId = prevAttempt.Id,
+                                    distanceMeters = Math.Round(jumpMeters, 2),
+                                    elapsedSeconds = Math.Round(elapsedSeconds, 1),
+                                    impliedSpeedKmh = Math.Round(speedKmh, 1)
+                                }));
+                        }
+                    }
+                }
+
+                if (string.Equals(attempt.AttendanceType, "CheckOut", StringComparison.OrdinalIgnoreCase))
+                {
+                    var utcDayStart = utcNow.Date;
+                    var checkInAttempt = await _context.AttendanceSecurityAttempts
+                        .AsNoTracking()
+                        .Where(a =>
+                            a.OrganizationId == organizationId &&
+                            a.EmployeeId == attempt.EmployeeId &&
+                            a.Id != attempt.Id &&
+                            a.AttendanceType == "CheckIn" &&
+                            (a.Status == "Verified" || a.Status == "Consumed") &&
+                            a.Latitude.HasValue &&
+                            a.Longitude.HasValue &&
+                            a.CreatedAt >= utcDayStart)
+                        .OrderByDescending(a => a.CreatedAt)
+                        .Select(a => new { a.Id, a.Latitude, a.Longitude })
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    if (checkInAttempt != null && checkInAttempt.Latitude.HasValue && checkInAttempt.Longitude.HasValue)
+                    {
+                        var checkoutShiftMeters = GeoHelper.CalculateDistanceMeters(
+                            (double)checkInAttempt.Latitude.Value,
+                            (double)checkInAttempt.Longitude.Value,
+                            (double)latitude.Value,
+                            (double)longitude.Value);
+
+                        if (checkoutShiftMeters > options.CheckoutLocationChangeThresholdMeters)
+                        {
+                            findings.Add(new DetectedAnomalySignal(
+                                "LocationAnomaly",
+                                "Location",
+                                "CHECKOUT_LOCATION_CHANGED",
+                                "Medium",
+                                new
+                                {
+                                    checkInAttemptId = checkInAttempt.Id,
+                                    distanceMeters = Math.Round(checkoutShiftMeters, 2),
+                                    thresholdMeters = options.CheckoutLocationChangeThresholdMeters
+                                }));
+                        }
+                    }
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(deviceHash))
+            {
+                var sharedWithOtherEmployee = await _context.AttendanceSecurityAttempts
+                    .AsNoTracking()
+                    .AnyAsync(a =>
+                        a.OrganizationId == organizationId &&
+                        a.EmployeeId != attempt.EmployeeId &&
+                        a.DeviceIdHash == deviceHash &&
+                        a.CreatedAt >= lookbackUtc &&
+                        a.Status != "Rejected",
+                        cancellationToken);
+
+                if (sharedWithOtherEmployee)
+                {
+                    findings.Add(new DetectedAnomalySignal(
+                        "DeviceAnomaly",
+                        "Identity",
+                        "SHARED_DEVICE_DETECTED",
+                        "High",
+                        new { deviceIdHash = deviceHash }));
+                }
+
+                var priorDeviceHash = await _context.AttendanceSecurityAttempts
+                    .AsNoTracking()
+                    .Where(a =>
+                        a.OrganizationId == organizationId &&
+                        a.EmployeeId == attempt.EmployeeId &&
+                        a.Id != attempt.Id &&
+                        a.DeviceIdHash != null &&
+                        a.DeviceIdHash != "" &&
+                        a.CreatedAt >= lookbackUtc)
+                    .OrderByDescending(a => a.CreatedAt)
+                    .Select(a => a.DeviceIdHash)
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (!string.IsNullOrWhiteSpace(priorDeviceHash) &&
+                    !string.Equals(priorDeviceHash, deviceHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    findings.Add(new DetectedAnomalySignal(
+                        "DeviceAnomaly",
+                        "Identity",
+                        "DEVICE_SWITCH_DETECTED",
+                        "Medium",
+                        new { previousDeviceChanged = true }));
+                }
+            }
+
+            return findings;
+        }
+
         private async Task EmitVerificationRiskEventsAsync(
             AttendanceSecurityAttempt attempt,
             int organizationId,
             string locationStatus,
             string integrityStatus,
             string? primaryFailureCode,
-            List<string> riskSignals,
+            IReadOnlyList<string> networkRiskSources,
+            string? networkTransport,
+            IReadOnlyList<DetectedAnomalySignal> detectedAnomalies,
             bool isEnforced,
             CancellationToken cancellationToken)
         {
@@ -1531,7 +1750,22 @@ namespace EmployeeManagementSystem.Services
                     "Network",
                     "Audited",
                     "VPN_OR_PROXY_SIGNAL",
-                    null,
+                    new { sources = networkRiskSources, networkTransport },
+                    cancellationToken);
+            }
+
+            foreach (var anomaly in detectedAnomalies)
+            {
+                await RecordSecurityEventAsync(
+                    attempt.Id,
+                    attempt.EmployeeId,
+                    organizationId,
+                    anomaly.EventType,
+                    attempt.Platform,
+                    anomaly.RiskCategory,
+                    "Audited",
+                    anomaly.ReasonCode,
+                    anomaly.Details,
                     cancellationToken);
             }
 
@@ -1564,9 +1798,6 @@ namespace EmployeeManagementSystem.Services
                     new { attempt.AppPackageName, attempt.AppRecognitionVerdict },
                     cancellationToken);
             }
-
-            if (riskSignals.Count == 0 && string.IsNullOrEmpty(primaryFailureCode))
-                return;
         }
 
         private async Task RecordSecurityEventAsync(
@@ -1605,27 +1836,46 @@ namespace EmployeeManagementSystem.Services
             await _context.SaveChangesAsync(cancellationToken);
         }
 
-        private bool DetectProxyOrVpnSignal()
+        private List<string> EvaluateVpnAndNetworkSignals(VerifyAttendanceSecurityRequestDto request)
         {
+            var sources = new List<string>();
+
+            if (request.IsVpnOrProxyDetected == true)
+                sources.Add("ClientVpnOrProxyFlag");
+
+            if (!string.IsNullOrWhiteSpace(request.NetworkTransport) &&
+                request.NetworkTransport.Contains("vpn", StringComparison.OrdinalIgnoreCase))
+            {
+                sources.Add("ClientVpnTransport");
+            }
+
             var headers = _httpContextAccessor.HttpContext?.Request.Headers;
-            if (headers == null) return false;
-
-            if (headers.ContainsKey("Via") ||
-                headers.ContainsKey("Forwarded") ||
-                headers.ContainsKey("X-Proxy-Id") ||
-                headers.ContainsKey("X-Tor-Exit-Node"))
+            if (headers != null)
             {
-                return true;
+                if (headers.ContainsKey("Via"))
+                    sources.Add("HeaderVia");
+                if (headers.ContainsKey("Forwarded"))
+                    sources.Add("HeaderForwarded");
+                if (headers.ContainsKey("X-Proxy-Id"))
+                    sources.Add("HeaderXProxyId");
+                if (headers.ContainsKey("Proxy-Connection"))
+                    sources.Add("HeaderProxyConnection");
+                if (headers.ContainsKey("X-Tor-Exit-Node") || headers.ContainsKey("CF-Tor"))
+                    sources.Add("HeaderTorExit");
+                if (headers.ContainsKey("X-Anonymizer"))
+                    sources.Add("HeaderAnonymizer");
+
+                if (headers.TryGetValue("X-Forwarded-For", out var xff) &&
+                    !string.IsNullOrWhiteSpace(xff))
+                {
+                    var hops = xff.ToString()
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    if (hops.Length > 1)
+                        sources.Add("MultiHopXForwardedFor");
+                }
             }
 
-            if (headers.TryGetValue("X-Forwarded-For", out var xff) &&
-                !string.IsNullOrWhiteSpace(xff) &&
-                xff.ToString().Contains(',', StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            return false;
+            return sources;
         }
 
         private string? ResolveClientIp()
@@ -1686,11 +1936,13 @@ namespace EmployeeManagementSystem.Services
             return value.Trim().ToUpperInvariant() switch
             {
                 "OFFICE" => "Office",
+                "FLEXIBLE" => "Flexible",
+                "ANYWHERE" => "Flexible",
                 "WFH" => "WFH",
                 "REMOTE" => "WFH",
                 "FIELD" => "Field",
                 "EXEMPT" => "Exempt",
-                _ => throw new AttendanceSecurityException(400, "INVALID_ATTENDANCE_MODE", "AttendanceMode must be Office, WFH, Field, or Exempt.")
+                _ => throw new AttendanceSecurityException(400, "INVALID_ATTENDANCE_MODE", "AttendanceMode must be Office, Flexible, WFH, Field, or Exempt.")
             };
         }
 

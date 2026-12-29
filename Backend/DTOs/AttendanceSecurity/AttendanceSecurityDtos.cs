@@ -73,6 +73,11 @@ namespace EmployeeManagementSystem.DTOs.AttendanceSecurity
         [MaxLength(64)]
         public string? AppVersion { get; set; }
 
+        public bool? IsVpnOrProxyDetected { get; set; }
+
+        [MaxLength(64)]
+        public string? NetworkTransport { get; set; }
+
         public Guid? FaceVerificationSessionId { get; set; }
     }
 
@@ -185,6 +190,7 @@ namespace EmployeeManagementSystem.DTOs.AttendanceSecurity
         public string AndroidPackageName { get; set; } = string.Empty;
         public bool PlayIntegrityCredentialsConfigured { get; set; }
         public bool RequireIntegrityInEnforcedMode { get; set; }
+        public bool GeofenceRequiredByDefault { get; set; }
         public int ActiveGeofenceCount { get; set; }
         public int ActivePolicyCount { get; set; }
         public double MaxGpsAccuracyMeters { get; set; }

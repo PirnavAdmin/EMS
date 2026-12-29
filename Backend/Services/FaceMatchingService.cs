@@ -233,6 +233,11 @@ namespace EmployeeManagementSystem.Services
                 _logger.LogError(ex, "Rekognition DetectFaces failed with AWS error.");
                 throw;
             }
+            catch (AmazonClientException ex)
+            {
+                _logger.LogError(ex, "Rekognition DetectFaces failed due to AWS client/credential error.");
+                throw;
+            }
         }
 
         public void EvictRegisteredProfileCache(string? registeredFaceKey)
@@ -355,6 +360,19 @@ namespace EmployeeManagementSystem.Services
                     UserMessage = "Face verification service is temporarily unavailable. Please try again shortly."
                 };
             }
+            catch (AmazonClientException ex)
+            {
+                _logger.LogError(ex, "AWS FACE MATCHING CLIENT/CREDENTIAL FAILURE.");
+
+                return new FaceMatchResult
+                {
+                    IsMatch = false,
+                    MatchStatus = "Error",
+                    Threshold = threshold,
+                    FailureReason = "AWS_SERVICE_UNAVAILABLE",
+                    UserMessage = "Face verification service is temporarily unavailable. Please try again shortly."
+                };
+            }
             catch (HttpRequestException ex)
             {
                 _logger.LogError(ex, "HTTP/network failure during face matching.");
@@ -438,6 +456,19 @@ namespace EmployeeManagementSystem.Services
                     ex.StatusCode,
                     ex.RequestId,
                     ex.Message);
+
+                return new FaceMatchResult
+                {
+                    IsMatch = false,
+                    MatchStatus = "Error",
+                    Threshold = threshold,
+                    FailureReason = "AWS_SERVICE_UNAVAILABLE",
+                    UserMessage = "Face verification service is temporarily unavailable. Please try again shortly."
+                };
+            }
+            catch (AmazonClientException ex)
+            {
+                _logger.LogError(ex, "AWS FACE MATCHING CLIENT/CREDENTIAL FAILURE.");
 
                 return new FaceMatchResult
                 {

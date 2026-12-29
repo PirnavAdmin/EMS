@@ -1330,4 +1330,284 @@ public sealed class AttendanceSecurityTests
         var forbidden = await empController.GetReadiness(CancellationToken.None);
         Assert.IsType<ForbidResult>(forbidden);
     }
+
+    [Fact]
+    public async Task Test38_DefaultLocationIndependentPolicy_AllowsCheckInAndCheckOutWithoutGeofence()
+    {
+        using var fx = new SecurityTestFixture(AttendanceSecurityModes.Enforced);
+        fx.OptionsMonitor.CurrentValue.RequireOfficeGeofenceInEnforcedMode = false;
+        fx.Context.AttendanceGeofences.RemoveRange(fx.Context.AttendanceGeofences);
+        await fx.Context.SaveChangesAsync();
+
+        var chIn = await fx.SecurityService.CreateChallengeAsync(fx.EmpAUser, new CreateAttendanceChallengeRequestDto
+        {
+            AttendanceType = "CheckIn",
+            Platform = "Android"
+        });
+        Assert.False(chIn.RequireGeofence);
+        Assert.Equal("Flexible", chIn.AttendanceMode);
+        Assert.Empty(chIn.ApprovedGeofences);
+
+        // Mumbai coordinates (~620km from former Hyderabad HQ) with 0 geofences in DB
+        var vrIn = await fx.SecurityService.VerifySecurityAsync(fx.EmpAUser, new VerifyAttendanceSecurityRequestDto
+        {
+            AttemptId = chIn.AttemptId,
+            Platform = "Android",
+            Latitude = 19.076000m,
+            Longitude = 72.877700m,
+            AccuracyMeters = 15m,
+            LocationTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            IsMockLocationReported = false,
+            IntegrityToken = "valid-token"
+        });
+
+        Assert.True(vrIn.Authorized);
+        Assert.Equal("Flexible", vrIn.AttendanceMode);
+        Assert.Equal("LocationVerified", vrIn.LocationStatus);
+        Assert.DoesNotContain("MISSING_OFFICE_GEOFENCE", vrIn.RiskSignals);
+        Assert.DoesNotContain("OUT_OF_GEOFENCE", vrIn.RiskSignals);
+
+        var inFace = fx.CreateVerifiedFaceSession("EMP_A", 1, "CheckIn");
+        var checkInRes = await fx.AttendanceService.CheckIn(fx.EmpAUser, new CheckInLocationDto
+        {
+            Latitude = 19.076000m,
+            Longitude = 72.877700m,
+            VerificationId = inFace,
+            SecurityAttemptId = vrIn.AttemptId,
+            SecurityAuthorizationToken = vrIn.SecurityAuthorizationToken
+        });
+        Assert.IsType<OkObjectResult>(checkInRes);
+
+        var chOut = await fx.SecurityService.CreateChallengeAsync(fx.EmpAUser, new CreateAttendanceChallengeRequestDto
+        {
+            AttendanceType = "CheckOut",
+            Platform = "Android"
+        });
+        Assert.False(chOut.RequireGeofence);
+
+        var vrOut = await fx.SecurityService.VerifySecurityAsync(fx.EmpAUser, new VerifyAttendanceSecurityRequestDto
+        {
+            AttemptId = chOut.AttemptId,
+            Platform = "Android",
+            Latitude = 19.076100m,
+            Longitude = 72.877800m,
+            AccuracyMeters = 15m,
+            LocationTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            IsMockLocationReported = false,
+            IntegrityToken = "valid-token"
+        });
+        Assert.True(vrOut.Authorized);
+
+        var outFace = fx.CreateVerifiedFaceSession("EMP_A", 1, "CheckOut");
+        var checkOutRes = await fx.AttendanceService.CheckOut(fx.EmpAUser, new CheckOutLocationDto
+        {
+            Latitude = 19.076100m,
+            Longitude = 72.877800m,
+            VerificationId = outFace,
+            SecurityAttemptId = vrOut.AttemptId,
+            SecurityAuthorizationToken = vrOut.SecurityAuthorizationToken
+        });
+        Assert.IsType<OkObjectResult>(checkOutRes);
+    }
+
+    [Fact]
+    public async Task Test39_OptionalGeofenceOptIn_TenantOverrideAndEmployeePolicy_EnforcesOnlyWhenRequired()
+    {
+        using var fx = new SecurityTestFixture(AttendanceSecurityModes.Enforced);
+        fx.OptionsMonitor.CurrentValue.RequireOfficeGeofenceInEnforcedMode = false;
+
+        // Tenant 1 opts in to strict office geofencing
+        fx.OptionsMonitor.CurrentValue.TenantGeofenceRequiredOverrides["1"] = true;
+        var tenantCh = await fx.SecurityService.CreateChallengeAsync(fx.EmpAUser, new CreateAttendanceChallengeRequestDto
+        {
+            AttendanceType = "CheckIn",
+            Platform = "Android"
+        });
+        Assert.True(tenantCh.RequireGeofence);
+
+        var tenantRejected = await fx.SecurityService.VerifySecurityAsync(fx.EmpAUser, new VerifyAttendanceSecurityRequestDto
+        {
+            AttemptId = tenantCh.AttemptId,
+            Platform = "Android",
+            Latitude = 17.500000m,
+            Longitude = 78.500000m,
+            AccuracyMeters = 10m,
+            LocationTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            IntegrityToken = "valid-token"
+        });
+        Assert.False(tenantRejected.Authorized);
+        Assert.Equal("OUT_OF_GEOFENCE", tenantRejected.ErrorCode);
+
+        // Remove tenant override; enable strict office policy ONLY for EMP_A
+        fx.OptionsMonitor.CurrentValue.TenantGeofenceRequiredOverrides.Clear();
+        fx.Context.EmployeeAttendancePolicies.Add(new EmployeeAttendancePolicy
+        {
+            OrganizationId = 1,
+            EmployeeId = "EMP_A",
+            AttendanceMode = "Office",
+            RequireStrictOfficeGeofence = true,
+            IsActive = true
+        });
+        await fx.Context.SaveChangesAsync();
+
+        var empACh = await fx.SecurityService.CreateChallengeAsync(fx.EmpAUser, new CreateAttendanceChallengeRequestDto
+        {
+            AttendanceType = "CheckIn",
+            Platform = "Android"
+        });
+        Assert.True(empACh.RequireGeofence);
+
+        var empAVerify = await fx.SecurityService.VerifySecurityAsync(fx.EmpAUser, new VerifyAttendanceSecurityRequestDto
+        {
+            AttemptId = empACh.AttemptId,
+            Platform = "Android",
+            Latitude = 17.500000m,
+            Longitude = 78.500000m,
+            AccuracyMeters = 10m,
+            LocationTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            IntegrityToken = "valid-token"
+        });
+        Assert.False(empAVerify.Authorized);
+        Assert.Equal("OUT_OF_GEOFENCE", empAVerify.ErrorCode);
+
+        // EMP_B (no strict office override) checks in from the same outside coordinate and succeeds
+        var empBCh = await fx.SecurityService.CreateChallengeAsync(fx.EmpBUser, new CreateAttendanceChallengeRequestDto
+        {
+            AttendanceType = "CheckIn",
+            Platform = "Android"
+        });
+        Assert.False(empBCh.RequireGeofence);
+        Assert.Equal("Flexible", empBCh.AttendanceMode);
+
+        var empBVerify = await fx.SecurityService.VerifySecurityAsync(fx.EmpBUser, new VerifyAttendanceSecurityRequestDto
+        {
+            AttemptId = empBCh.AttemptId,
+            Platform = "Android",
+            Latitude = 17.500000m,
+            Longitude = 78.500000m,
+            AccuracyMeters = 10m,
+            LocationTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            IntegrityToken = "valid-token"
+        });
+        Assert.True(empBVerify.Authorized);
+        Assert.Equal("RemoteAllowed", empBVerify.LocationStatus);
+    }
+
+    [Fact]
+    public async Task Test40_AndroidVpnSignal_IsAuditedAcrossPlatformsWithoutAutoRejectingPunch()
+    {
+        using var fx = new SecurityTestFixture(AttendanceSecurityModes.Enforced);
+        fx.OptionsMonitor.CurrentValue.RequireOfficeGeofenceInEnforcedMode = false;
+
+        var ch = await fx.SecurityService.CreateChallengeAsync(fx.EmpAUser, new CreateAttendanceChallengeRequestDto
+        {
+            AttendanceType = "CheckIn",
+            Platform = "Android",
+            DeviceIdHash = "device-vpn-a"
+        });
+
+        var vr = await fx.SecurityService.VerifySecurityAsync(fx.EmpAUser, new VerifyAttendanceSecurityRequestDto
+        {
+            AttemptId = ch.AttemptId,
+            Platform = "Android",
+            Latitude = 17.440081m,
+            Longitude = 78.382105m,
+            AccuracyMeters = 15m,
+            LocationTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            IsMockLocationReported = false,
+            IsVpnOrProxyDetected = true,
+            NetworkTransport = "vpn",
+            IntegrityToken = "valid-token"
+        });
+
+        Assert.True(vr.Authorized);
+        Assert.Equal("Medium", vr.RiskLevel);
+        Assert.Contains("VPN_OR_PROXY_SIGNAL", vr.RiskSignals);
+        Assert.Contains(fx.Context.AttendanceSecurityEvents, e =>
+            e.AttemptId == ch.AttemptId &&
+            e.EventType == "DeviceRiskSignal" &&
+            e.RiskCategory == "Network" &&
+            e.ReasonCode == "VPN_OR_PROXY_SIGNAL" &&
+            e.Decision == "Audited");
+    }
+
+    [Fact]
+    public async Task Test41_LocationJumpAndDeviceAnomalies_RecordSecurityAuditEventsForHrReview()
+    {
+        using var fx = new SecurityTestFixture(AttendanceSecurityModes.AuditOnly);
+        fx.OptionsMonitor.CurrentValue.RequireOfficeGeofenceInEnforcedMode = false;
+
+        var t0 = DateTimeOffset.UtcNow.AddMinutes(-2).ToUnixTimeMilliseconds();
+        var ch1 = await fx.SecurityService.CreateChallengeAsync(fx.EmpAUser, new CreateAttendanceChallengeRequestDto
+        {
+            AttendanceType = "CheckIn",
+            Platform = "Android",
+            DeviceIdHash = "device-hash-shared-01"
+        });
+
+        var vr1 = await fx.SecurityService.VerifySecurityAsync(fx.EmpAUser, new VerifyAttendanceSecurityRequestDto
+        {
+            AttemptId = ch1.AttemptId,
+            Platform = "Android",
+            Latitude = 17.440081m,
+            Longitude = 78.382105m,
+            AccuracyMeters = 10m,
+            LocationTimestampMs = t0,
+            IntegrityToken = "valid-token"
+        });
+        Assert.True(vr1.Authorized);
+
+        // 2 minutes later: punch >600km away (Mumbai) from a switched device
+        var t1 = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var ch2 = await fx.SecurityService.CreateChallengeAsync(fx.EmpAUser, new CreateAttendanceChallengeRequestDto
+        {
+            AttendanceType = "CheckOut",
+            Platform = "Android",
+            DeviceIdHash = "device-hash-switched-02"
+        });
+
+        var vr2 = await fx.SecurityService.VerifySecurityAsync(fx.EmpAUser, new VerifyAttendanceSecurityRequestDto
+        {
+            AttemptId = ch2.AttemptId,
+            Platform = "Android",
+            Latitude = 19.076000m,
+            Longitude = 72.877700m,
+            AccuracyMeters = 10m,
+            LocationTimestampMs = t1,
+            IntegrityToken = "valid-token"
+        });
+
+        Assert.True(vr2.Authorized);
+        Assert.Contains("IMPOSSIBLE_TRAVEL_ANOMALY", vr2.RiskSignals);
+        Assert.Contains("CHECKOUT_LOCATION_CHANGED", vr2.RiskSignals);
+        Assert.Contains("DEVICE_SWITCH_DETECTED", vr2.RiskSignals);
+        Assert.Contains(fx.Context.AttendanceSecurityEvents, e =>
+            e.AttemptId == ch2.AttemptId && e.ReasonCode == "IMPOSSIBLE_TRAVEL_ANOMALY" && e.Decision == "Audited");
+        Assert.Contains(fx.Context.AttendanceSecurityEvents, e =>
+            e.AttemptId == ch2.AttemptId && e.ReasonCode == "DEVICE_SWITCH_DETECTED" && e.Decision == "Audited");
+
+        // Another employee in the same tenant uses EMP_A's first device hash
+        var chB = await fx.SecurityService.CreateChallengeAsync(fx.EmpBUser, new CreateAttendanceChallengeRequestDto
+        {
+            AttendanceType = "CheckIn",
+            Platform = "Android",
+            DeviceIdHash = "device-hash-shared-01"
+        });
+
+        var vrB = await fx.SecurityService.VerifySecurityAsync(fx.EmpBUser, new VerifyAttendanceSecurityRequestDto
+        {
+            AttemptId = chB.AttemptId,
+            Platform = "Android",
+            Latitude = 17.440081m,
+            Longitude = 78.382105m,
+            AccuracyMeters = 10m,
+            LocationTimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            IntegrityToken = "valid-token"
+        });
+
+        Assert.True(vrB.Authorized);
+        Assert.Contains("SHARED_DEVICE_DETECTED", vrB.RiskSignals);
+        Assert.Contains(fx.Context.AttendanceSecurityEvents, e =>
+            e.AttemptId == chB.AttemptId && e.ReasonCode == "SHARED_DEVICE_DETECTED" && e.Decision == "Audited");
+    }
 }
