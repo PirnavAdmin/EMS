@@ -13,7 +13,7 @@ namespace EmployeeManagementSystem.DTOs
         public int? ShiftId { get; set; }
         public List<string> WeeklyOffDays { get; set; } = new();
         public string? ShiftName { get; set; }
-        public List<string> ReportingDays { get; set; } = new();
+        public List<string>? ReportingDays { get; set; }
         public List<TeamMemberDto> Members { get; set; } = new();
     }
 }

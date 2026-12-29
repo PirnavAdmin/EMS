@@ -544,6 +544,71 @@ namespace EmployeeManagementSystem.Services
                 .ToList();
         }
 
+        private static (DateTime WeekStart, DateTime WeekEnd) GetWeekBounds(DateTime date)
+        {
+            var d = date.Date;
+            int diff = ((int)d.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+            var weekStart = d.AddDays(-diff);
+            return (weekStart, weekStart.AddDays(6));
+        }
+
+        private List<string>? ResolveTeamReportingDaysForDate(
+            IEnumerable<TeamReportingDay>? reportingDays,
+            DateTime targetDate)
+        {
+            var allRows = reportingDays?.ToList() ?? new List<TeamReportingDay>();
+            var (currentWeekStart, _) = GetWeekBounds(DateTime.Today);
+            var (targetWeekStart, targetWeekEnd) = GetWeekBounds(targetDate);
+
+            // 1. Check for an explicit week-scoped assignment (EffectiveFrom != null && EffectiveTo != null)
+            var weekOverrideRows = allRows
+                .Where(d => d.EffectiveFrom.HasValue &&
+                            d.EffectiveTo.HasValue &&
+                            d.EffectiveFrom.Value.Date <= targetDate.Date &&
+                            d.EffectiveTo.Value.Date >= targetDate.Date)
+                .ToList();
+
+            if (weekOverrideRows.Any())
+            {
+                if (weekOverrideRows.Any(d => string.Equals(d.DayName, "NONE", StringComparison.OrdinalIgnoreCase)))
+                    return new List<string>();
+
+                return weekOverrideRows
+                    .Select(d => GetShortDayName(d.DayName))
+                    .Distinct()
+                    .ToList();
+            }
+
+            // 2. Unassigned future week -> return null so UI displays "Not Assigned"
+            if (targetWeekStart > currentWeekStart)
+            {
+                return null;
+            }
+
+            // 3. Past or current week without a week-scoped override ->
+            //    resolve the baseline/history record active during that week
+            var activeHistory = allRows
+                .Where(d =>
+                    (!d.EffectiveFrom.HasValue || d.EffectiveFrom.Value.Date <= targetWeekEnd) &&
+                    (d.EffectiveTo == null || d.EffectiveTo.Value.Date >= targetWeekStart))
+                .ToList();
+
+            if (!activeHistory.Any())
+                return null;
+
+            var latestEffectiveFrom = activeHistory
+                .Select(d => d.EffectiveFrom)
+                .OrderByDescending(d => d)
+                .FirstOrDefault();
+
+            return activeHistory
+                .Where(d => d.EffectiveFrom == latestEffectiveFrom &&
+                            !string.Equals(d.DayName, "NONE", StringComparison.OrdinalIgnoreCase))
+                .Select(d => GetShortDayName(d.DayName))
+                .Distinct()
+                .ToList();
+        }
+
         // ==========================================
         // GET TEAM DETAILS
         // ==========================================
@@ -619,29 +684,8 @@ namespace EmployeeManagementSystem.Services
                     g => g.Key,
                     g => g.Select(x => x.Technology).FirstOrDefault());
 
-            // 1. Check for explicit week-specific override (where EffectiveTo != null) covering targetDate
-            var weekOverrideDays = team.ReportingDays != null
-                ? team.ReportingDays
-                    .Where(d => d.EffectiveTo != null &&
-                                (targetDate < DateTime.Today || d.EffectiveTo > DateTime.Now) &&
-                                d.EffectiveFrom.HasValue &&
-                                d.EffectiveFrom.Value.Date <= targetDate &&
-                                d.EffectiveTo.Value.Date >= targetDate)
-                    .Select(d => GetShortDayName(d.DayName))
-                    .Distinct()
-                    .ToList()
-                : new List<string>();
-
-            // 2. If no week-specific override, fall back to open-ended baseline default
-            var activeTeamDays = weekOverrideDays.Any()
-                ? weekOverrideDays
-                : (team.ReportingDays != null
-                    ? team.ReportingDays
-                        .Where(d => d.EffectiveTo == null)
-                        .Select(d => GetShortDayName(d.DayName))
-                        .Distinct()
-                        .ToList()
-                    : new List<string>());
+            // Resolve reporting days for targetDate (past/current use active history, unassigned future weeks return null)
+            var activeTeamDays = ResolveTeamReportingDaysForDate(team.ReportingDays, targetDate);
 
             var dto = new TeamDetailDto
             {
@@ -693,11 +737,22 @@ namespace EmployeeManagementSystem.Services
                         .Distinct()
                         .ToList();
 
-                    var shortDays = (memberOverride != null && memberOverride.CustomReportingDays && memberOverrideDays.Any())
-                        ? memberOverrideDays
-                        : activeTeamDays;
+                    List<string>? shortDays;
+                    List<string>? wfhDays;
 
-                    var wfhDays = GetComplementDays(shortDays);
+                    if (activeTeamDays == null)
+                    {
+                        shortDays = null;
+                        wfhDays = null;
+                    }
+                    else
+                    {
+                        shortDays = (memberOverride != null && memberOverride.CustomReportingDays && memberOverrideDays.Any())
+                            ? memberOverrideDays
+                            : activeTeamDays;
+
+                        wfhDays = GetComplementDays(shortDays);
+                    }
 
                     return new TeamMemberDto
                     {
@@ -1483,36 +1538,35 @@ namespace EmployeeManagementSystem.Services
                     }
                 }
 
-                // Reset custom reporting days overrides for all members in this team
-                // so that every member inherits the newly updated team reporting days
-                var teamMembers = await _context.TeamMembers
-                    .Where(m => m.TeamId == dto.TeamId)
-                    .ToListAsync();
-
-                var memberIds = teamMembers.Select(m => m.Id).ToList();
-
-                var memberOverrides = await _context.TeamMemberOverrides
-                    .Where(o => memberIds.Contains(o.TeamMemberId) && o.CustomReportingDays)
-                    .ToListAsync();
-
-                foreach (var o in memberOverrides)
-                {
-                    o.CustomReportingDays = false;
-                }
-
-                var oldMemberDays = await _context.TeamMemberReportingDays
-                    .Where(r => memberIds.Contains(r.TeamMemberId))
-                    .ToListAsync();
-
-                if (oldMemberDays.Any())
-                {
-                    _context.TeamMemberReportingDays.RemoveRange(oldMemberDays);
-                }
-
-                // If currently viewed date falls in this week, also synchronize member day records
+                // Only reset and synchronize current-week member day records when updating the current week,
+                // so assigning a future week does not alter past/current member overrides.
                 var today = DateTime.Today;
                 if (today >= start && today <= end)
                 {
+                    var teamMembers = await _context.TeamMembers
+                        .Where(m => m.TeamId == dto.TeamId)
+                        .ToListAsync();
+
+                    var memberIds = teamMembers.Select(m => m.Id).ToList();
+
+                    var memberOverrides = await _context.TeamMemberOverrides
+                        .Where(o => memberIds.Contains(o.TeamMemberId) && o.CustomReportingDays)
+                        .ToListAsync();
+
+                    foreach (var o in memberOverrides)
+                    {
+                        o.CustomReportingDays = false;
+                    }
+
+                    var oldMemberDays = await _context.TeamMemberReportingDays
+                        .Where(r => memberIds.Contains(r.TeamMemberId))
+                        .ToListAsync();
+
+                    if (oldMemberDays.Any())
+                    {
+                        _context.TeamMemberReportingDays.RemoveRange(oldMemberDays);
+                    }
+
                     foreach (var memberId in memberIds)
                     {
                         foreach (var day in requestedDays)
@@ -1799,34 +1853,12 @@ namespace EmployeeManagementSystem.Services
                 .AsNoTracking()
                 .ToListAsync();
 
-            // 1. Check for explicit week-specific override (where EffectiveTo != null) covering targetDate
-            var weekOverrideDays = await _context.TeamReportingDays
+            var teamReportingHistory = await _context.TeamReportingDays
                 .AsNoTracking()
-                .Where(rd => rd.TeamId == team.Id &&
-                             rd.EffectiveTo != null &&
-                             (targetDate < DateTime.Today || rd.EffectiveTo > DateTime.Now) &&
-                             rd.EffectiveFrom.HasValue &&
-                             rd.EffectiveFrom.Value.Date <= targetDate &&
-                             rd.EffectiveTo.Value.Date >= targetDate)
-                .Select(rd => GetShortDayName(rd.DayName))
-                .Distinct()
+                .Where(rd => rd.TeamId == team.Id)
                 .ToListAsync();
 
-            // 2. If no week-specific override, fall back to open-ended baseline default
-            List<string> baseTeamReportingDays;
-            if (weekOverrideDays.Any())
-            {
-                baseTeamReportingDays = weekOverrideDays;
-            }
-            else
-            {
-                baseTeamReportingDays = await _context.TeamReportingDays
-                    .AsNoTracking()
-                    .Where(rd => rd.TeamId == team.Id && rd.EffectiveTo == null)
-                    .Select(rd => GetShortDayName(rd.DayName))
-                    .Distinct()
-                    .ToListAsync();
-            }
+            List<string>? baseTeamReportingDays = ResolveTeamReportingDaysForDate(teamReportingHistory, targetDate);
 
             var members = await _context.TeamMembers
                 .AsNoTracking()
@@ -1883,13 +1915,22 @@ namespace EmployeeManagementSystem.Services
                     .Distinct()
                     .ToList();
 
-                var shortDays = (mo != null && mo.CustomReportingDays && memberShortDays.Any())
-                    ? memberShortDays
-                    : baseTeamReportingDays;
+                List<string>? shortDays;
+                List<string>? memberWfhDays;
 
-                var memberWfhDays = shortDays.Any()
-                    ? GetComplementDays(shortDays)
-                    : new List<string>();
+                if (baseTeamReportingDays == null)
+                {
+                    shortDays = null;
+                    memberWfhDays = null;
+                }
+                else
+                {
+                    shortDays = (mo != null && mo.CustomReportingDays && memberShortDays.Any())
+                        ? memberShortDays
+                        : baseTeamReportingDays;
+
+                    memberWfhDays = GetComplementDays(shortDays);
+                }
 
                 return new
                 {
@@ -1932,9 +1973,11 @@ namespace EmployeeManagementSystem.Services
                 .Distinct()
                 .ToList();
 
-            var effectiveReportingDays = (myOverride != null && myOverride.CustomReportingDays && myOverrideDays.Any())
-                ? myOverrideDays
-                : baseTeamReportingDays;
+            var effectiveReportingDays = baseTeamReportingDays == null
+                ? null
+                : ((myOverride != null && myOverride.CustomReportingDays && myOverrideDays.Any())
+                    ? myOverrideDays
+                    : baseTeamReportingDays);
 
             bool myExplicitCustomShift = myOverride != null && myOverride.CustomShift;
             int? myEffectiveShiftId;

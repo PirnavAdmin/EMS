@@ -92,44 +92,38 @@ var firebaseCredentialsPath =
         ? null
         : "/run/secrets/firebase-admin.json");
 
-if (string.IsNullOrWhiteSpace(firebaseCredentialsPath))
+if (string.IsNullOrWhiteSpace(firebaseCredentialsPath) || !File.Exists(firebaseCredentialsPath))
 {
-    throw new InvalidOperationException(
-        "Firebase credentials path is not configured.");
-}
-
-if (!File.Exists(firebaseCredentialsPath))
-{
-    throw new FileNotFoundException(
-        "Firebase service account file not found.",
-        firebaseCredentialsPath);
-}
-
-try
-{
-    // Reuse an existing Firebase app, or initialize it.
-    var firebaseApp = FirebaseApp.DefaultInstance
-        ?? FirebaseApp.Create(new AppOptions
-        {
-            Credential = GoogleCredential.FromFile(
-                firebaseCredentialsPath),
-            ProjectId = firebaseProjectId
-        });
-
-    // Get messaging instance for the initialized app.
-    var messaging = FirebaseMessaging.GetMessaging(firebaseApp);
-
-    // Register Firebase Messaging with dependency injection.
-    builder.Services.AddSingleton<FirebaseMessaging>(messaging);
-
     Console.WriteLine(
-        $"[Firebase] Initialized successfully: {firebaseProjectId}");
+        $"[Firebase] Service account file not found ({firebaseCredentialsPath ?? "not configured"}). Push notifications disabled.");
 }
-catch (Exception ex)
+else
 {
-    throw new InvalidOperationException(
-        "Firebase initialization failed. Check the service account configuration.",
-        ex);
+    try
+    {
+        // Reuse an existing Firebase app, or initialize it.
+        var firebaseApp = FirebaseApp.DefaultInstance
+            ?? FirebaseApp.Create(new AppOptions
+            {
+                Credential = GoogleCredential.FromFile(
+                    firebaseCredentialsPath),
+                ProjectId = firebaseProjectId
+            });
+
+        // Get messaging instance for the initialized app.
+        var messaging = FirebaseMessaging.GetMessaging(firebaseApp);
+
+        // Register Firebase Messaging with dependency injection.
+        builder.Services.AddSingleton<FirebaseMessaging>(messaging);
+
+        Console.WriteLine(
+            $"[Firebase] Initialized successfully: {firebaseProjectId}");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine(
+            $"[Firebase] Initialization failed: {ex.Message}. Push notifications disabled.");
+    }
 }
 
 // ================= SERVICES =================

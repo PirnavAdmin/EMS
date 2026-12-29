@@ -25,8 +25,8 @@ namespace EmployeeManagementSystem.DTOs
 
         // Reporting Days
         public bool CustomReportingDays { get; set; }
-        public List<string> OverrideWfoDays { get; set; } = new();
-        public List<string> OverrideWfhDays { get; set; } = new();
+        public List<string>? OverrideWfoDays { get; set; }
+        public List<string>? OverrideWfhDays { get; set; }
         public bool CustomWeeklyOffDays { get; set; }
         public List<string> OverrideWeeklyOffDays { get; set; } = new();
     }
