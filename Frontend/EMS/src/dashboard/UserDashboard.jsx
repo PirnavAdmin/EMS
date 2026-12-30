@@ -1018,10 +1018,6 @@ function UserDashboard() {
           </p>
         </div>
 
-        <div className="udb-header-chip">
-          <FaUsers aria-hidden="true" />
-          HRMS Overview
-        </div>
       </div>
 
       <div className="udb-top-cards">
