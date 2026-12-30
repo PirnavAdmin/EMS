@@ -17,6 +17,7 @@ import {
 } from "../utils/authStorage";
 import { isAdmin, isSuperAdmin } from "../utils/authorization";
 import { handleAutoLogout } from "../utils/sessionManager";
+import { toastError } from "../components/common/Toast/toastService";
 import {
   getNotificationRoute,
   loadNotifications,
@@ -56,7 +57,12 @@ function Header({
   const navigate = useNavigate();
   const location = useLocation();
   const profileMenuRef = useRef(null);
-  const { themeMode, themeOptions, setThemeMode } = useTheme();
+  const {
+    isDarkMode,
+    isSavingTheme,
+    userThemeIdentity,
+    toggleUserTheme,
+  } = useTheme();
   const [openProfile, setOpenProfile] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [notifications, setNotifications] = useState([]);
@@ -66,6 +72,7 @@ function Header({
   const role = authSnapshot.role || authSnapshot.roleName || "";
   const isAdminUser = isAdmin(role);
   const isSuperAdminUser = isSuperAdmin(role);
+  const canChangeUserTheme = Boolean(userThemeIdentity);
   const email = getStoredAuthValue("email", "No Email");
   const notificationTarget = getNotificationRoute(role, authSnapshot);
 
@@ -175,6 +182,18 @@ function Header({
     navigate(notificationTarget);
   };
 
+  const handleUserThemeToggle = async () => {
+    try {
+      await toggleUserTheme();
+    } catch (error) {
+      toastError(
+        error?.response?.data?.message ||
+        error?.response?.data?.error ||
+        "Could not save your theme. The previous theme was restored."
+      );
+    }
+  };
+
   const handleProfileClick = () => {
     setOpenProfile(false);
     navigate(isSuperAdminUser ? "/super-admin/profile" : "/add-employee");
@@ -195,7 +214,7 @@ function Header({
           left: headerOffset,
           right: 0,
           width: `calc(100% - ${headerOffset})`,
-          zIndex: 1000,
+          zIndex: isMobileLayout && isMobileSidebarOpen ? 1200 : 1000,
         }}
       >
         <div className="app-header-inner">
@@ -222,6 +241,27 @@ function Header({
           </div>
 
           <div className="app-header-right">
+            {canChangeUserTheme && (
+              <button
+                type="button"
+                className="user-theme-switch"
+                role="switch"
+                aria-checked={isDarkMode}
+                aria-label={`Switch to ${isDarkMode ? "light" : "dark"} mode`}
+                aria-busy={isSavingTheme}
+                title={`Switch to ${isDarkMode ? "light" : "dark"} mode`}
+                data-theme-tooltip={`Switch to ${isDarkMode ? "light" : "dark"} mode`}
+                onClick={handleUserThemeToggle}
+                disabled={isSavingTheme}
+              >
+                <span className="user-theme-track" aria-hidden="true">
+                  <span className="user-theme-thumb">
+                    {isDarkMode ? <FaMoon /> : <FaSun />}
+                  </span>
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               className="header-icon-button"
@@ -289,58 +329,6 @@ function Header({
                   </span>
                   <span>Change Password</span>
                 </button>
-
-                <div className="profile-appearance-section">
-                  <span className="profile-appearance-label">Theme</span>
-
-                  {themeOptions.map((option) => {
-                    const isActive = themeMode === option.value;
-
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        className={`profile-mode-toggle ${isActive ? "active" : ""
-                          }`}
-                        onClick={() => setThemeMode(option.value)}
-                        aria-pressed={isActive}
-                        aria-label={`Select ${option.label}`}
-                      >
-
-                        <span
-                          className="profile-mode-toggle-icon"
-                          aria-hidden="true"
-                        >
-                          {option.icon === "sun" ? (
-                            <FaSun className="theme-mode-symbol-sun" />
-                          ) : (
-                            <FaMoon className="theme-mode-symbol-moon" />
-                          )}
-                        </span>
-
-
-
-                        <span className="profile-mode-toggle-copy">
-                          <strong className="profile-mode-toggle-title">
-                            {/* {option.icon === "sun" ? (
-                              <FaSun className="theme-mode-symbol theme-mode-symbol-sun" />
-                            ) : (
-                              <FaMoon className="theme-mode-symbol theme-mode-symbol-moon" />
-                            )} */}
-                            <span>{option.label}</span>
-                          </strong>
-
-                          <span>{option.description}</span>
-                        </span>
-
-
-                        <span className="profile-mode-toggle-state">
-                          {isActive ? "Active" : "Select"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
 
                 <button
                   type="button"

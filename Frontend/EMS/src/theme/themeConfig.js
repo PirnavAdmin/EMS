@@ -1,11 +1,18 @@
 
-export const THEME_STORAGE_KEY = "ems-theme";
-export const THEME_MODE_STORAGE_KEY = "darkMode";
+import {
+  getStoredJwtPayload,
+  getStoredJwtRole,
+} from "../utils/authStorage";
+
 export const FALLBACK_THEME_MODE = "light";
+const USER_THEME_STORAGE_PREFIX = "ems-user-theme:";
+const THEME_TRANSITION_DURATION_MS = 400;
+let themeTransitionTimeout;
 
 const LEGACY_THEME_ALIASES = {
   true: "dark-executive",
   false: "light",
+  dark: "dark-executive",
 };
 
 export const THEME_OPTIONS = [
@@ -48,40 +55,86 @@ export const normalizeThemeMode = (mode) => {
 export const getThemeDetails = (themeMode = FALLBACK_THEME_MODE) =>
   THEME_BY_VALUE[normalizeThemeMode(themeMode)] || THEME_BY_VALUE.light;
 
-export const getStoredThemeMode = () => {
-  if (typeof window === "undefined") {
+export const getStoredThemeIdentity = () => {
+  const payload = getStoredJwtPayload();
+  const role = String(getStoredJwtRole() || "").trim().toLowerCase();
+  const id =
+    payload?.EmployeeId ??
+    payload?.employeeId ??
+    payload?.AdminId ??
+    payload?.adminId ??
+    payload?.SuperAdminId ??
+    payload?.superAdminId ??
+    payload?.OnboardingId ??
+    payload?.onboardingId;
+  const resolvedId = String(id ?? "").trim();
+
+  return role && resolvedId
+    ? `${role}:${resolvedId}`
+    : "";
+};
+
+const getUserThemeStorageKey = (identity) => {
+  const resolvedIdentity = String(identity ?? "").trim();
+
+  return resolvedIdentity
+    ? `${USER_THEME_STORAGE_PREFIX}${encodeURIComponent(resolvedIdentity)}`
+    : "";
+};
+
+export const getStoredThemeMode = (identity) => {
+  const storageKey = getUserThemeStorageKey(identity);
+
+  if (typeof window === "undefined" || !storageKey) {
     return FALLBACK_THEME_MODE;
   }
 
-  const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-
-  if (storedTheme) {
-    return normalizeThemeMode(storedTheme);
-  }
-
-  const legacyMode = window.localStorage.getItem(THEME_MODE_STORAGE_KEY);
-
-  return normalizeThemeMode(legacyMode);
+  return normalizeThemeMode(window.localStorage.getItem(storageKey));
 };
 
-export const applyTheme = (themeMode = FALLBACK_THEME_MODE) => {
+export const storeThemeMode = (identity, themeMode) => {
+  const storageKey = getUserThemeStorageKey(identity);
+
+  if (typeof window !== "undefined" && storageKey) {
+    window.localStorage.setItem(
+      storageKey,
+      normalizeThemeMode(themeMode)
+    );
+  }
+};
+
+export const getUserThemeValue = (themeMode) =>
+  getThemeDetails(themeMode).colorScheme;
+
+export const applyTheme = (
+  themeMode = FALLBACK_THEME_MODE,
+  { animate = true } = {}
+) => {
   if (typeof document === "undefined") {
     return;
   }
 
   const resolvedMode = normalizeThemeMode(themeMode);
   const themeDetails = getThemeDetails(resolvedMode);
+  const root = document.documentElement;
+  const currentTheme = root.getAttribute("data-theme");
 
-  document.documentElement.setAttribute(
-    "data-theme",
-    themeDetails.dataTheme
-  );
+  if (
+    animate &&
+    currentTheme &&
+    currentTheme !== themeDetails.dataTheme &&
+    !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+  ) {
+    root.classList.add("theme-transitioning");
+    window.clearTimeout(themeTransitionTimeout);
+    themeTransitionTimeout = window.setTimeout(() => {
+      root.classList.remove("theme-transitioning");
+    }, THEME_TRANSITION_DURATION_MS);
+  }
 
-  document.documentElement.setAttribute(
-    "data-theme-mode",
-    themeDetails.colorScheme
-  );
+  root.setAttribute("data-theme", themeDetails.dataTheme);
 
-  document.documentElement.style.colorScheme =
-    themeDetails.colorScheme;
+  root.setAttribute("data-theme-mode", themeDetails.colorScheme);
+
+  root.style.colorScheme = themeDetails.colorScheme;
 };

@@ -40,6 +40,12 @@ namespace EmployeeManagementSystem.Models
 
         public string Status { get; set; } = "Active"; // "Active", "Inactive", "Suspended"
 
+        [Required]
+
+        [MaxLength(20)]
+
+        public string Theme { get; set; } = "light"; // "light", "dark"
+
         public string DatabaseName { get; set; } = string.Empty;
 
         public string DbHost { get; set; } = string.Empty;

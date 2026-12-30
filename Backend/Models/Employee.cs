@@ -45,6 +45,10 @@ namespace EmployeeManagementSystem.Models
         public int? AdminId { get; set; }
         public int? OrganizationId { get; set; }
 
+        [Required]
+        [MaxLength(20)]
+        public string Theme { get; set; } = "light";
+
 
         [JsonIgnore]
         public ICollection<EmployeePersonalInfo> PersonalInfos { get; set; }

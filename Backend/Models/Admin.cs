@@ -22,6 +22,12 @@ namespace EmployeeManagementSystem.Models
 
         public string Role { get; set; } = "Admin";
 
+        [Required]
+
+        [MaxLength(20)]
+
+        public string Theme { get; set; } = "light";
+
         public bool IsActive { get; set; } = true;
 
         public string? FullName { get; set; }
