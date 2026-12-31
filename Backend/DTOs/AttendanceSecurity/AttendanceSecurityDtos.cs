@@ -190,6 +190,7 @@ namespace EmployeeManagementSystem.DTOs.AttendanceSecurity
         public string AndroidPackageName { get; set; } = string.Empty;
         public bool PlayIntegrityCredentialsConfigured { get; set; }
         public bool RequireIntegrityInEnforcedMode { get; set; }
+        public bool RequestIntegrityInAuditOnly { get; set; }
         public bool GeofenceRequiredByDefault { get; set; }
         public int ActiveGeofenceCount { get; set; }
         public int ActivePolicyCount { get; set; }

@@ -155,6 +155,12 @@ namespace EmployeeManagementSystem.Configuration
 
         public bool RequireIntegrityInEnforcedMode { get; set; } = true;
 
+        /// <summary>
+        /// Staging opt-in flag to request Play Integrity tokens from Android clients even when
+        /// EffectiveMode is AUDIT_ONLY. Defaults to false so dev/sideloaded builds are unaffected.
+        /// </summary>
+        public bool RequestIntegrityInAuditOnly { get; set; } = false;
+
         public List<string> AllowedAppVerdicts { get; set; } = new()
         {
             "PLAY_RECOGNIZED"

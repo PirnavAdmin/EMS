@@ -152,10 +152,14 @@ namespace EmployeeManagementSystem.Services
 
             await _context.SaveChangesAsync(cancellationToken);
 
+            var isAndroid = string.Equals(platform, "Android", StringComparison.OrdinalIgnoreCase);
+            var isEnforcedMode = string.Equals(effectiveMode, AttendanceSecurityModes.Enforced, StringComparison.OrdinalIgnoreCase);
+            var isAuditOnlyMode = string.Equals(effectiveMode, AttendanceSecurityModes.AuditOnly, StringComparison.OrdinalIgnoreCase);
+
             var requireIntegrity =
-                string.Equals(platform, "Android", StringComparison.OrdinalIgnoreCase) &&
-                options.Android.RequireIntegrityInEnforcedMode &&
-                string.Equals(effectiveMode, AttendanceSecurityModes.Enforced, StringComparison.OrdinalIgnoreCase);
+                isAndroid &&
+                ((isEnforcedMode && options.Android.RequireIntegrityInEnforcedMode) ||
+                 (isAuditOnlyMode && options.Android.RequestIntegrityInAuditOnly));
 
             return new AttendanceChallengeResponseDto
             {
@@ -1117,6 +1121,7 @@ namespace EmployeeManagementSystem.Services
                     : options.Android.PackageName.Trim(),
                 PlayIntegrityCredentialsConfigured = credentialsConfigured,
                 RequireIntegrityInEnforcedMode = options.Android.RequireIntegrityInEnforcedMode,
+                RequestIntegrityInAuditOnly = options.Android.RequestIntegrityInAuditOnly,
                 GeofenceRequiredByDefault = options.IsOfficeGeofenceRequired(orgId, orgCode),
                 ActiveGeofenceCount = activeGeofenceCount,
                 ActivePolicyCount = activePolicyCount,
