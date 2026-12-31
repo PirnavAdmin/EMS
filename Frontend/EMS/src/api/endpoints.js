@@ -847,6 +847,8 @@ export const API = {
         GET: (id) => `/LeaveBalance/${id}`,
         BALANCE: (employeeId) => `/LeaveBalance/balance/${employeeId}`,
         MY_LEAVE_BALANCE: "/LeaveBalance/my-leave-balance",
+        MY_TRANSACTIONS: "/LeaveBalance/my-transactions",
+        TRANSACTIONS: (employeeId) => `/LeaveBalance/transactions/${encodePathSegment(employeeId)}`,
     },
 };
 
@@ -1496,6 +1498,8 @@ export const API_ENDPOINTS = {
     leaveBalance: {
         byEmployee: API.LEAVE_BALANCE.BALANCE,
         myLeaveBalance: API.LEAVE_BALANCE.MY_LEAVE_BALANCE,
+        myTransactions: API.LEAVE_BALANCE.MY_TRANSACTIONS,
+        transactionsByEmployee: API.LEAVE_BALANCE.TRANSACTIONS,
     },
 };
 

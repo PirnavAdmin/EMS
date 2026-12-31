@@ -1060,8 +1060,13 @@ import {
   createLeaveRequest,
   getLeaveRequests,
   getMyLeaveBalance,
+  getMyLeaveTransactions,
   getMyWfhRequests,
 } from "../services/leaveService";
+import {
+  formatLeaveTransactionRow,
+  normalizePooledLeaveBalance,
+} from "../Attendance/attendanceStatusUtils";
 
 const getLeaveRecordId = (leave) => {
   const value =
@@ -1105,32 +1110,6 @@ const buildLeaveIdentifierFields = (
     leaveId: resolvedLeaveId,
     leave_Id: resolvedLeaveId
   };
-};
-
-const firstDefined = (...values) =>
-  values.find((value) => value !== undefined && value !== null && value !== "");
-
-const normalizeLeaveBalanceCards = (payload) => {
-  const data = payload?.data || payload || {};
-  const types = [
-    ["Annual Leave", ["annualLeave", "AnnualLeave", "annual"]],
-    ["Casual Leave", ["casualLeave", "CasualLeave", "casual"]],
-    ["Medical Leave", ["medicalLeave", "MedicalLeave", "medical"]],
-    ["Sick Leave", ["sickLeave", "SickLeave", "sick"]],
-    ["Comp Off", ["compOff", "CompOff", "compensatoryOff"]],
-    ["LOP", ["lop", "LOP", "lossOfPay"]],
-    ["Remaining Leave", ["remainingLeave", "RemainingLeave", "remaining"]],
-    ["Total Leave", ["totalLeave", "TotalLeave", "total"]],
-    ["Consumed Leave", ["consumedLeave", "ConsumedLeave", "used"]]];
-
-  return types.map(([label, keys]) => {
-    const value = firstDefined(...keys.map((key) => data[key]), 0);
-    const displayValue = typeof value === "object" ?
-      firstDefined(value.remaining, value.Remaining, value.balance, value.Balance, value.total, value.Total, 0) :
-      value;
-
-    return { label, value: displayValue };
-  });
 };
 
 const truncateText = (text, maxLength = 15) => {
@@ -1186,8 +1165,10 @@ function UserLeaveManagement() {
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [wfhData, setWfhData] = useState([]);
-  const [leaveBalance, setLeaveBalance] = useState([]);
+  const [leaveBalance, setLeaveBalance] = useState(null);
   const [balanceError, setBalanceError] = useState("");
+  const [leaveTransactions, setLeaveTransactions] = useState([]);
+  const [transactionsError, setTransactionsError] = useState("");
   const [textDetails, setTextDetails] = useState(null);
 
   const showTextDetails = (label, value) => {
@@ -1334,13 +1315,32 @@ function UserLeaveManagement() {
       const res = await getMyLeaveBalance({
         headers: {
           Authorization: `Bearer ${getToken()}`
-        }
+        },
+        dedupe: false,
+        cacheTTL: 0
       });
-      setLeaveBalance(normalizeLeaveBalanceCards(res.data));
-    } catch (error) {
-
+      setLeaveBalance(normalizePooledLeaveBalance(res.data));
+    } catch {
       setBalanceError("Unable to load leave balance.");
-      setLeaveBalance([]);
+      setLeaveBalance(null);
+    }
+  };
+
+  const fetchLeaveTransactions = async () => {
+    try {
+      setTransactionsError("");
+      const res = await getMyLeaveTransactions({
+        headers: {
+          Authorization: `Bearer ${getToken()}`
+        },
+        dedupe: false,
+        cacheTTL: 0
+      });
+      const rows = extractCollection(res.data);
+      setLeaveTransactions(rows.map(formatLeaveTransactionRow));
+    } catch {
+      setTransactionsError("Unable to load automatic attendance deduction history.");
+      setLeaveTransactions([]);
     }
   };
 
@@ -1349,12 +1349,12 @@ function UserLeaveManagement() {
       setInitialLoading(true);
 
       try {
-        const results = await Promise.allSettled([
+        await Promise.allSettled([
           fetchLeaves(),
           fetchMyWFH(),
-          fetchBalance()]
-        );
-
+          fetchBalance(),
+          fetchLeaveTransactions()
+        ]);
       } finally {
         setInitialLoading(false);
       }
@@ -1738,6 +1738,35 @@ function UserLeaveManagement() {
           Leave Management
         </h2>
 
+        {balanceError && (
+          <div className="leave-balance-error" role="alert">
+            {balanceError}
+          </div>
+        )}
+
+        {leaveBalance && (
+          <div className="leave-balance-section">
+            <div className="leave-top-cards leave-balance-cards leave-balance-cards--auto">
+              {leaveBalance.cards.map((card) => (
+                <div className="leave-summary-card" key={card.key}>
+                  <div className="leave-card-header">
+                    <h4>{card.label}</h4>
+                  </div>
+                  <div className="leave-card-value">
+                    <strong>{card.value}</strong>
+                    <span>day(s)</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {leaveBalance.policyNote && !leaveBalance.leaveCategoryConfigured && (
+              <p className="leave-policy-note" role="note">
+                {leaveBalance.policyNote}
+              </p>
+            )}
+          </div>
+        )}
+
 
 
         {/* <div className="leave-top-cards">
@@ -2077,6 +2106,61 @@ function UserLeaveManagement() {
 
           </div>
 
+        </div>
+
+        <div className="leave-history leave-history--auto-deductions">
+          <h3>Automatic Attendance Leave Deductions &amp; Reversals</h3>
+          {transactionsError && (
+            <p className="leave-balance-error" role="alert">{transactionsError}</p>
+          )}
+          <div className="leave-history-table-scroll">
+            <table className="my-leave-requests-table">
+              <thead>
+                <tr>
+                  <th>Attendance Date</th>
+                  <th>Source</th>
+                  <th>Category</th>
+                  <th>Type</th>
+                  <th>Paid Days</th>
+                  <th>LOP Days</th>
+                  <th>Balance</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {leaveTransactions.length === 0 ? (
+                  <tr>
+                    <td colSpan="8" style={{ textAlign: "center" }}>
+                      No automatic half-day deductions recorded.
+                    </td>
+                  </tr>
+                ) : (
+                  leaveTransactions.map((tx) => (
+                    <tr key={`auto-tx-${tx.id}`}>
+                      <td>{tx.attendanceDate ? formatDate(tx.attendanceDate) : "-"}</td>
+                      <td>{tx.sourceLabel}</td>
+                      <td>{tx.leaveCategory}</td>
+                      <td>
+                        <span className={`status ${tx.badgeClass} leave-status-badge`}>
+                          {tx.typeLabel}
+                        </span>
+                      </td>
+                      <td>{tx.paidDaysLabel}</td>
+                      <td>{tx.lopDaysLabel}</td>
+                      <td>{tx.balanceChangeLabel}</td>
+                      <td
+                        className="leave-reason-cell"
+                        onClick={() => showTextDetails("Transaction Reason", tx.reason)}
+                        title={tx.reason}
+                      >
+                        {truncateText(tx.reason, 28)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {textDetails &&

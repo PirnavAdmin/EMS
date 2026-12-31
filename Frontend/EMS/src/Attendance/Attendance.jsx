@@ -17,6 +17,7 @@ const ATTENDANCE_TABS = [
   "Present",
   "Late",
   "Absent",
+  "Half-Day Leave",
   "Half Day",
   "On Leave",
   "Loss Of Pay",
@@ -46,6 +47,10 @@ const normalizeStatusQueryValue = (value) => {
 
   if (["absent", "a"].includes(normalizedValue)) {
     return "Absent";
+  }
+
+  if (["half day leave", "halfdayleave"].includes(normalizedValue)) {
+    return "Half-Day Leave";
   }
 
   if (["half day", "halfday", "hd"].includes(normalizedValue)) {

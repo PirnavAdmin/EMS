@@ -15,17 +15,23 @@ public class EmployeeMonthlyLeaveBalance
 
     public int LeaveMonth { get; set; }
 
-    public int MonthlyCredit { get; set; } = 1;
+    [Column(TypeName = "decimal(10,2)")]
+    public decimal MonthlyCredit { get; set; } = 1m;
 
-    public int CarryForward { get; set; } = 0;
+    [Column(TypeName = "decimal(10,2)")]
+    public decimal CarryForward { get; set; } = 0m;
 
-    public int AvailableLeaves { get; set; } = 1;
+    [Column(TypeName = "decimal(10,2)")]
+    public decimal AvailableLeaves { get; set; } = 1m;
 
-    public int UsedLeaves { get; set; } = 0;
+    [Column(TypeName = "decimal(10,2)")]
+    public decimal UsedLeaves { get; set; } = 0m;
 
-    public int LopLeaves { get; set; } = 0;   // <-- Add this
+    [Column(TypeName = "decimal(10,2)")]
+    public decimal LopLeaves { get; set; } = 0m;
 
-    public int RemainingLeaves { get; set; } = 1;
+    [Column(TypeName = "decimal(10,2)")]
+    public decimal RemainingLeaves { get; set; } = 1m;
 
     public DateTime CreatedAt { get; set; }
 

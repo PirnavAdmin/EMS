@@ -112,6 +112,36 @@ namespace EmployeeManagementSystem.Controllers
             return result;
         }
 
+        private async Task<bool> IsManagerOfEmployeeAsync(string targetEmployeeId)
+        {
+            var callerEmpId = AuthClaims.EmployeeId(User);
+            if (string.IsNullOrWhiteSpace(callerEmpId) || string.IsNullOrWhiteSpace(targetEmployeeId))
+                return false;
+
+            return await _context.TeamMembers
+                .AsNoTracking()
+                .AnyAsync(tm =>
+                    tm.EmployeeId == targetEmployeeId &&
+                    tm.Team != null &&
+                    tm.Team.IsActive &&
+                    tm.Team.ReportingManagerId == callerEmpId);
+        }
+
+        private async Task<IActionResult?> GuardAttendanceReadAsync(string employeeId)
+        {
+            var denied = await this.GuardEmployeeAsync(employeeId, AccessGuard.Attendance, PermissionAction.View, allowSelf: true);
+            if (denied == null)
+                return null;
+
+            if (denied is ObjectResult { StatusCode: StatusCodes.Status403Forbidden } &&
+                await IsManagerOfEmployeeAsync(employeeId))
+            {
+                return null;
+            }
+
+            return denied;
+        }
+
         //---------------------------------------
 
         // 👨‍💻 EMPLOYEE ATTENDANCE VIEW
@@ -119,8 +149,7 @@ namespace EmployeeManagementSystem.Controllers
         //---------------------------------------
 
         // ✅ Weekly
-        //[Permission(ModuleIds.UserAttendance, PermissionAction.View)]
-
+        [Authorize]
         [HttpGet("weekly")]
 
         public async Task<IActionResult> GetWeekly()
@@ -132,9 +161,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ Previous Week
-
-        
-        //[Permission(ModuleIds.UserAttendance, PermissionAction.View)]
+        [Authorize]
         [HttpGet("previous-week")]
 
         public async Task<IActionResult> GetPreviousWeek()
@@ -146,8 +173,7 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ Current Month (Running Month)
-        //[Permission(ModuleIds.UserAttendance, PermissionAction.View)]
-      
+        [Authorize]
         [HttpGet("current-month")]
 
         public async Task<IActionResult> GetCurrentMonth()
@@ -159,9 +185,8 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ Previous Month
-        //[Permission(ModuleIds.UserAttendance, PermissionAction.View)]
+        [Authorize]
         [HttpGet("previous-month")]
-        
 
         public async Task<IActionResult> GetPreviousMonth()
 
@@ -172,12 +197,17 @@ namespace EmployeeManagementSystem.Controllers
         }
 
         // ✅ Custom Month View
+        [Authorize]
         [HttpGet("monthly-summary/{employeeId}")]
         public async Task<IActionResult> GetMonthlySummary(
     string employeeId,
     [FromQuery] int month,
     [FromQuery] int year)
         {
+            var denied = await GuardAttendanceReadAsync(employeeId);
+            if (denied != null)
+                return denied;
+
             try
             {
                 var summary = await _attendanceService.GetMonthlyAttendanceSummary(
@@ -196,8 +226,7 @@ namespace EmployeeManagementSystem.Controllers
             }
         }
 
-        //[Permission(ModuleIds.UserAttendance, PermissionAction.View)]
-        
+        [Authorize]
         [HttpGet("month")]
 
         public async Task<IActionResult> GetMonth(
@@ -221,7 +250,7 @@ namespace EmployeeManagementSystem.Controllers
         // ✅ Daily Attendance (MAIN UI)
 
 
-      
+      [Authorize]
       [HttpGet("today")]
 public async Task<IActionResult> GetAttendanceByDate(
     DateTime date,
@@ -233,6 +262,7 @@ public async Task<IActionResult> GetAttendanceByDate(
 
     return Ok(result);
 }
+        [Authorize]
         [HttpGet("admin-dashboard-overview")]
         public async Task<IActionResult> GetAdminDashboardOverview()
         {
@@ -240,7 +270,7 @@ public async Task<IActionResult> GetAttendanceByDate(
         }
 
         // ✅ Monthly / Year View
-
+        [Authorize]
         [HttpGet("monthly")]
         public async Task<IActionResult> GetMonthlyAttendance(
      [FromQuery] int month,
@@ -288,7 +318,7 @@ public async Task<IActionResult> GetAttendanceByDate(
                 checkIn,
                 checkOut);
 
-            // varsha - Audit attendance correction with actual old and new values
+            // varsha - Audit attendance correction with actual old and new values (and log auth failures)
             if (result is OkObjectResult or ObjectResult { StatusCode: null or >= 200 and < 300 })
             {
                 var newValues = new
@@ -306,6 +336,17 @@ public async Task<IActionResult> GetAttendanceByDate(
                     description: $"Admin updated/corrected attendance for employee {employeeId} for date {date:yyyy-MM-dd}",
                     oldValues: oldValues,
                     newValues: newValues,
+                    user: User);
+            }
+            else if (result is ObjectResult failedObj && failedObj.StatusCode is StatusCodes.Status401Unauthorized or StatusCodes.Status403Forbidden)
+            {
+                await _auditLogService.LogActionAsync(
+                    action: "UnauthorizedAttendanceCorrectionAttempt",
+                    module: "Attendance",
+                    entityName: "Attendance",
+                    entityId: employeeId,
+                    description: $"Denied attendance correction attempt for employee {employeeId} on {date:yyyy-MM-dd}",
+                    statusCode: failedObj.StatusCode.Value,
                     user: User);
             }
 
@@ -386,6 +427,7 @@ public async Task<IActionResult> GetAttendanceByDate(
 
         }
 
+        [Authorize]
         [HttpGet("working-hours/{employeeId}")]
 
         public async Task<IActionResult> GetEmployeeWorkingHours(
@@ -397,6 +439,9 @@ public async Task<IActionResult> GetAttendanceByDate(
      [FromQuery] DateOnly toDate)
 
         {
+            var denied = await GuardAttendanceReadAsync(employeeId);
+            if (denied != null)
+                return denied;
 
             return await _attendanceService.GetEmployeeWorkingHours(
 
@@ -494,6 +539,7 @@ public async Task<IActionResult> GetAttendanceByDate(
             return await _attendanceService.SaveLocation(dto);
         }
 
+        [Authorize]
         [HttpGet("dashboard-attendance")]
         public async Task<IActionResult> GetDashboardAttendance()
         {

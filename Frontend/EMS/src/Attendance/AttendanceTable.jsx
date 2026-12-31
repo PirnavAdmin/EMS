@@ -8,6 +8,10 @@ import {
   getDownloadErrorMessage } from
 "./attendanceReports";
 import {
+  isHalfDayLeaveStatus,
+  summarizeCheckoutResult } from
+"./attendanceStatusUtils";
+import {
   downloadDailyAttendance,
   getMonthlyAttendance,
   getTodayAttendance,
@@ -901,7 +905,7 @@ function AttendanceTable({
       if (status === "Absent") absent++;
       if (status === "On Leave") onLeave++;
       if (status === "Late") late++;
-      if (status === "Half Day") halfDay++;
+      if (isHalfDayLeaveStatus(status)) halfDay++;
       if (status === "Weekend") weekends++;
 
       const resolvedHours =
@@ -1279,9 +1283,12 @@ function AttendanceTable({
     if (
     normalizedStatus === "hd" ||
     normalizedStatus === "half day" ||
-    normalizedStatus === "halfday")
+    normalizedStatus === "halfday" ||
+    normalizedStatus === "half-day leave" ||
+    normalizedStatus === "half day leave" ||
+    normalizedStatus === "halfdayleave")
     {
-      return "Half Day";
+      return normalizedStatus.includes("leave") ? "Half-Day Leave" : "Half Day";
     }
 
     if (
@@ -1392,7 +1399,7 @@ function AttendanceTable({
     if (s === "Absent") return "badge-absent";
     if (s === "On Leave") return "badge-leave";
     if (s === "Late") return "badge-late";
-    if (s === "Half Day") return "badge-halfday";
+    if (s === "Half Day" || s === "Half-Day Leave") return "badge-halfday";
     if (s === "Weekend") return "badge-weekend";
     if (s === "Upcoming") return "badge-upcoming";
     if (s === "Holiday") return "badge-holiday";
@@ -1424,7 +1431,7 @@ function AttendanceTable({
     if (status === "Present") return "P";
     if (status === "Absent") return "A";
     if (status === "Late") return "L";
-    if (status === "Half Day") return "HD";
+    if (status === "Half Day" || status === "Half-Day Leave") return "HD";
 
     return "";
   };
@@ -1444,7 +1451,7 @@ function AttendanceTable({
     if (status === "On Leave") return "monthly-status leave";
     if (status === "Late") return "monthly-status late";
     if (status === "Weekend") return "monthly-status weekend";
-    if (status === "Half Day") return "monthly-status halfday";
+    if (status === "Half Day" || status === "Half-Day Leave") return "monthly-status halfday";
     if (status === "Holiday") return "monthly-status holiday";
     if (status === "Loss Of Pay") return "monthly-status lop";
     if (status === "Missed Checkout") return "monthly-status mc";
@@ -1659,7 +1666,7 @@ function AttendanceTable({
       if (status === "Absent") summary.absent += 1;else
       if (status === "On Leave") summary.onLeave += 1;else
       if (status === "Late") summary.late += 1;else
-      if (status === "Half Day") summary.halfDay += 1;else
+      if (isHalfDayLeaveStatus(status)) summary.halfDay += 1;else
       if (status === "Loss Of Pay") summary.lossOfPay += 1;else
       if (status === "Missed Checkout") summary.missedCheckout += 1;else
       if (status === "Late & Missed Checkout") summary.lateMissedCheckout += 1;
@@ -1717,7 +1724,7 @@ function AttendanceTable({
         if (normalizedDay.status === "Missed Checkout") missedCheckout++;else
         if (normalizedDay.status === "Late & Missed Checkout") lateMissedCheckout++;else
         if (normalizedDay.status === "Weekend") weekend++;else
-        if (normalizedDay.status === "Half Day") halfDay++;else
+        if (isHalfDayLeaveStatus(normalizedDay.status)) halfDay++;else
         if (normalizedDay.status === "Holiday") holiday++;
       });
 
@@ -2341,7 +2348,7 @@ function AttendanceTable({
       `${editForm.date}T${editForm.checkOut}:00` :
       null;
 
-      await updateAttendance(
+      const updateRes = await updateAttendance(
         {},
         {
           params: {
@@ -2353,7 +2360,16 @@ function AttendanceTable({
         }
       );
 
-      toastSuccess("Attendance updated successfully");
+      const updateSummary = summarizeCheckoutResult(updateRes?.data);
+      const toastMsg = updateSummary.detail
+        ? `${updateSummary.status || "Updated"} (${updateSummary.workingHours || "0h 0m"}). ${updateSummary.detail}`
+        : `Attendance updated — ${updateSummary.status || "Saved"}${updateSummary.workingHours ? ` (${updateSummary.workingHours})` : ""}`;
+
+      if (updateSummary.tone === "warning") {
+        toastWarning(toastMsg);
+      } else {
+        toastSuccess(toastMsg);
+      }
       closeEditModal();
 
       if (viewMode === "daily") {
@@ -2764,7 +2780,7 @@ function AttendanceTable({
       if (status === "Absent") absent++;
       if (status === "On Leave") onLeave++;
       if (status === "Late") late++;
-      if (status === "Half Day") halfDay++;
+      if (isHalfDayLeaveStatus(status)) halfDay++;
       if (status === "Loss Of Pay") lossOfPay++;
       if (status === "Missed Checkout") missedCheckout++;
       if (status === "Late & Missed Checkout") lateMissedCheckout++;

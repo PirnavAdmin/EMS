@@ -80,6 +80,9 @@ namespace EmployeeManagementSystem.Services
         private readonly IEmailService _emailService;
         private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly ILogger<AttendanceService> _logger;
+        private readonly ILeaveBalanceService _leaveBalanceService;
+        private readonly IPermissionService? _permissionService;
+        private readonly IAuditLogService? _auditLogService;
 
 
         public AttendanceService(
@@ -89,6 +92,9 @@ namespace EmployeeManagementSystem.Services
      IHttpContextAccessor httpContextAccessor,
      ISelfieStorageService selfieStorageService,
      IFaceVerificationService faceVerificationService,
+     ILeaveBalanceService leaveBalanceService,
+     IPermissionService? permissionService = null,
+     IAuditLogService? auditLogService = null,
      ILogger<AttendanceService>? logger = null)
         {
             _context = context;
@@ -97,6 +103,9 @@ namespace EmployeeManagementSystem.Services
             _httpContextAccessor = httpContextAccessor;
             _selfieStorageService = selfieStorageService;
             _faceVerificationService = faceVerificationService;
+            _leaveBalanceService = leaveBalanceService;
+            _permissionService = permissionService;
+            _auditLogService = auditLogService;
             _logger = logger ?? NullLogger<AttendanceService>.Instance;
         }
 
@@ -287,6 +296,9 @@ namespace EmployeeManagementSystem.Services
                 "LOP" => "Loss Of Pay",
                 "MC" => "Missed Checkout",
                 "LMC" => "Late & Missed Checkout",
+                "HD" => AttendanceCalculationPolicy.HalfDayLeaveStatus,
+                "Half-Day Leave" => AttendanceCalculationPolicy.HalfDayLeaveStatus,
+                "Half Day" => AttendanceCalculationPolicy.LegacyHalfDayStatus,
                 _ => status
             };
 
@@ -1131,28 +1143,28 @@ namespace EmployeeManagementSystem.Services
 
                 var checkOutTimeUtc = now;
 
-                // 3. Working Hours & Final Status Calculation
-                var workingMinutes = (int)(now - att.Check_In.Value).TotalMinutes;
-                var hours = workingMinutes / 60.0;
+                // 3. Working Hours & Final Status Calculation (exact 6-hour threshold, safe break subtraction)
+                var breakLogEntries = await _context.BreakLogs
+                    .AsNoTracking()
+                    .Where(b => b.AttendanceId == att.Id)
+                    .Select(b => new ValueTuple<DateTime, DateTime?, int>(b.BreakStart, b.BreakEnd, b.BreakMinutes))
+                    .ToListAsync();
 
-                double halfDayHours = shift != null ? (double)shift.HalfDayHours : (double)settings.HalfDayHours;
-                string? finalStatus = att.Status;
+                int effectiveBreakMinutes = AttendanceCalculationPolicy.ResolveEffectiveBreakMinutes(
+                    att.TotalBreakMinutes,
+                    breakLogEntries);
 
-                if (hours >= (halfDayHours - 1) && hours < halfDayHours)
-                {
-                    finalStatus = "Half Day";
-                }
-                else if (hours >= halfDayHours)
-                {
-                    if (finalStatus != "Late")
-                    {
-                        finalStatus = "Present";
-                    }
-                }
-                else
-                {
-                    finalStatus = "Absent";
-                }
+                var workingMinutes = AttendanceCalculationPolicy.CalculateWorkingMinutes(
+                    att.Check_In.Value,
+                    checkOutTimeUtc,
+                    effectiveBreakMinutes,
+                    excludeBreaks: true);
+
+                string previousStatusBeforeCheckout = att.Status ?? AttendanceCalculationPolicy.PresentStatus;
+                string finalStatus = AttendanceCalculationPolicy.DetermineStatus(
+                    workingMinutes,
+                    att.Status,
+                    preserveLateOnSufficientHours: true);
 
                 // 4. GPS / Geofencing Validation
                 if (dto == null)
@@ -1320,6 +1332,17 @@ namespace EmployeeManagementSystem.Services
                             if (ticketResult.VerificationSessionId.HasValue &&
                                 dbAtt.CheckOutVerificationId == ticketResult.VerificationSessionId)
                             {
+                                var existingAutoTx = await _context.LeaveBalanceTransactions
+                                    .AsNoTracking()
+                                    .Where(t =>
+                                        t.EmployeeId == emp.Employee_Id &&
+                                        t.AttendanceId == dbAtt.Id &&
+                                        t.Source == AttendanceCalculationPolicy.AutoAttendanceSource &&
+                                        t.TransactionType == "Deduction" &&
+                                        !t.IsReversed)
+                                    .OrderByDescending(t => t.Id)
+                                    .FirstOrDefaultAsync();
+
                                 await transaction.RollbackAsync();
                                 return new OkObjectResult(new
                                 {
@@ -1332,9 +1355,29 @@ namespace EmployeeManagementSystem.Services
                                     CheckOutVerificationId = dbAtt.CheckOutVerificationId,
                                     Distance = Math.Round((double)(dbAtt.DistanceMeters ?? 0), 2),
                                     DistanceUnit = "KM",
+                                    WorkingMinutes = dbAtt.WorkingMinutes,
                                     WorkingHours = FormatHours(dbAtt.WorkingMinutes),
                                     BreakMinutes = dbAtt.TotalBreakMinutes,
-                                    Status = dbAtt.Status
+                                    Status = dbAtt.Status,
+                                    LeaveDeduction = existingAutoTx != null
+                                        ? new AutoLeaveDeductionResultDto
+                                        {
+                                            DeductionApplied = existingAutoTx.PaidDaysDeducted > 0m,
+                                            LopApplied = existingAutoTx.LopDaysDeducted > 0m,
+                                            Outcome = "AlreadyDeducted",
+                                            Days = existingAutoTx.Days,
+                                            PaidDaysDeducted = existingAutoTx.PaidDaysDeducted,
+                                            LopDaysDeducted = existingAutoTx.LopDaysDeducted,
+                                            RemainingBalance = existingAutoTx.BalanceAfter,
+                                            LeaveCategory = existingAutoTx.LeaveCategory,
+                                            TransactionId = existingAutoTx.Id,
+                                            Message = "Automatic 0.5-day half-day leave deduction was already recorded for this date."
+                                        }
+                                        : new AutoLeaveDeductionResultDto
+                                        {
+                                            Outcome = "NoAction",
+                                            Message = "No leave balance adjustment required."
+                                        }
                                 });
                             }
 
@@ -1362,9 +1405,32 @@ namespace EmployeeManagementSystem.Services
                             }
                         }
 
+                        var txBreakLogs = await _context.BreakLogs
+                            .AsNoTracking()
+                            .Where(b => b.AttendanceId == dbAtt.Id)
+                            .Select(b => new ValueTuple<DateTime, DateTime?, int>(b.BreakStart, b.BreakEnd, b.BreakMinutes))
+                            .ToListAsync();
+
+                        int txEffectiveBreakMinutes = AttendanceCalculationPolicy.ResolveEffectiveBreakMinutes(
+                            dbAtt.TotalBreakMinutes,
+                            txBreakLogs);
+
+                        int txWorkingMinutes = AttendanceCalculationPolicy.CalculateWorkingMinutes(
+                            dbAtt.Check_In.Value,
+                            checkOutTimeUtc,
+                            txEffectiveBreakMinutes,
+                            excludeBreaks: true);
+
+                        string txPreviousStatus = dbAtt.Status ?? AttendanceCalculationPolicy.PresentStatus;
+                        string txFinalStatus = AttendanceCalculationPolicy.DetermineStatus(
+                            txWorkingMinutes,
+                            dbAtt.Status,
+                            preserveLateOnSufficientHours: true);
+
                         dbAtt.Check_Out = checkOutTimeUtc;
-                        dbAtt.WorkingMinutes = workingMinutes;
-                        dbAtt.Status = finalStatus;
+                        dbAtt.WorkingMinutes = txWorkingMinutes;
+                        dbAtt.TotalBreakMinutes = txEffectiveBreakMinutes;
+                        dbAtt.Status = txFinalStatus;
                         dbAtt.CheckOutLatitude = checkOutLatitude;
                         dbAtt.CheckOutLongitude = checkOutLongitude;
                         dbAtt.DistanceMeters = distanceMeters;
@@ -1375,8 +1441,67 @@ namespace EmployeeManagementSystem.Services
                         dbAtt.CheckOutSelfieCapturedAt = checkOutSelfieCapturedAt;
                         dbAtt.CheckOutVerificationId = ticketResult.VerificationSessionId;
 
+                        var deductionResult = await _leaveBalanceService.ReconcileAutoHalfDayLeaveAsync(
+                            emp.Employee_Id,
+                            dbAtt.Attendance_Date,
+                            dbAtt.Id,
+                            txPreviousStatus,
+                            txFinalStatus,
+                            actor: emp.Employee_Id,
+                            saveChanges: false);
+
+                        if (txFinalStatus == AttendanceCalculationPolicy.HalfDayLeaveStatus)
+                        {
+                            _context.UserNotifications.Add(new UserNotification
+                            {
+                                Employee_Id = emp.Employee_Id,
+                                Title = "Half-Day Leave Classified",
+                                Message = $"Attendance on {dbAtt.Attendance_Date:dd MMM yyyy} ({FormatHours(dbAtt.WorkingMinutes)}) was classified as Half-Day Leave (below 6 hours). {deductionResult.Message}",
+                                IsRead = false,
+                                CreatedAt = DateTime.UtcNow
+                            });
+                        }
+
                         await _context.SaveChangesAsync();
+                        deductionResult.TransactionId ??= await _context.LeaveBalanceTransactions
+                            .AsNoTracking()
+                            .Where(t =>
+                                t.EmployeeId == emp.Employee_Id &&
+                                t.AttendanceId == dbAtt.Id &&
+                                t.Source == AttendanceCalculationPolicy.AutoAttendanceSource &&
+                                !t.IsReversed)
+                            .OrderByDescending(t => t.Id)
+                            .Select(t => (int?)t.Id)
+                            .FirstOrDefaultAsync();
+
                         await transaction.CommitAsync();
+
+                        finalStatus = txFinalStatus;
+                        workingMinutes = txWorkingMinutes;
+
+                        if (_auditLogService != null)
+                        {
+                            await _auditLogService.LogActionAsync(
+                                action: deductionResult.Outcome == "InsufficientBalanceLop"
+                                    ? "AutoHalfDayDeductionInsufficientBalance"
+                                    : txFinalStatus == AttendanceCalculationPolicy.HalfDayLeaveStatus
+                                        ? "AutoHalfDayLeaveDeduction"
+                                        : "AutoAttendanceClassification",
+                                module: "Attendance",
+                                entityName: "Attendance",
+                                entityId: dbAtt.Id.ToString(),
+                                description: $"Checkout classified {emp.Employee_Id} on {dbAtt.Attendance_Date:yyyy-MM-dd} as '{txFinalStatus}' ({FormatHours(txWorkingMinutes)}). Leave outcome: {deductionResult.Outcome}.",
+                                oldValues: new { Status = txPreviousStatus },
+                                newValues: new
+                                {
+                                    Status = txFinalStatus,
+                                    WorkingMinutes = txWorkingMinutes,
+                                    BreakMinutes = txEffectiveBreakMinutes,
+                                    LeaveDeduction = deductionResult
+                                },
+                                statusCode: 200,
+                                user: user);
+                        }
 
                         return new OkObjectResult(new
                         {
@@ -1389,9 +1514,11 @@ namespace EmployeeManagementSystem.Services
                             CheckOutVerificationId = dbAtt.CheckOutVerificationId,
                             Distance = Math.Round((double)(dbAtt.DistanceMeters ?? 0), 2),
                             DistanceUnit = "KM",
+                            WorkingMinutes = dbAtt.WorkingMinutes,
                             WorkingHours = FormatHours(dbAtt.WorkingMinutes),
                             BreakMinutes = dbAtt.TotalBreakMinutes,
-                            Status = dbAtt.Status
+                            Status = dbAtt.Status,
+                            LeaveDeduction = deductionResult
                         });
                     });
                 }
@@ -1564,6 +1691,20 @@ namespace EmployeeManagementSystem.Services
         x.FromDate < nextDate &&
         x.ToDate >= date)
     .ToListAsync();
+
+            var autoDeductionMap = await _context.LeaveBalanceTransactions
+                .AsNoTracking()
+                .Where(t =>
+                    employeeIds.Contains(t.EmployeeId) &&
+                    t.AttendanceDate >= date &&
+                    t.AttendanceDate < nextDate &&
+                    t.Source == AttendanceCalculationPolicy.AutoAttendanceSource &&
+                    t.TransactionType == "Deduction" &&
+                    !t.IsReversed)
+                .GroupBy(t => t.EmployeeId)
+                .Select(g => g.OrderByDescending(t => t.Id).First())
+                .ToDictionaryAsync(t => t.EmployeeId, t => t);
+
             var result = new List<object>();
 
             foreach (var emp in employees)
@@ -1679,6 +1820,25 @@ namespace EmployeeManagementSystem.Services
     att?.CheckOutSelfieUrl
 ),
 
+                    WorkingMinutes = att == null
+        ? 0
+        : att.Check_In == null
+            ? 0
+            : att.Check_Out == null
+                ? Math.Max(
+                    0,
+                    Math.Min(
+                        (int)(DateTime.UtcNow - att.Check_In.Value).TotalMinutes,
+                        720
+                    ) - att.TotalBreakMinutes
+                  )
+                : att.WorkingMinutes,
+                    AutoDeductionDays = autoDeductionMap.TryGetValue(emp.Employee_Id, out var autoTx)
+                        ? autoTx.Days
+                        : 0m,
+                    AutoDeductionStatus = autoDeductionMap.TryGetValue(emp.Employee_Id, out var autoTxStatus)
+                        ? (autoTxStatus.PaidDaysDeducted > 0m ? "Deducted" : autoTxStatus.LopDaysDeducted > 0m ? "InsufficientBalanceLop" : null)
+                        : null,
                     Hours = FormatHours(
     att == null
         ? 0
@@ -1823,11 +1983,11 @@ namespace EmployeeManagementSystem.Services
                     .ToList();
 
                 // Total leaves credited/earned up to selected month
-                int totalLeavesEarned = employeeBalances
+                decimal totalLeavesEarned = employeeBalances
                     .Sum(x => x.MonthlyCredit);
 
                 // Total PAID leaves consumed up to selected month
-                int usedLeaves = employeeBalances
+                decimal usedLeaves = employeeBalances
                     .Sum(x => x.UsedLeaves);
 
                 // Get latest available monthly balance
@@ -1836,7 +1996,7 @@ namespace EmployeeManagementSystem.Services
                     .FirstOrDefault();
 
                 // RemainingLeaves already includes carry forward
-                int balanceLeaves = latestBalance?.RemainingLeaves ?? 0;
+                decimal balanceLeaves = latestBalance?.RemainingLeaves ?? 0m;
 
                 var weeklyOffDays = await GetWeeklyOffDaysAsync(emp.Employee_Id);
                 var days = new List<AdminAttendanceDayDto>();
@@ -1948,6 +2108,7 @@ namespace EmployeeManagementSystem.Services
                             "Absent" => "A",
                             "Late" => "LT",
                             "Half Day" => "HD",
+                            "Half-Day Leave" => "HD",
 
                             "On Leave" => "OL",
                             "OL" => "OL",
@@ -2129,6 +2290,16 @@ namespace EmployeeManagementSystem.Services
                 .ToListAsync();
 
             var weeklyOffDays = await GetWeeklyOffDaysAsync(emp.Employee_Id);
+            var autoDeductionByDate = await _context.LeaveBalanceTransactions
+                .AsNoTracking()
+                .Where(t =>
+                    t.EmployeeId == emp.Employee_Id &&
+                    t.AttendanceDate >= monday &&
+                    t.AttendanceDate < weekEnd &&
+                    t.Source == AttendanceCalculationPolicy.AutoAttendanceSource &&
+                    t.TransactionType == "Deduction" &&
+                    !t.IsReversed)
+                .ToListAsync();
             var result = new List<object>();
 
             for (int i = 0; i < 7; i++)
@@ -2221,6 +2392,7 @@ namespace EmployeeManagementSystem.Services
                         "Present" => "Present",
                         "Late" => "Late",
                         "Half Day" => "Half Day",
+                        "Half-Day Leave" => "Half-Day Leave",
                         "OL" => "On Leave", // varsha
                         "On Leave" => "On Leave", // varsha
                         "L" => "On Leave", // varsha
@@ -2252,6 +2424,11 @@ namespace EmployeeManagementSystem.Services
                     hours = FormatHours(minutes);
                 }
 
+                var autoTx = autoDeductionByDate
+                    .Where(t => t.AttendanceDate.Date == date.Date)
+                    .OrderByDescending(t => t.Id)
+                    .FirstOrDefault();
+
                 result.Add(new
                 {
                     Day = date.DayOfWeek.ToString(),
@@ -2259,7 +2436,17 @@ namespace EmployeeManagementSystem.Services
                     Status = status,
                     CheckIn = checkIn?.ToString("hh:mm tt"),
                     CheckOut = checkOut?.ToString("hh:mm tt"),
-                    Hours = hours
+                    WorkingMinutes = att != null && att.Check_In.HasValue
+                        ? (att.Check_Out.HasValue
+                            ? att.WorkingMinutes
+                            : Math.Max(0, Math.Min((int)(DateTime.UtcNow - att.Check_In.Value).TotalMinutes, 720) - att.TotalBreakMinutes))
+                        : 0,
+                    Hours = hours,
+                    AutoDeductionDays = autoTx?.Days ?? 0m,
+                    AutoDeductionStatus = autoTx != null
+                        ? (autoTx.PaidDaysDeducted > 0m ? "Deducted" : autoTx.LopDaysDeducted > 0m ? "InsufficientBalanceLop" : null)
+                        : null,
+                    LeaveDeductionMessage = autoTx?.Reason
                 });
             }
 
@@ -2310,6 +2497,16 @@ namespace EmployeeManagementSystem.Services
                 .ToListAsync();
 
             var weeklyOffDays = await GetWeeklyOffDaysAsync(emp.Employee_Id);
+            var autoDeductionByDate = await _context.LeaveBalanceTransactions
+                .AsNoTracking()
+                .Where(t =>
+                    t.EmployeeId == emp.Employee_Id &&
+                    t.AttendanceDate >= monday &&
+                    t.AttendanceDate < weekEnd &&
+                    t.Source == AttendanceCalculationPolicy.AutoAttendanceSource &&
+                    t.TransactionType == "Deduction" &&
+                    !t.IsReversed)
+                .ToListAsync();
             var result = new List<object>();
 
 
@@ -2370,6 +2567,7 @@ namespace EmployeeManagementSystem.Services
              "Present" => "Present",
              "Late" => "Late",
              "Half Day" => "Half Day",
+             "Half-Day Leave" => "Half-Day Leave",
              "OL" => "On Leave", // varsha
              "On Leave" => "On Leave", // varsha
              "L" => "On Leave", // varsha
@@ -2562,7 +2760,7 @@ namespace EmployeeManagementSystem.Services
                     Status = date.Date > DateTime.UtcNow.Date
     ? "-"
     : (att != null
-        ? (att.Status == "Half Day" ? "HD"
+        ? (att.Status == "Half Day" || att.Status == "Half-Day Leave" ? "HD"
           : att.Status == "Present" ? "P"
           : att.Status == "Late" ? "LT"
           : att.Status == "On Leave" || att.Status == "Leave" || att.Status == "L" ? "OL" // varsha
@@ -2723,7 +2921,7 @@ namespace EmployeeManagementSystem.Services
                     Status = date.Date > DateTime.UtcNow.Date
     ? "-"
     : (att != null
-        ? (att.Status == "Half Day" ? "HD"
+        ? (att.Status == "Half Day" || att.Status == "Half-Day Leave" ? "HD"
           : att.Status == "Present" ? "P"
           : att.Status == "Late" ? "LT"
           : att.Status == "On Leave" || att.Status == "Leave" || att.Status == "L" ? "OL" // varsha
@@ -3115,7 +3313,7 @@ namespace EmployeeManagementSystem.Services
                     Status = date.Date > DateTime.UtcNow.Date
     ? "-"
     : (att != null
-        ? (att.Status == "Half Day" ? "HD"
+        ? (att.Status == "Half Day" || att.Status == "Half-Day Leave" ? "HD"
           : att.Status == "Present" ? "P"
           : att.Status == "Late" ? "P"
           : att.Status == "On Leave" || att.Status == "Leave" || att.Status == "L" ? "OL" // varsha
@@ -3194,26 +3392,95 @@ namespace EmployeeManagementSystem.Services
        DateTime? checkIn,
        DateTime? checkOut)
         {
-            // Check whether logged-in user is an Admin
+            if (string.IsNullOrWhiteSpace(employeeId))
+                return new BadRequestObjectResult(new { message = "Employee ID is required." });
+
+            employeeId = employeeId.Trim();
+
             var email = user.FindFirst(ClaimTypes.Email)?.Value?.Trim().ToLower();
+            var roleClaim = user.FindFirst(ClaimTypes.Role)?.Value?.Trim();
+            bool isSuperAdmin = string.Equals(roleClaim, "SuperAdmin", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(user.FindFirst("SuperAdminId")?.Value);
 
-            if (string.IsNullOrWhiteSpace(email))
-                return new UnauthorizedObjectResult(new { message = "Invalid user." });
-
-            var admin = await _context.Admins
-                .AsNoTracking()
-                .FirstOrDefaultAsync(a => a.Email.ToLower() == email);
+            Admin? admin = null;
+            if (!string.IsNullOrWhiteSpace(email))
+            {
+                admin = await _context.Admins
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.Email.ToLower() == email);
+            }
 
             if (admin == null)
-                return new UnauthorizedObjectResult(new { message = "Only Admins can update attendance." });
-            // 🔥 Verify employee belongs to admin's organization
+            {
+                var adminIdClaim = user.FindFirst("AdminId")?.Value;
+                if (!string.IsNullOrWhiteSpace(adminIdClaim) && int.TryParse(adminIdClaim, out int aid) && aid > 0)
+                {
+                    admin = await _context.Admins.AsNoTracking().FirstOrDefaultAsync(a => a.Id == aid);
+                }
+            }
+
+            Employee? callerEmployee = null;
+            int? callerOrgId = admin?.OrganizationId ?? CurrentUserHelper.GetOrganizationId(user);
+            bool hasHrEditPermission = false;
+
+            if (admin == null && !isSuperAdmin)
+            {
+                var callerEmpId = CurrentUserHelper.GetEmployeeId(user);
+                if (!string.IsNullOrWhiteSpace(callerEmpId))
+                {
+                    callerEmployee = await _context.Employees
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(e => e.Employee_Id == callerEmpId);
+                }
+                else if (!string.IsNullOrWhiteSpace(email))
+                {
+                    callerEmployee = await _context.Employees
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(e => e.Email != null && e.Email.ToLower() == email);
+                }
+
+                if (_permissionService != null)
+                {
+                    hasHrEditPermission = await _permissionService.HasModulePermission(user, "Attendance", "Edit");
+                }
+
+                if (!hasHrEditPermission)
+                {
+                    return new ObjectResult(new { message = "Only Admins or authorized HR users can update attendance." })
+                    {
+                        StatusCode = StatusCodes.Status403Forbidden
+                    };
+                }
+
+                callerOrgId ??= callerEmployee?.OrganizationId;
+            }
+
+            // Verify employee exists and belongs to caller's organization (strict tenant isolation)
             var targetEmployee = await _context.Employees
                 .AsNoTracking()
                 .FirstOrDefaultAsync(e => e.Employee_Id == employeeId);
+
             if (targetEmployee == null ||
-                (admin.OrganizationId.HasValue && admin.OrganizationId.Value > 0 && targetEmployee.OrganizationId != admin.OrganizationId.Value))
+                (!isSuperAdmin && callerOrgId.HasValue && callerOrgId.Value > 0 && targetEmployee.OrganizationId != callerOrgId.Value))
             {
-                return new UnauthorizedObjectResult(new { message = "Employee not found in your organization." });
+                return new ObjectResult(new { message = "Employee not found in your organization." })
+                {
+                    StatusCode = StatusCodes.Status403Forbidden
+                };
+            }
+
+            // If non-Admin employee caller is branch-scoped, enforce branch isolation
+            if (admin == null && !isSuperAdmin && callerEmployee != null)
+            {
+                if (!string.IsNullOrWhiteSpace(callerEmployee.Branch_Id) &&
+                    !string.IsNullOrWhiteSpace(targetEmployee.Branch_Id) &&
+                    !string.Equals(callerEmployee.Branch_Id, targetEmployee.Branch_Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new ObjectResult(new { message = "You can only update attendance for employees in your branch." })
+                    {
+                        StatusCode = StatusCodes.Status403Forbidden
+                    };
+                }
             }
 
             // Future date validation
@@ -3230,16 +3497,12 @@ namespace EmployeeManagementSystem.Services
             var utcDate = DateTime.SpecifyKind(date.Date, DateTimeKind.Utc);
 
             // Holiday validation
+            int? orgFilterId = isSuperAdmin ? targetEmployee.OrganizationId : callerOrgId;
             var isHoliday = await _context.Holidays
-    .AnyAsync(h => h.Holiday_Date.Date == utcDate.Date &&
-        (admin.OrganizationId == null || admin.OrganizationId == 0 || h.OrganizationId == admin.OrganizationId.Value));
+                .AnyAsync(h => h.Holiday_Date.Date == utcDate.Date &&
+                    (!orgFilterId.HasValue || orgFilterId.Value == 0 || h.OrganizationId == orgFilterId.Value));
             if (isHoliday)
                 return new BadRequestObjectResult(new { message = "Holiday attendance cannot be updated" });
-
-            var attendance = await _context.Attendance
-                .FirstOrDefaultAsync(a =>
-                    a.Employee_Id == employeeId &&
-                    a.Attendance_Date.Date == utcDate.Date);
 
             var istZone = TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
 
@@ -3266,6 +3529,16 @@ namespace EmployeeManagementSystem.Services
                     istZone);
             }
 
+            var shift = await GetApplicableShiftAsync(employeeId);
+            bool isNightShift = shift != null && (shift.IsNightShift || shift.ShiftEndNextDay == 1);
+
+            // Overnight shift correction: roll checkout forward by 1 day when times share the same calendar date
+            if (isNightShift && checkInUtc != null && checkOutUtc != null && checkOutUtc < checkInUtc &&
+                checkIn!.Value.Date == checkOut!.Value.Date)
+            {
+                checkOutUtc = checkOutUtc.Value.AddDays(1);
+            }
+
             if (checkInUtc != null &&
                 checkOutUtc != null &&
                 checkOutUtc < checkInUtc)
@@ -3273,62 +3546,175 @@ namespace EmployeeManagementSystem.Services
                 return new BadRequestObjectResult(new { message = "Check-out cannot be before check-in" });
             }
 
-            if (attendance == null)
+            string actor = admin?.Email
+                ?? callerEmployee?.Employee_Id
+                ?? email
+                ?? "Admin";
+
+            var strategy = _context.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync<IActionResult>(async () =>
             {
-                attendance = new Attendance
+                await using var transaction = await _context.Database.BeginTransactionAsync();
+
+                var attendance = await _context.Attendance
+                    .FirstOrDefaultAsync(a =>
+                        a.Employee_Id == employeeId &&
+                        a.Attendance_Date >= utcDate &&
+                        a.Attendance_Date < utcDate.AddDays(1));
+
+                string? previousStatus = attendance?.Status;
+
+                if (attendance == null)
                 {
-                    Employee_Id = employeeId,
-                    Attendance_Date = utcDate
+                    attendance = new Attendance
+                    {
+                        Employee_Id = employeeId,
+                        Attendance_Date = utcDate
+                    };
+
+                    _context.Attendance.Add(attendance);
+                }
+
+                attendance.Check_In = checkInUtc;
+                attendance.Check_Out = checkOutUtc;
+
+                AutoLeaveDeductionResultDto deductionResult = new()
+                {
+                    Outcome = "NoAction",
+                    Message = "No leave balance adjustment required."
                 };
 
-                _context.Attendance.Add(attendance);
-            }
-
-            attendance.Check_In = checkInUtc;
-            attendance.Check_Out = checkOutUtc;
-
-            if (attendance.Check_In != null &&
-                attendance.Check_Out != null)
-            {
-                var minutes = (int)(attendance.Check_Out.Value - attendance.Check_In.Value).TotalMinutes;
-
-                attendance.WorkingMinutes = minutes;
-
-                var hours = minutes / 60.0;
-
-                var settings = GetAttendanceSettings(targetEmployee.OrganizationId);
-                double halfDayHours = settings != null ? (double)settings.HalfDayHours : 4.0;
-
-                if (hours >= halfDayHours - 1 &&
-                    hours < halfDayHours)
+                if (attendance.Check_In != null &&
+                    attendance.Check_Out != null)
                 {
-                    attendance.Status = "Half Day";
+                    var breakLogs = attendance.Id > 0
+                        ? await _context.BreakLogs
+                            .AsNoTracking()
+                            .Where(b => b.AttendanceId == attendance.Id)
+                            .Select(b => new ValueTuple<DateTime, DateTime?, int>(b.BreakStart, b.BreakEnd, b.BreakMinutes))
+                            .ToListAsync()
+                        : new List<(DateTime, DateTime?, int)>();
+
+                    int effectiveBreakMinutes = AttendanceCalculationPolicy.ResolveEffectiveBreakMinutes(
+                        attendance.TotalBreakMinutes,
+                        breakLogs);
+
+                    int minutes = AttendanceCalculationPolicy.CalculateWorkingMinutes(
+                        attendance.Check_In.Value,
+                        attendance.Check_Out.Value,
+                        effectiveBreakMinutes,
+                        excludeBreaks: true);
+
+                    attendance.WorkingMinutes = minutes;
+                    attendance.TotalBreakMinutes = effectiveBreakMinutes;
+                    attendance.Status = AttendanceCalculationPolicy.DetermineStatus(
+                        minutes,
+                        previousStatus,
+                        preserveLateOnSufficientHours: false);
+
+                    await _context.SaveChangesAsync();
+
+                    deductionResult = await _leaveBalanceService.ReconcileAutoHalfDayLeaveAsync(
+                        employeeId,
+                        attendance.Attendance_Date,
+                        attendance.Id,
+                        previousStatus,
+                        attendance.Status,
+                        actor: actor,
+                        saveChanges: false);
+
+                    if (deductionResult.Outcome == "Deducted" || deductionResult.Outcome == "InsufficientBalanceLop")
+                    {
+                        _context.UserNotifications.Add(new UserNotification
+                        {
+                            Employee_Id = employeeId,
+                            Title = "Attendance Updated — Half-Day Leave",
+                            Message = $"Your attendance for {attendance.Attendance_Date:dd MMM yyyy} ({FormatHours(attendance.WorkingMinutes)}) was updated to Half-Day Leave. {deductionResult.Message}",
+                            IsRead = false,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
+                    else if (deductionResult.Reversed)
+                    {
+                        _context.UserNotifications.Add(new UserNotification
+                        {
+                            Employee_Id = employeeId,
+                            Title = "Attendance Corrected — Leave Deduction Reversed",
+                            Message = $"Your attendance for {attendance.Attendance_Date:dd MMM yyyy} ({FormatHours(attendance.WorkingMinutes)}) was updated to {attendance.Status}. {deductionResult.Message}",
+                            IsRead = false,
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
                 }
-                else if (hours >= halfDayHours)
+                else if (attendance.Check_In != null &&
+                         attendance.Check_Out == null)
                 {
-                    if (attendance.Status != "Late")
-                        attendance.Status = "Present";
+                    attendance.WorkingMinutes = 0;
+                    attendance.Status = AttendanceCalculationPolicy.PresentStatus;
+                    await _context.SaveChangesAsync();
+
+                    deductionResult = await _leaveBalanceService.ReconcileAutoHalfDayLeaveAsync(
+                        employeeId,
+                        attendance.Attendance_Date,
+                        attendance.Id,
+                        previousStatus,
+                        attendance.Status,
+                        actor: actor,
+                        saveChanges: false);
                 }
                 else
                 {
+                    attendance.WorkingMinutes = 0;
                     attendance.Status = "Absent";
+                    await _context.SaveChangesAsync();
+
+                    deductionResult = await _leaveBalanceService.ReconcileAutoHalfDayLeaveAsync(
+                        employeeId,
+                        attendance.Attendance_Date,
+                        attendance.Id,
+                        previousStatus,
+                        attendance.Status,
+                        actor: actor,
+                        saveChanges: false);
                 }
-            }
-            else if (attendance.Check_In != null &&
-                     attendance.Check_Out == null)
-            {
-                attendance.WorkingMinutes = 0;
-                attendance.Status = "Present";
-            }
-            else
-            {
-                attendance.WorkingMinutes = 0;
-                attendance.Status = "Absent";
-            }
 
-            await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
 
-            return new OkObjectResult(new { message = "Attendance updated successfully." });
+                if (_auditLogService != null)
+                {
+                    await _auditLogService.LogActionAsync(
+                        action: deductionResult.Reversed
+                            ? "AttendanceCorrectionDeductionReversed"
+                            : deductionResult.Outcome is "Deducted" or "InsufficientBalanceLop"
+                                ? "AttendanceCorrectionHalfDayDeduction"
+                                : "AttendanceCorrection",
+                        module: "Attendance",
+                        entityName: "Attendance",
+                        entityId: attendance.Id.ToString(),
+                        description: $"Admin/HR updated attendance for {employeeId} on {utcDate:yyyy-MM-dd}: '{previousStatus}' -> '{attendance.Status}' ({FormatHours(attendance.WorkingMinutes)}). Leave outcome: {deductionResult.Outcome}.",
+                        oldValues: new { Status = previousStatus },
+                        newValues: new
+                        {
+                            Status = attendance.Status,
+                            WorkingMinutes = attendance.WorkingMinutes,
+                            LeaveDeduction = deductionResult
+                        },
+                        statusCode: 200,
+                        user: user);
+                }
+
+                return new OkObjectResult(new
+                {
+                    message = "Attendance updated successfully.",
+                    Status = attendance.Status,
+                    WorkingMinutes = attendance.WorkingMinutes,
+                    WorkingHours = FormatHours(attendance.WorkingMinutes),
+                    BreakMinutes = attendance.TotalBreakMinutes,
+                    PreviousStatus = previousStatus,
+                    LeaveDeduction = deductionResult
+                });
+            });
         }
         //ATTENDANCE SUMMARY
 
@@ -3475,6 +3861,21 @@ namespace EmployeeManagementSystem.Services
                 totalDays = 0;
             }
 
+            // Active automatic half-day deductions for this month (so paid 0.5-day deductions aren't double-penalized as LOP)
+            var paidAutoDeductionDates = await _context.LeaveBalanceTransactions
+                .AsNoTracking()
+                .Where(t =>
+                    t.EmployeeId == employeeId &&
+                    t.LeaveYear == year &&
+                    t.LeaveMonth == month &&
+                    t.Source == AttendanceCalculationPolicy.AutoAttendanceSource &&
+                    t.TransactionType == "Deduction" &&
+                    !t.IsReversed &&
+                    t.PaidDaysDeducted > 0m)
+                .Select(t => t.AttendanceDate.Date)
+                .ToListAsync();
+            var paidAutoDeductionDateSet = paidAutoDeductionDates.ToHashSet();
+
             // ==========================================
             // CALCULATE ATTENDANCE
             // ==========================================
@@ -3528,12 +3929,21 @@ namespace EmployeeManagementSystem.Services
                             break;
 
                         case "Half Day":
+                        case "Half-Day Leave":
 
                             present += 0.5m;
                             halfDays += 0.5m;
 
-                            absent++;
-                            lopDays++;
+                            if (paidAutoDeductionDateSet.Contains(date.Date))
+                            {
+                                // Other 0.5 day was deducted from paid leave balance; do not also mark as LOP.
+                                present += 0.5m;
+                            }
+                            else
+                            {
+                                absent++;
+                                lopDays++;
+                            }
 
                             break;
 
@@ -3793,6 +4203,8 @@ namespace EmployeeManagementSystem.Services
                             "ABSENT" => "Absent",
 
                             "HALF DAY" => "Half Day",
+
+                            "HALF-DAY LEAVE" => "Half-Day Leave",
 
                             "LATE" => "Late",
 
@@ -4266,6 +4678,7 @@ namespace EmployeeManagementSystem.Services
                         // HALF DAY
                         case "HD":
                         case "Half Day":
+                        case "Half-Day Leave":
 
                             halfDayCount++;
                             break;
@@ -4774,6 +5187,7 @@ namespace EmployeeManagementSystem.Services
 
                         case "HD":
                         case "Half Day":
+                        case "Half-Day Leave":
                             halfDayCount++;
                             break;
 
@@ -4840,7 +5254,7 @@ namespace EmployeeManagementSystem.Services
                 Status = status
             };
 
-        }).OrderBy(x => x.Status == "Present" ? 1 : x.Status == "Late" ? 2 : x.Status == "Half Day" ? 3 : x.Status == "On Leave" ? 4 : 5).ThenBy(x => x.Attendance?.Check_In);
+        }).OrderBy(x => x.Status == "Present" ? 1 : x.Status == "Late" ? 2 : (x.Status == "Half Day" || x.Status == "Half-Day Leave") ? 3 : x.Status == "On Leave" ? 4 : 5).ThenBy(x => x.Attendance?.Check_In);
 
             var presentEmployees = reportData
      .Where(x => x.Attendance != null &&
@@ -5373,6 +5787,7 @@ namespace EmployeeManagementSystem.Services
                         break;
 
                     case "Half Day":
+                    case "Half-Day Leave":
                         halfDay++;
                         break;
 
@@ -5546,6 +5961,7 @@ namespace EmployeeManagementSystem.Services
                         "Present" => "Present",
                         "Late" => "Late",
                         "Half Day" => "Half Day",
+                        "Half-Day Leave" => "Half-Day Leave",
                         "OL" => "Leave", // varsha
                         "On Leave" => "Leave", // varsha
                         "L" => "Leave", // varsha
@@ -5761,7 +6177,8 @@ namespace EmployeeManagementSystem.Services
             // ==========================================
             var present = attendance.Count(a =>
                 a.Status == "Present" ||
-                a.Status == "Half Day");
+                a.Status == "Half Day" ||
+                a.Status == "Half-Day Leave");
 
             // ==========================================
             // LATE
@@ -5851,6 +6268,7 @@ namespace EmployeeManagementSystem.Services
                     break;
 
                 case "Half Day":
+                case "Half-Day Leave":
                 case "HD":
                     cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#FFF4CC");
                     cell.Value = "HD";

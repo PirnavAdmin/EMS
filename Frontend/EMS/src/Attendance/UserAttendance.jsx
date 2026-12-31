@@ -28,6 +28,13 @@ import {
   getPreviousWeekAttendance,
   getWeeklyAttendance } from
 "../services/attendanceService";
+import { getMyLeaveBalance } from "../services/leaveService";
+import {
+  formatLeaveDays,
+  isHalfDayLeaveStatus,
+  normalizePooledLeaveBalance,
+  summarizeCheckoutResult,
+} from "./attendanceStatusUtils";
 import {
   FaSignInAlt,
   FaSignOutAlt,
@@ -112,6 +119,8 @@ function UserAttendance() {
     checkOut: "--",
     workedHours: "--"
   });
+  const [checkoutOutcome, setCheckoutOutcome] = useState(null);
+  const [leaveBalanceSummary, setLeaveBalanceSummary] = useState(null);
 
   const formattedDate = formatDate(today);
   const ATTENDANCE_HISTORY_CACHE_TTL = 30000;
@@ -208,7 +217,10 @@ function UserAttendance() {
       ),
       hours: item.workingHours ?? item.WorkingHours ?? item.hours ??
         formatHoursFromMinutes(item.workingMinutes ?? item.WorkingMinutes),
-      status: item.status ?? item.Status ?? "-"
+      status: item.status ?? item.Status ?? "-",
+      autoDeductionDays: Number(item.autoDeductionDays ?? item.AutoDeductionDays ?? 0),
+      autoDeductionStatus: item.autoDeductionStatus ?? item.AutoDeductionStatus ?? null,
+      leaveDeductionMessage: item.leaveDeductionMessage ?? item.LeaveDeductionMessage ?? ""
     }));
   };
 
@@ -389,8 +401,18 @@ function UserAttendance() {
   }
 };
 
+  const loadLeaveBalance = async () => {
+    try {
+      const res = await getMyLeaveBalance({ dedupe: false, cacheTTL: 0 });
+      setLeaveBalanceSummary(normalizePooledLeaveBalance(res?.data));
+    } catch {
+      // Keep UI functional even if leave balance cannot be fetched right now.
+    }
+  };
+
   useEffect(() => {
     loadFaceStatus(true);
+    loadLeaveBalance();
     return () => {
       submitAbortRef.current?.abort();
     };
@@ -668,7 +690,7 @@ if (!faceRequired) {
         return false;
       }
 
-      await activePerf.timeAsync("AttendanceApiMs", () =>
+      const checkoutRes = await activePerf.timeAsync("AttendanceApiMs", () =>
         checkOutAttendance(
           createAttendanceFormData(payload, selfie, null, verificationId),
           {
@@ -678,7 +700,18 @@ if (!faceRequired) {
         )
       );
 
-      toastSuccess("Checked out successfully");
+      const summary = summarizeCheckoutResult(checkoutRes?.data);
+      setCheckoutOutcome(summary);
+      if (summary.detail) {
+        if (summary.tone === "warning") {
+          toastWarning(`${summary.headline}. ${summary.detail}`);
+        } else {
+          toastSuccess(`${summary.headline}. ${summary.detail}`);
+        }
+      } else {
+        toastSuccess(summary.headline || "Checked out successfully");
+      }
+
       setCheckedOut(true);
       setSelfieAction(null);
       setFaceVerifyAction(null);
@@ -687,6 +720,7 @@ if (!faceRequired) {
       await Promise.all([
         fetchAttendanceHistory(viewType, true),
         loadFaceStatus(true),
+        loadLeaveBalance(),
       ]);
       return true;
     }
@@ -762,9 +796,17 @@ if (!faceRequired) {
         trimmedReason,
         pendingCheckoutData.verificationId
       );
-      await checkOutAttendance(formData);
+      const checkoutRes = await checkOutAttendance(formData);
+      const summary = summarizeCheckoutResult(checkoutRes?.data);
+      setCheckoutOutcome(summary);
 
-      toastSuccess("Checked out successfully");
+      if (summary.detail && summary.tone === "warning") {
+        toastWarning(`${summary.headline}. ${summary.detail}`);
+      } else if (summary.detail) {
+        toastSuccess(`${summary.headline}. ${summary.detail}`);
+      } else {
+        toastSuccess(summary.headline || "Checked out successfully");
+      }
       setCheckedOut(true);
       setShowReasonPopup(false);
       setReason("");
@@ -773,6 +815,7 @@ if (!faceRequired) {
       await Promise.all([
         fetchAttendanceHistory(viewType, true),
         loadFaceStatus(true),
+        loadLeaveBalance(),
       ]);
     }
     catch (err) {
@@ -798,7 +841,7 @@ if (!faceRequired) {
     if (["present", "p"].includes(value)) return "present";
     if (["absent", "a"].includes(value)) return "absent";
     if (["late", "l"].includes(value)) return "late";
-    if (["halfday", "hd"].includes(value)) return "halfday";
+    if (isHalfDayLeaveStatus(status)) return "halfday";
     if (["onleave", "ol", "leave"].includes(value)) return "leave";
     if (["weekend", "w"].includes(value)) return "weekend";
     if (["weeklyoff", "weeklyoffday"].includes(value.replace(/[\s_-]/g, ""))) return "weekly-off";
@@ -1125,6 +1168,34 @@ if (!faceRequired) {
           </p>
           }
 
+          {checkoutOutcome && (
+            <div
+              className={`attendance-checkout-outcome attendance-checkout-outcome--${checkoutOutcome.tone}`}
+              role="status"
+              aria-live="polite"
+            >
+              <div className="attendance-checkout-outcome-head">
+                <strong>{checkoutOutcome.headline}</strong>
+                {checkoutOutcome.status && (
+                  <span className={`status ${getStatusClass(checkoutOutcome.status)}`}>
+                    {checkoutOutcome.status}
+                  </span>
+                )}
+              </div>
+              {checkoutOutcome.detail && (
+                <p className="attendance-checkout-outcome-detail">{checkoutOutcome.detail}</p>
+              )}
+              {leaveBalanceSummary && (
+                <small className="attendance-checkout-outcome-balance">
+                  Available Leave Balance: {formatLeaveDays(leaveBalanceSummary.remainingLeaves)} day(s)
+                  {leaveBalanceSummary.autoHalfDayDeductions > 0
+                    ? ` · Auto Half-Day Deductions (this year): ${formatLeaveDays(leaveBalanceSummary.autoHalfDayDeductions)} day(s)`
+                    : ""}
+                </small>
+              )}
+            </div>
+          )}
+
 
 
           <div className="attendance-stats-row">
@@ -1287,7 +1358,7 @@ if (!faceRequired) {
                 <span>{item.checkIn}</span>
                 <span>{item.checkOut}</span>
                 <span>{item.hours}</span>
-                <span className={`status ${getStatusClass(item.status)}`}>
+                <span className={`status ${getStatusClass(item.status)}`} title={item.leaveDeductionMessage || item.status}>
                   {item.status}
                 </span>
               </div>

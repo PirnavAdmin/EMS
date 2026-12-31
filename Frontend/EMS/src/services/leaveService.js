@@ -78,3 +78,9 @@ export const updateWfhStatus = (id, payload, config = {}) =>
 
 export const getMyLeaveBalance = (config = {}) =>
   api.get(API_ENDPOINTS.leaveBalance.myLeaveBalance, config);
+
+export const getMyLeaveTransactions = (config = {}) =>
+  api.get(API_ENDPOINTS.leaveBalance.myTransactions, config);
+
+export const getEmployeeLeaveTransactions = (employeeId, config = {}) =>
+  api.get(API_ENDPOINTS.leaveBalance.transactionsByEmployee(employeeId), config);

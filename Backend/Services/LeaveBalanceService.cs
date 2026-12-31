@@ -1,4 +1,6 @@
 using EmployeeManagementSystem.Data;
+using EmployeeManagementSystem.DTOs;
+using EmployeeManagementSystem.Helpers;
 using EmployeeManagementSystem.Interfaces;
 using EmployeeManagementSystem.Models;
 using Microsoft.EntityFrameworkCore;
@@ -114,7 +116,7 @@ namespace EmployeeManagementSystem.Services
 
             DateTime startMonth;
 
-            int carryForward = 0;
+            decimal carryForward = 0m;
 
             if (previousBalance != null)
             {
@@ -180,9 +182,9 @@ namespace EmployeeManagementSystem.Services
 
 
                 // Every eligible month gets 1 leave
-                int monthlyCredit = 1;
+                decimal monthlyCredit = 1m;
 
-                int availableLeaves =
+                decimal availableLeaves =
                     carryForward + monthlyCredit;
 
 
@@ -522,103 +524,590 @@ x.Status.StartsWith("Approved") &&
                 .ToListAsync();
 
             // 4. Paid leaves used
-            int paidLeaves = employeeBalances.Sum(x => x.UsedLeaves);
+            decimal paidLeaves = employeeBalances.Sum(x => x.UsedLeaves);
+            decimal lopLeaves = employeeBalances.Sum(x => x.LopLeaves);
+            var autoHalfDayTxDays = await _context.LeaveBalanceTransactions
+                .AsNoTracking()
+                .Where(t =>
+                    t.EmployeeId == employeeId &&
+                    t.LeaveYear == currentYear &&
+                    t.Source == AttendanceCalculationPolicy.AutoAttendanceSource &&
+                    t.TransactionType == "Deduction" &&
+                    !t.IsReversed)
+                .Select(t => t.Days)
+                .ToListAsync();
+            decimal autoHalfDayDeductions = autoHalfDayTxDays.Sum();
 
             // UL should contain only paid leaves actually consumed
-            int usedLeaves = paidLeaves;
+            decimal usedLeaves = paidLeaves;
 
-            int balanceLeaves = totalLeaves - usedLeaves;
+            decimal balanceLeaves = totalLeaves - usedLeaves;
 
-            if (balanceLeaves < 0)
+            if (balanceLeaves < 0m)
             {
-                balanceLeaves = 0;
+                balanceLeaves = 0m;
             }
 
-            if (balanceLeaves < 0)
-            {
-                balanceLeaves = 0;
-            }
+            var latestMonthBalance = employeeBalances
+                .OrderByDescending(x => x.LeaveMonth)
+                .FirstOrDefault();
 
             return new
             {
                 EmployeeId = employee.Employee_Id,
                 EmployeeName = employee.Name,
 
-                TL = totalLeaves,
+                TL = (decimal)totalLeaves,
                 UL = usedLeaves,
-                BL = balanceLeaves
+                BL = balanceLeaves,
+
+                TotalLeaves = (decimal)totalLeaves,
+                UsedLeaves = usedLeaves,
+                RemainingLeaves = latestMonthBalance?.RemainingLeaves ?? balanceLeaves,
+                LopLeaves = lopLeaves,
+                AutoHalfDayDeductions = autoHalfDayDeductions,
+                LeaveCategoryConfigured = false,
+                HalfDayLeavePolicyNote = "Pooled monthly leave balance is used because no dedicated auto-deduction leave category is configured in Leave Settings."
             };
         }
 
         public async Task<object?> GetMyLeaveBalance(ClaimsPrincipal user)
         {
-            // 1. Get email from JWT token
-            var email = user.FindFirst(ClaimTypes.Email)?
-                .Value?
-                .Trim()
-                .ToLower();
+            // 1. Prefer EmployeeId claim from validated JWT (never trust client input); fallback to email
+            Employee? employee = null;
+            var empIdClaim = user.FindFirst("EmployeeId")?.Value?.Trim();
+            if (!string.IsNullOrWhiteSpace(empIdClaim))
+            {
+                employee = await _context.Employees
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(x => x.Employee_Id == empIdClaim);
+            }
 
-            if (string.IsNullOrWhiteSpace(email))
-                return null;
+            if (employee == null)
+            {
+                var email = user.FindFirst(ClaimTypes.Email)?
+                    .Value?
+                    .Trim()
+                    .ToLower();
 
-            // 2. Find logged-in employee
-            var employee = await _context.Employees
-                .AsNoTracking()
-                .FirstOrDefaultAsync(x =>
-                    x.Email != null &&
-                    x.Email.ToLower() == email);
+                if (string.IsNullOrWhiteSpace(email))
+                    return null;
+
+                employee = await _context.Employees
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(x =>
+                        x.Email != null &&
+                        x.Email.ToLower() == email);
+            }
 
             if (employee == null)
                 return null;
 
-            string employeeId = employee.Employee_Id;
+            return await GetLeaveBalanceByEmployeeId(employee.Employee_Id);
+        }
 
-            int currentYear = DateTime.Today.Year;
+        private async Task<bool> IsEmployeeHolidayAsync(Employee employee, DateTime attendanceDate)
+        {
+            var dayStart = attendanceDate.Date;
+            var dayEnd = dayStart.AddDays(1);
 
-            // 3. Get total allowed leaves (Scoped to Employee's Organization)
-            var leaveSettings = await _context.LeaveSettings
+            var query = _context.Holidays
                 .AsNoTracking()
-                .FirstOrDefaultAsync(s => s.OrganizationId == employee.OrganizationId);
+                .Where(h => h.Holiday_Date >= dayStart && h.Holiday_Date < dayEnd);
 
-            if (leaveSettings == null)
+            if (employee.OrganizationId.HasValue && employee.OrganizationId.Value > 0)
             {
-                leaveSettings = await _context.LeaveSettings.AsNoTracking().FirstOrDefaultAsync();
+                query = query.Where(h => h.OrganizationId == employee.OrganizationId.Value);
             }
 
-            int totalLeaves = leaveSettings?.MaxLeaveDays ?? 12;
+            return await query.AnyAsync();
+        }
 
-
-            // 4. Get paid leaves used for current year
-            var employeeBalances = await _context.EmployeeMonthlyLeaveBalances
+        private async Task<bool> IsEmployeeWeeklyOffAsync(string employeeId, DateTime attendanceDate)
+        {
+            // Check explicit EmployeeWeeklyOffs override first
+            var explicitWeeklyOff = await _context.EmployeeWeeklyOffs
                 .AsNoTracking()
-                .Where(x =>
+                .FirstOrDefaultAsync(x =>
                     x.Employee_Id == employeeId &&
-                    x.LeaveYear == currentYear)
+                    x.IsActive &&
+                    x.EffectiveFrom.Date <= attendanceDate.Date &&
+                    (x.EffectiveTo == null || x.EffectiveTo.Value.Date >= attendanceDate.Date));
+
+            if (explicitWeeklyOff != null &&
+                explicitWeeklyOff.DayName.Equals(attendanceDate.DayOfWeek.ToString(), StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var memberSchedule = await _context.TeamMembers
+                .AsNoTracking()
+                .Where(tm => tm.EmployeeId == employeeId && tm.Team != null && tm.Team.IsActive)
+                .OrderBy(tm => tm.Id)
+                .Select(tm => new
+                {
+                    tm.Team!.WeeklyOffDays,
+                    CustomWeeklyOffDays = tm.TeamMemberOverride != null && tm.TeamMemberOverride.CustomWeeklyOffDays,
+                    OverrideWeeklyOffDays = tm.TeamMemberOverride != null
+                        ? tm.TeamMemberOverride.OverrideWeeklyOffDays
+                        : null
+                })
+                .FirstOrDefaultAsync();
+
+            var configuredDays = memberSchedule?.CustomWeeklyOffDays == true
+                ? memberSchedule.OverrideWeeklyOffDays
+                : memberSchedule?.WeeklyOffDays;
+
+            if (string.IsNullOrWhiteSpace(configuredDays))
+            {
+                return attendanceDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            }
+
+            var days = new HashSet<DayOfWeek>();
+            foreach (var value in configuredDays.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (Enum.TryParse<DayOfWeek>(value.Trim(), true, out var day))
+                    days.Add(day);
+            }
+
+            if (days.Count == 0)
+            {
+                return attendanceDate.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            }
+
+            return days.Contains(attendanceDate.DayOfWeek);
+        }
+
+        private async Task<bool> HasApprovedLeaveCoveringDateAsync(string employeeId, DateTime attendanceDate)
+        {
+            var dayStart = attendanceDate.Date;
+            var dayEnd = dayStart.AddDays(1);
+
+            var leaves = await _context.EmployeeLeaves
+                .AsNoTracking()
+                .Where(l =>
+                    l.EmployeeId == employeeId &&
+                    l.Status != null &&
+                    l.Status.StartsWith("Approved") &&
+                    l.FromDate < dayEnd &&
+                    l.ToDate >= dayStart)
+                .Select(l => new { l.LeaveType, l.ApprovedType, l.Status })
                 .ToListAsync();
 
-            int paidLeaves = employeeBalances.Sum(x => x.UsedLeaves);
+            return leaves.Any(l =>
+                !string.Equals(l.ApprovedType, "WFH", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(l.LeaveType, "Work From Home", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(l.LeaveType, "WFH", StringComparison.OrdinalIgnoreCase) &&
+                !(l.Status != null && l.Status.Contains("WFH", StringComparison.OrdinalIgnoreCase)));
+        }
 
-            int usedLeaves = paidLeaves;
+        private async Task PropagateSubsequentMonthsAsync(
+            string employeeId,
+            int? organizationId,
+            int fromYear,
+            int fromMonth,
+            decimal deltaRemaining)
+        {
+            if (deltaRemaining == 0m)
+                return;
 
-            int balanceLeaves = totalLeaves - usedLeaves;
+            var subsequentBalances = await _context.EmployeeMonthlyLeaveBalances
+                .Where(x =>
+                    x.Employee_Id == employeeId &&
+                    (!organizationId.HasValue || x.OrganizationId == organizationId.Value) &&
+                    (x.LeaveYear > fromYear || (x.LeaveYear == fromYear && x.LeaveMonth > fromMonth)))
+                .OrderBy(x => x.LeaveYear)
+                .ThenBy(x => x.LeaveMonth)
+                .ToListAsync();
 
-            if (balanceLeaves < 0)
+            foreach (var next in subsequentBalances)
             {
-                balanceLeaves = 0;
+                next.CarryForward = Math.Max(0m, next.CarryForward + deltaRemaining);
+                next.AvailableLeaves = Math.Max(0m, next.CarryForward + next.MonthlyCredit);
+                next.RemainingLeaves = Math.Max(0m, next.AvailableLeaves - next.UsedLeaves);
+                next.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+
+        public async Task<AutoLeaveDeductionResultDto> ReconcileAutoHalfDayLeaveAsync(
+            string employeeId,
+            DateTime attendanceDateUtc,
+            int? attendanceId,
+            string? previousStatus,
+            string? newStatus,
+            string? actor = null,
+            bool saveChanges = true)
+        {
+            if (string.IsNullOrWhiteSpace(employeeId))
+            {
+                return new AutoLeaveDeductionResultDto
+                {
+                    Outcome = "Failed",
+                    Message = "Employee ID is required for leave reconciliation."
+                };
             }
 
-            if (balanceLeaves < 0)
-                balanceLeaves = 0;
+            var targetDate = attendanceDateUtc.Date;
+            bool newIsHalfDay = AttendanceCalculationPolicy.IsAutoHalfDayLeaveStatus(newStatus);
+            bool newIsLegacyHalfDay = AttendanceCalculationPolicy.IsHalfDayStatus(newStatus);
 
-            return new
+            var employee = await _context.Employees
+                .AsNoTracking()
+                .FirstOrDefaultAsync(e => e.Employee_Id == employeeId);
+
+            if (employee == null)
             {
-                EmployeeId = employee.Employee_Id,
-                EmployeeName = employee.Name,
+                return new AutoLeaveDeductionResultDto
+                {
+                    Outcome = "Failed",
+                    Message = "Employee not found for automatic leave reconciliation."
+                };
+            }
 
-                TL = totalLeaves,
-                UL = usedLeaves,
-                BL = balanceLeaves
+            var orgId = employee.OrganizationId ?? 0;
+            var dayStart = targetDate;
+            var dayEnd = targetDate.AddDays(1);
+
+            // Fetch existing automatic attendance transactions for this employee + date
+            var existingTransactions = await _context.LeaveBalanceTransactions
+                .Where(t =>
+                    t.EmployeeId == employeeId &&
+                    (!employee.OrganizationId.HasValue || t.OrganizationId == employee.OrganizationId.Value) &&
+                    t.AttendanceDate >= dayStart &&
+                    t.AttendanceDate < dayEnd &&
+                    t.Source == AttendanceCalculationPolicy.AutoAttendanceSource &&
+                    (t.TransactionType == "Deduction" || t.TransactionType == "Reversal"))
+                .OrderByDescending(t => t.Id)
+                .ToListAsync();
+
+            var activeDeduction = existingTransactions
+                .FirstOrDefault(t => t.TransactionType == "Deduction" && !t.IsReversed);
+
+            int nextDeductionSeq = existingTransactions.Count(t => t.TransactionType == "Deduction") + 1;
+            int nextReversalSeq = existingTransactions.Count(t => t.TransactionType == "Reversal") + 1;
+
+            // CASE 1: Status requires automatic 0.5-day deduction ("Half-Day Leave")
+            if (newIsHalfDay)
+            {
+                // Already deducted? Strictly idempotent — never deduct twice.
+                if (activeDeduction != null)
+                {
+                    var currentBalance = await _context.EmployeeMonthlyLeaveBalances
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(b =>
+                            b.Employee_Id == employeeId &&
+                            (!employee.OrganizationId.HasValue || b.OrganizationId == employee.OrganizationId.Value) &&
+                            b.LeaveYear == targetDate.Year &&
+                            b.LeaveMonth == targetDate.Month);
+
+                    return new AutoLeaveDeductionResultDto
+                    {
+                        DeductionApplied = activeDeduction.PaidDaysDeducted > 0m,
+                        LopApplied = activeDeduction.LopDaysDeducted > 0m,
+                        Reversed = false,
+                        Outcome = "AlreadyDeducted",
+                        Days = activeDeduction.Days,
+                        PaidDaysDeducted = activeDeduction.PaidDaysDeducted,
+                        LopDaysDeducted = activeDeduction.LopDaysDeducted,
+                        RemainingBalance = currentBalance?.RemainingLeaves,
+                        UsedLeaves = currentBalance?.UsedLeaves,
+                        LeaveCategory = activeDeduction.LeaveCategory,
+                        TransactionId = activeDeduction.Id,
+                        Message = "Automatic 0.5-day half-day leave deduction was already recorded for this date."
+                    };
+                }
+
+                // Respect existing Holiday rule
+                if (await IsEmployeeHolidayAsync(employee, targetDate))
+                {
+                    return new AutoLeaveDeductionResultDto
+                    {
+                        Outcome = "SkippedHoliday",
+                        Message = "No automatic leave deducted because the date is a configured holiday."
+                    };
+                }
+
+                // Respect existing Weekly Off rule
+                if (await IsEmployeeWeeklyOffAsync(employeeId, targetDate))
+                {
+                    return new AutoLeaveDeductionResultDto
+                    {
+                        Outcome = "SkippedWeeklyOff",
+                        Message = "No automatic leave deducted because the date is a weekly off."
+                    };
+                }
+
+                // Respect existing Approved Leave rule (do not duplicate or overwrite approved leave)
+                if (await HasApprovedLeaveCoveringDateAsync(employeeId, targetDate))
+                {
+                    return new AutoLeaveDeductionResultDto
+                    {
+                        Outcome = "SkippedApprovedLeave",
+                        Message = "No automatic leave deducted because approved leave already covers this date."
+                    };
+                }
+
+                var balance = await GetOrCreateMonthlyBalance(employeeId, targetDate.Year, targetDate.Month);
+                decimal deductionAmount = AttendanceCalculationPolicy.AutoHalfDayDeductionDays;
+                decimal balanceBefore = balance.RemainingLeaves;
+                decimal paidDeducted = 0m;
+                decimal lopDeducted = 0m;
+                string outcome;
+                string reason;
+                string message;
+
+                if (balance.RemainingLeaves >= deductionAmount)
+                {
+                    paidDeducted = deductionAmount;
+                    balance.UsedLeaves += deductionAmount;
+                    balance.RemainingLeaves -= deductionAmount;
+                    outcome = "Deducted";
+                    reason = $"Automatic 0.5-day deduction for Half-Day Leave on {targetDate:yyyy-MM-dd} (working duration below 6 hours).";
+                    message = $"0.5 day automatically deducted from leave balance. Remaining balance: {balance.RemainingLeaves:0.##} day(s).";
+
+                    await PropagateSubsequentMonthsAsync(
+                        employeeId,
+                        employee.OrganizationId,
+                        targetDate.Year,
+                        targetDate.Month,
+                        -deductionAmount);
+                }
+                else
+                {
+                    // Existing policy (LeaveBalanceService.ApproveLeaveAsync): never create negative paid balance; record as LOP.
+                    lopDeducted = deductionAmount;
+                    balance.LopLeaves += deductionAmount;
+                    outcome = "InsufficientBalanceLop";
+                    reason = $"Insufficient leave balance ({balanceBefore:0.##} day available, requires 0.5 day) for Half-Day Leave on {targetDate:yyyy-MM-dd}. Recorded as 0.5 day LOP per existing policy.";
+                    message = $"Insufficient leave balance ({balanceBefore:0.##} day available). 0.5 day recorded as LOP per policy.";
+                }
+
+                balance.UpdatedAt = DateTime.UtcNow;
+
+                var tx = new LeaveBalanceTransaction
+                {
+                    OrganizationId = employee.OrganizationId,
+                    BranchId = employee.Branch_Id,
+                    EmployeeId = employeeId,
+                    AttendanceId = attendanceId,
+                    AttendanceDate = targetDate,
+                    LeaveYear = targetDate.Year,
+                    LeaveMonth = targetDate.Month,
+                    LeaveCategory = null, // No auto-deduction leave category configured; uses pooled monthly balance.
+                    TransactionType = "Deduction",
+                    Days = deductionAmount,
+                    PaidDaysDeducted = paidDeducted,
+                    LopDaysDeducted = lopDeducted,
+                    BalanceBefore = balanceBefore,
+                    BalanceAfter = balance.RemainingLeaves,
+                    Source = AttendanceCalculationPolicy.AutoAttendanceSource,
+                    IsReversed = false,
+                    Reason = reason,
+                    IdempotencyKey = $"AUTO_ATT:{orgId}:{employeeId}:{targetDate:yyyyMMdd}:D{nextDeductionSeq}",
+                    CreatedBy = actor ?? "System",
+                    CreatedAtUtc = DateTime.UtcNow
+                };
+
+                _context.LeaveBalanceTransactions.Add(tx);
+
+                if (saveChanges)
+                {
+                    try
+                    {
+                        await _context.SaveChangesAsync();
+                    }
+                    catch (DbUpdateException)
+                    {
+                        // Concurrent duplicate insert prevented by unique IdempotencyKey index.
+                        _context.Entry(tx).State = EntityState.Detached;
+                        var existing = await _context.LeaveBalanceTransactions
+                            .AsNoTracking()
+                            .FirstOrDefaultAsync(t => t.IdempotencyKey == tx.IdempotencyKey);
+
+                        if (existing != null)
+                        {
+                            return new AutoLeaveDeductionResultDto
+                            {
+                                DeductionApplied = existing.PaidDaysDeducted > 0m,
+                                LopApplied = existing.LopDaysDeducted > 0m,
+                                Outcome = "AlreadyDeducted",
+                                Days = existing.Days,
+                                PaidDaysDeducted = existing.PaidDaysDeducted,
+                                LopDaysDeducted = existing.LopDaysDeducted,
+                                RemainingBalance = existing.BalanceAfter,
+                                LeaveCategory = existing.LeaveCategory,
+                                TransactionId = existing.Id,
+                                Message = "Automatic 0.5-day half-day leave deduction was already recorded concurrently."
+                            };
+                        }
+
+                        throw;
+                    }
+                }
+
+                return new AutoLeaveDeductionResultDto
+                {
+                    DeductionApplied = paidDeducted > 0m,
+                    LopApplied = lopDeducted > 0m,
+                    Reversed = false,
+                    Outcome = outcome,
+                    Days = deductionAmount,
+                    PaidDaysDeducted = paidDeducted,
+                    LopDaysDeducted = lopDeducted,
+                    RemainingBalance = balance.RemainingLeaves,
+                    UsedLeaves = balance.UsedLeaves,
+                    LeaveCategory = tx.LeaveCategory,
+                    TransactionId = tx.Id > 0 ? tx.Id : null,
+                    Message = message
+                };
+            }
+
+            // CASE 2: Status is NOT Half-Day Leave (e.g., Present / Late) — reverse active auto deduction if present
+            if (!newIsLegacyHalfDay && activeDeduction != null)
+            {
+                var balance = await _context.EmployeeMonthlyLeaveBalances
+                    .FirstOrDefaultAsync(b =>
+                        b.Employee_Id == employeeId &&
+                        (!employee.OrganizationId.HasValue || b.OrganizationId == employee.OrganizationId.Value) &&
+                        b.LeaveYear == activeDeduction.LeaveYear &&
+                        b.LeaveMonth == activeDeduction.LeaveMonth);
+
+                decimal balanceBefore = balance?.RemainingLeaves ?? 0m;
+                decimal balanceAfter = balanceBefore;
+
+                if (balance != null)
+                {
+                    if (activeDeduction.PaidDaysDeducted > 0m)
+                    {
+                        balance.UsedLeaves = Math.Max(0m, balance.UsedLeaves - activeDeduction.PaidDaysDeducted);
+                        balance.RemainingLeaves += activeDeduction.PaidDaysDeducted;
+                        balanceAfter = balance.RemainingLeaves;
+
+                        await PropagateSubsequentMonthsAsync(
+                            employeeId,
+                            employee.OrganizationId,
+                            activeDeduction.LeaveYear,
+                            activeDeduction.LeaveMonth,
+                            activeDeduction.PaidDaysDeducted);
+                    }
+
+                    if (activeDeduction.LopDaysDeducted > 0m)
+                    {
+                        balance.LopLeaves = Math.Max(0m, balance.LopLeaves - activeDeduction.LopDaysDeducted);
+                    }
+
+                    balance.UpdatedAt = DateTime.UtcNow;
+                }
+
+                activeDeduction.IsReversed = true;
+
+                var reversalTx = new LeaveBalanceTransaction
+                {
+                    OrganizationId = employee.OrganizationId,
+                    BranchId = employee.Branch_Id,
+                    EmployeeId = employeeId,
+                    AttendanceId = attendanceId ?? activeDeduction.AttendanceId,
+                    AttendanceDate = targetDate,
+                    LeaveYear = activeDeduction.LeaveYear,
+                    LeaveMonth = activeDeduction.LeaveMonth,
+                    LeaveCategory = activeDeduction.LeaveCategory,
+                    TransactionType = "Reversal",
+                    Days = activeDeduction.Days,
+                    PaidDaysDeducted = activeDeduction.PaidDaysDeducted,
+                    LopDaysDeducted = activeDeduction.LopDaysDeducted,
+                    BalanceBefore = balanceBefore,
+                    BalanceAfter = balanceAfter,
+                    Source = AttendanceCalculationPolicy.AutoAttendanceSource,
+                    ReversalOfTransactionId = activeDeduction.Id,
+                    IsReversed = false,
+                    Reason = $"Reversal of automatic 0.5-day deduction for {targetDate:yyyy-MM-dd} after attendance became '{newStatus}'.",
+                    IdempotencyKey = $"AUTO_ATT:{orgId}:{employeeId}:{targetDate:yyyyMMdd}:R{nextReversalSeq}",
+                    CreatedBy = actor ?? "System",
+                    CreatedAtUtc = DateTime.UtcNow
+                };
+
+                _context.LeaveBalanceTransactions.Add(reversalTx);
+
+                if (saveChanges)
+                {
+                    await _context.SaveChangesAsync();
+                }
+
+                string reverseMsg = activeDeduction.PaidDaysDeducted > 0m
+                    ? $"Automatic {activeDeduction.PaidDaysDeducted:0.##}-day leave deduction reversed. Updated remaining balance: {balanceAfter:0.##} day(s)."
+                    : $"Automatic {activeDeduction.LopDaysDeducted:0.##}-day LOP entry reversed after attendance became {newStatus}.";
+
+                return new AutoLeaveDeductionResultDto
+                {
+                    DeductionApplied = false,
+                    LopApplied = false,
+                    Reversed = true,
+                    Outcome = "Reversed",
+                    Days = activeDeduction.Days,
+                    PaidDaysDeducted = activeDeduction.PaidDaysDeducted,
+                    LopDaysDeducted = activeDeduction.LopDaysDeducted,
+                    RemainingBalance = balance?.RemainingLeaves,
+                    UsedLeaves = balance?.UsedLeaves,
+                    LeaveCategory = activeDeduction.LeaveCategory,
+                    TransactionId = reversalTx.Id > 0 ? reversalTx.Id : null,
+                    Message = reverseMsg
+                };
+            }
+
+            // CASE 3: No deduction or reversal needed
+            return new AutoLeaveDeductionResultDto
+            {
+                DeductionApplied = false,
+                LopApplied = false,
+                Reversed = false,
+                Outcome = "NoAction",
+                Days = 0m,
+                Message = "No leave balance adjustment required."
             };
+        }
+
+        public async Task<List<LeaveBalanceTransactionDto>> GetLeaveTransactionsAsync(
+            string employeeId,
+            int? year = null)
+        {
+            if (string.IsNullOrWhiteSpace(employeeId))
+                return new List<LeaveBalanceTransactionDto>();
+
+            var query = _context.LeaveBalanceTransactions
+                .AsNoTracking()
+                .Where(t => t.EmployeeId == employeeId.Trim());
+
+            if (year.HasValue)
+            {
+                query = query.Where(t => t.LeaveYear == year.Value);
+            }
+
+            return await query
+                .OrderByDescending(t => t.AttendanceDate)
+                .ThenByDescending(t => t.Id)
+                .Select(t => new LeaveBalanceTransactionDto
+                {
+                    Id = t.Id,
+                    EmployeeId = t.EmployeeId,
+                    AttendanceId = t.AttendanceId,
+                    AttendanceDate = t.AttendanceDate,
+                    LeaveYear = t.LeaveYear,
+                    LeaveMonth = t.LeaveMonth,
+                    LeaveCategory = t.LeaveCategory,
+                    TransactionType = t.TransactionType,
+                    Days = t.Days,
+                    PaidDaysDeducted = t.PaidDaysDeducted,
+                    LopDaysDeducted = t.LopDaysDeducted,
+                    BalanceBefore = t.BalanceBefore,
+                    BalanceAfter = t.BalanceAfter,
+                    Source = t.Source,
+                    ReversalOfTransactionId = t.ReversalOfTransactionId,
+                    IsReversed = t.IsReversed,
+                    Reason = t.Reason,
+                    CreatedBy = t.CreatedBy,
+                    CreatedAtUtc = t.CreatedAtUtc
+                })
+                .ToListAsync();
         }
     }
 }

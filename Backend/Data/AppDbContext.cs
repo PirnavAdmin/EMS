@@ -134,6 +134,7 @@ namespace EmployeeManagementSystem.Data
 
         //public DbSet<EmployeeLeaveBalance> EmployeeLeaveBalances { get; set; }
         public DbSet<EmployeeMonthlyLeaveBalance> EmployeeMonthlyLeaveBalances { get; set; }
+        public DbSet<LeaveBalanceTransaction> LeaveBalanceTransactions { get; set; }
         public DbSet<AdminNotification> AdminNotifications { get; set; }
 
         public DbSet<Role> Roles { get; set; }
@@ -970,6 +971,30 @@ namespace EmployeeManagementSystem.Data
                     entity.HasIndex(e => new { e.EmployeeId, e.OrganizationId, e.VerifiedAt });
                     entity.HasIndex(e => e.VerificationSessionId);
                     entity.HasIndex(e => e.CreatedAt);
+                });
+
+                modelBuilder.Entity<LeaveBalanceTransaction>(entity =>
+                {
+                    entity.ToTable("leavebalancetransactions");
+                    entity.HasKey(e => e.Id);
+                    entity.Property(e => e.EmployeeId).HasMaxLength(255).IsRequired();
+                    entity.Property(e => e.BranchId).HasMaxLength(100);
+                    entity.Property(e => e.LeaveCategory).HasMaxLength(100);
+                    entity.Property(e => e.TransactionType).HasMaxLength(32).IsRequired();
+                    entity.Property(e => e.Source).HasMaxLength(64).IsRequired();
+                    entity.Property(e => e.Reason).HasMaxLength(500);
+                    entity.Property(e => e.IdempotencyKey).HasMaxLength(160).IsRequired();
+                    entity.Property(e => e.CreatedBy).HasMaxLength(255);
+                    entity.Property(e => e.Days).HasPrecision(5, 2);
+                    entity.Property(e => e.PaidDaysDeducted).HasPrecision(5, 2);
+                    entity.Property(e => e.LopDaysDeducted).HasPrecision(5, 2);
+                    entity.Property(e => e.BalanceBefore).HasPrecision(10, 2);
+                    entity.Property(e => e.BalanceAfter).HasPrecision(10, 2);
+
+                    entity.HasIndex(e => e.IdempotencyKey).IsUnique();
+                    entity.HasIndex(e => new { e.OrganizationId, e.EmployeeId, e.AttendanceDate, e.Source });
+                    entity.HasIndex(e => new { e.EmployeeId, e.LeaveYear, e.LeaveMonth });
+                    entity.HasIndex(e => e.AttendanceId);
                 });
 
                 modelBuilder.Entity<Attendance>(entity =>

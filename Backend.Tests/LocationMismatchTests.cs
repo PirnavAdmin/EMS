@@ -67,6 +67,16 @@ public sealed class LocationMismatchTests
 
         public Task<object?> GetLeaveBalanceByEmployeeId(string employeeId) => Task.FromResult<object?>(null);
         public Task<object?> GetMyLeaveBalance(ClaimsPrincipal user) => Task.FromResult<object?>(null);
+        public Task<AutoLeaveDeductionResultDto> ReconcileAutoHalfDayLeaveAsync(
+            string employeeId,
+            DateTime attendanceDateUtc,
+            int? attendanceId,
+            string? previousStatus,
+            string? newStatus,
+            string? actor = null,
+            bool saveChanges = true) => Task.FromResult(new AutoLeaveDeductionResultDto());
+        public Task<List<LeaveBalanceTransactionDto>> GetLeaveTransactionsAsync(string employeeId, int? year = null) =>
+            Task.FromResult(new List<LeaveBalanceTransactionDto>());
     }
 
     private sealed class FakePermissionService : IPermissionService

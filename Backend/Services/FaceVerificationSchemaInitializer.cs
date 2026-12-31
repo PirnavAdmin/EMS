@@ -120,6 +120,7 @@ namespace EmployeeManagementSystem.Services
                 }
 
                 await EnsureEmployeeInactiveDateColumnAsync(connection, cancellationToken);
+                await EnsureAutoHalfDayLeaveSchemaAsync(connection, cancellationToken);
 
                 var createProfilesSql = @"
 CREATE TABLE IF NOT EXISTS `employeefaceprofiles` (
@@ -222,6 +223,108 @@ CREATE TABLE IF NOT EXISTS `faceverificationlogs` (
             finally
             {
                 semaphore.Release();
+            }
+        }
+
+        private static async Task EnsureAutoHalfDayLeaveSchemaAsync(
+            MySqlConnection connection,
+            CancellationToken cancellationToken)
+        {
+            const string createTransactionsSql = @"
+CREATE TABLE IF NOT EXISTS `leavebalancetransactions` (
+    `Id` INT NOT NULL AUTO_INCREMENT,
+    `OrganizationId` INT NULL,
+    `BranchId` VARCHAR(100) NULL,
+    `EmployeeId` VARCHAR(255) NOT NULL,
+    `AttendanceId` INT NULL,
+    `AttendanceDate` DATETIME(6) NOT NULL,
+    `LeaveYear` INT NOT NULL,
+    `LeaveMonth` INT NOT NULL,
+    `LeaveCategory` VARCHAR(100) NULL,
+    `TransactionType` VARCHAR(32) NOT NULL,
+    `Days` DECIMAL(5,2) NOT NULL,
+    `PaidDaysDeducted` DECIMAL(5,2) NOT NULL,
+    `LopDaysDeducted` DECIMAL(5,2) NOT NULL,
+    `BalanceBefore` DECIMAL(10,2) NOT NULL,
+    `BalanceAfter` DECIMAL(10,2) NOT NULL,
+    `Source` VARCHAR(64) NOT NULL,
+    `ReversalOfTransactionId` INT NULL,
+    `IsReversed` TINYINT(1) NOT NULL DEFAULT 0,
+    `Reason` VARCHAR(500) NULL,
+    `IdempotencyKey` VARCHAR(160) NOT NULL,
+    `CreatedBy` VARCHAR(255) NULL,
+    `CreatedAtUtc` DATETIME(6) NOT NULL,
+    PRIMARY KEY (`Id`),
+    UNIQUE INDEX `IX_leavebalancetransactions_IdempotencyKey` (`IdempotencyKey`),
+    INDEX `IX_leavebalancetransactions_Org_Emp_Date_Source` (`OrganizationId`, `EmployeeId`, `AttendanceDate`, `Source`),
+    INDEX `IX_leavebalancetransactions_Emp_Year_Month` (`EmployeeId`, `LeaveYear`, `LeaveMonth`),
+    INDEX `IX_leavebalancetransactions_AttendanceId` (`AttendanceId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
+
+            await using (var createCmd = new MySqlCommand(createTransactionsSql, connection))
+            {
+                await createCmd.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            // Locate EmployeeMonthlyLeaveBalance regardless of table-name casing (Linux vs Windows MySQL).
+            string? monthlyBalanceTable = null;
+            await using (var tblCmd = new MySqlCommand(
+                @"SELECT TABLE_NAME FROM information_schema.TABLES
+                  WHERE TABLE_SCHEMA = DATABASE()
+                    AND LOWER(TABLE_NAME) = 'employeemonthlyleavebalance'
+                  LIMIT 1;",
+                connection))
+            {
+                var found = await tblCmd.ExecuteScalarAsync(cancellationToken);
+                if (found != null && found != DBNull.Value)
+                {
+                    monthlyBalanceTable = Convert.ToString(found);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(monthlyBalanceTable))
+                return;
+
+            var colTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            await using (var colCmd = new MySqlCommand(
+                @"SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE()
+                    AND TABLE_NAME = @tbl;",
+                connection))
+            {
+                colCmd.Parameters.AddWithValue("@tbl", monthlyBalanceTable);
+                await using var reader = await colCmd.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                {
+                    colTypes[reader.GetString(0)] = reader.GetString(1);
+                }
+            }
+
+            var decimalColumns = new (string Name, string DefaultValue)[]
+            {
+                ("MonthlyCredit", "1.00"),
+                ("CarryForward", "0.00"),
+                ("AvailableLeaves", "1.00"),
+                ("UsedLeaves", "0.00"),
+                ("LopLeaves", "0.00"),
+                ("RemainingLeaves", "1.00")
+            };
+
+            var alterClauses = new List<string>();
+            foreach (var (colName, defaultValue) in decimalColumns)
+            {
+                if (colTypes.TryGetValue(colName, out var dataType) &&
+                    !string.Equals(dataType, "decimal", StringComparison.OrdinalIgnoreCase))
+                {
+                    alterClauses.Add($"MODIFY COLUMN `{colName}` DECIMAL(10,2) NOT NULL DEFAULT {defaultValue}");
+                }
+            }
+
+            if (alterClauses.Count > 0)
+            {
+                var alterSql = $"ALTER TABLE `{monthlyBalanceTable}` {string.Join(", ", alterClauses)};";
+                await using var alterCmd = new MySqlCommand(alterSql, connection);
+                await alterCmd.ExecuteNonQueryAsync(cancellationToken);
             }
         }
 
