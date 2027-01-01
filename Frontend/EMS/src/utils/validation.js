@@ -150,17 +150,6 @@ export const validatePhoneNumber = (
     return `${label} cannot be all zeros`;
   }
 
-  if (digits.split("").every((digit) => digit === digits[0])) {
-    return `${label} cannot use the same digit repeatedly`;
-  }
-
-  const phoneDigits = digits.split("").map(Number);
-  const differences = phoneDigits.slice(1).map((digit, index) => digit - phoneDigits[index]);
-  if (differences.every((difference) => difference === 1) ||
-      differences.every((difference) => difference === -1)) {
-    return `${label} cannot be a sequential number`;
-  }
-
   if (!INDIAN_PHONE_PATTERN.test(digits)) {
     return `Enter a valid ${label.toLowerCase()}`;
   }
