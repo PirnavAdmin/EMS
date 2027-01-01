@@ -67,6 +67,12 @@ const PAYSLIP_KEYWORDS = [
   "INCOME TAX"
 ];
 
+const EMPLOYMENT_DOCUMENT_KEYWORDS = {
+  offer: ["OFFER LETTER", "LETTER OF OFFER", "EMPLOYMENT OFFER", "OFFER OF EMPLOYMENT", "OFFERED THE POSITION", "OFFERED THE ROLE", "OFFERED YOU", "OFFER YOU", "WE ARE PLEASED TO OFFER", "APPOINTMENT LETTER", "LETTER OF APPOINTMENT", "APPOINTMENT ORDER", "EMPLOYMENT APPOINTMENT"],
+  appointment: ["APPOINTMENT LETTER", "LETTER OF APPOINTMENT", "APPOINTMENT ORDER", "EMPLOYMENT APPOINTMENT"],
+  relieving: ["RELIEVING LETTER", "RELIEVING CERTIFICATE", "EXPERIENCE LETTER", "WORK EXPERIENCE CERTIFICATE", "EMPLOYMENT CERTIFICATE", "STANDS RELIEVED", "RELIEVED OF HIS DUTIES", "RELIEVED OF HER DUTIES", "RELIEVED OF THEIR DUTIES", "SEPARATION FROM THE ORGANIZATION", "SEPARATION FROM THE ORGANISATION"]
+};
+
 const ocrResultCache = new WeakMap();
 const NO_DOCUMENT_TEXT_MESSAGE =
   "This file doesn't appear to contain a document - please upload the actual certificate/document, not a photo.";
@@ -210,9 +216,51 @@ export const validatePayslipDocument = async (file) => {
   return { valid: true, warning: false, reason: "", matches };
 };
 
+export const validateEmploymentDocument = async (file, documentType) => {
+  const type = String(documentType || "").toLowerCase();
+  const expectedType = type.includes("appointment")
+    ? "appointment"
+    : type.includes("relieving") || type.includes("experience")
+      ? "relieving"
+      : type.includes("offer")
+        ? "offer"
+        : "";
+  if (!expectedType) return null;
+
+  const { text, readable } = await readDocumentText(file);
+  const matches = getMatches(text, EMPLOYMENT_DOCUMENT_KEYWORDS[expectedType]);
+  const payslipMatches = getMatches(text, PAYSLIP_KEYWORDS);
+  const isPayslip = payslipMatches.length >= 3;
+  const isExperienceStyleRelievingLetter =
+    expectedType === "relieving" &&
+    matches.some((match) => ["STANDS RELIEVED", "RELIEVED OF HIS DUTIES", "RELIEVED OF HER DUTIES", "RELIEVED OF THEIR DUTIES"].includes(match)) &&
+    (text.includes("EMPLOYED WITH") || text.includes("EMPLOYED BY") || text.includes("ORGANIZATION") || text.includes("ORGANISATION"));
+  if (
+    !readable ||
+    isPayslip ||
+    (expectedType === "relieving" ? matches.length === 0 || (!isExperienceStyleRelievingLetter && !matches.some((match) => ["RELIEVING LETTER", "RELIEVING CERTIFICATE", "EXPERIENCE LETTER", "WORK EXPERIENCE CERTIFICATE", "EMPLOYMENT CERTIFICATE"].includes(match))) : matches.length === 0)
+  ) {
+    const label = expectedType === "relieving"
+      ? "relieving/experience"
+      : expectedType === "offer"
+        ? "offer"
+        : "appointment";
+    return {
+      valid: false,
+      warning: false,
+      reason: `This doesn't look like the selected ${label} letter. Please upload the correct document.`
+    };
+  }
+  return { valid: true, warning: false, reason: "", matches };
+};
+
 export const validateOcrDocumentType = (file, documentType) => {
   const validationType = getOcrValidationType(documentType);
   if (validationType === "payslip") return validatePayslipDocument(file);
   if (validationType) return validateCertificateDocument(file, validationType);
+  const type = String(documentType || "").toLowerCase();
+  if (type.includes("offer") || type.includes("appointment") || type.includes("relieving") || type.includes("experience")) {
+    return validateEmploymentDocument(file, documentType);
+  }
   return Promise.resolve(null);
 };

@@ -25,6 +25,14 @@ import {
 import useTheme from "../theme/useTheme";
 import ChangePasswordModal from "./ChangePasswordModal";
 
+const formatDisplayName = (value = "") =>
+  String(value)
+    .trim()
+    .replace(/[._-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .toLowerCase()
+    .replace(/(^|\s)([a-z])/g, (match, boundary, letter) => `${boundary}${letter.toUpperCase()}`);
+
 const getGreetingMeta = () => {
   const hour = new Date().getHours();
 
@@ -81,13 +89,26 @@ function Header({
       return "Super Admin";
     }
 
+    const authUser = authSnapshot.user || {};
+    const recordedName = [
+      authUser.firstName ?? authUser.FirstName,
+      authUser.middleName ?? authUser.MiddleName,
+      authUser.lastName ?? authUser.LastName
+    ].filter(Boolean).join(" ") ||
+      authUser.displayName || authUser.DisplayName ||
+      authUser.fullName || authUser.FullName ||
+      authUser.name || authUser.Name;
+    if (recordedName && !String(recordedName).includes("@")) {
+      return formatDisplayName(recordedName);
+    }
+
     const safeEmail = String(email || "").trim();
     if (!safeEmail || safeEmail === "No Email") {
       return "User";
     }
 
-    return safeEmail.split("@")[0].replace(/[._-]+/g, " ");
-  }, [email, isSuperAdminUser]);
+    return formatDisplayName(safeEmail.split("@")[0]);
+  }, [authSnapshot.user, email, isSuperAdminUser]);
   const GreetingIcon = greetingMeta.Icon;
   const unreadCount = useMemo(
     () => notifications.filter((notification) => !notification.isRead).length,

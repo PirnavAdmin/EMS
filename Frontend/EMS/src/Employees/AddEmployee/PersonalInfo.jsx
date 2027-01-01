@@ -26,6 +26,49 @@ import {
 } from
   "../../utils/validation";
 
+const capitalizeName = (value = "") =>
+  String(value)
+    .toLowerCase()
+    .replace(/(^|\s)([a-z])/g, (match, boundary, letter) => `${boundary}${letter.toUpperCase()}`);
+
+const normalizePostalLocation = (value = "") =>
+  String(value)
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\b(district|dist)\b/g, " ")
+    .replace(/\b(post office|head office|branch office|sub office|h o|s o|b o|town)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const isSequentialPincode = (pincode) => {
+  if (/^(\d)\1{5}$/.test(pincode)) return true;
+  const digits = String(pincode).split("").map(Number);
+  const differences = digits.slice(1).map((digit, index) => digit - digits[index]);
+  return differences.every((difference) => difference === 1) ||
+    differences.every((difference) => difference === -1);
+};
+
+const lookupIndianPincode = async (pincode) => {
+  const response = await fetch(`https://api.postalpincode.in/pincode/${encodeURIComponent(pincode)}`);
+  if (!response.ok) throw new Error("PIN code lookup is temporarily unavailable. Please try again.");
+  const result = await response.json();
+  const offices = Array.isArray(result?.[0]?.PostOffice) ? result[0].PostOffice : [];
+  if (result?.[0]?.Status !== "Success" || offices.length === 0) {
+    return { valid: false };
+  }
+  return {
+    valid: true,
+    stateName: offices.find((office) => office.State)?.State || "India",
+    districtName: offices.find((office) => office.District)?.District || "",
+    officeNames: offices.map((office) => office.Name).filter(Boolean),
+    states: [...new Set(offices.map((office) => normalizePostalLocation(office.State)).filter(Boolean))],
+    districts: [...new Set([
+      ...offices.map((office) => normalizePostalLocation(office.District)),
+      ...offices.map((office) => normalizePostalLocation(office.Name))
+    ].filter(Boolean))]
+  };
+};
+
 const INITIAL_FORM_DATA = {
   employeeId: "",
   firstName: "",
@@ -144,9 +187,9 @@ function PersonalInfo({ onNext, viewMode, data, employeeId = "", selfProfile = f
         ""
       ),
 
-      firstName: String(data?.firstName ?? ""),
+      firstName: capitalizeName(data?.firstName ?? ""),
       middleName: String(data?.middleName ?? ""),
-      lastName: String(data?.lastName ?? ""),
+      lastName: capitalizeName(data?.lastName ?? ""),
       dob: data?.dateOfBirth ?
         data.dateOfBirth.split("T")[0] :
         "",
@@ -181,6 +224,49 @@ function PersonalInfo({ onNext, viewMode, data, employeeId = "", selfProfile = f
       pincode: String(data?.pincode ?? "")
     }));
   }, [data, employeeId]);
+
+  useEffect(() => {
+    const pincode = formData.pincode;
+    if (viewMode || !/^[1-9][0-9]{5}$/.test(pincode) || isSequentialPincode(pincode)) return undefined;
+
+    let cancelled = false;
+    const timeoutId = window.setTimeout(async () => {
+      try {
+        const postalLookup = await lookupIndianPincode(pincode);
+        if (!postalLookup.valid || cancelled) return;
+
+        const city = normalizePostalLocation(formData.city);
+        const matchingOfficeName = postalLookup.officeNames.find(
+          (officeName) => normalizePostalLocation(officeName) === city
+        );
+        setFormData((current) => {
+          if (current.pincode !== pincode) return current;
+          return {
+            ...current,
+            country: "India",
+            state: postalLookup.stateName || current.state,
+            district: matchingOfficeName
+              ? matchingOfficeName.replace(/\s+(H\.O\.|S\.O\.|B\.O\.)$/i, "").trim()
+              : postalLookup.districtName || current.district
+          };
+        });
+        setErrors((current) => ({
+          ...current,
+          pincode: "",
+          country: "",
+          state: "",
+          district: ""
+        }));
+      } catch {
+        // Keep the entered address intact when the postal lookup is unavailable.
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
+  }, [formData.pincode, formData.city, viewMode]);
 
   useEffect(() => {
     const fetchDepartments = async () => {
@@ -238,6 +324,7 @@ function PersonalInfo({ onNext, viewMode, data, employeeId = "", selfProfile = f
 
     if (["firstName", "middleName", "lastName"].includes(name)) {
       nextValue = sanitizeLettersAndSpaces(value, 30);
+      if (name === "firstName" || name === "lastName") nextValue = capitalizeName(nextValue);
     }
 
     if (name === "phone") {
@@ -483,8 +570,10 @@ function PersonalInfo({ onNext, viewMode, data, employeeId = "", selfProfile = f
       nextErrors.country = "Only alphabets allowed (max 30 characters)";
     }
 
-    if (!/^[0-9]{6}$/.test(formData.pincode)) {
-      nextErrors.pincode = "Enter valid 6-digit pincode";
+    if (!/^[1-9][0-9]{5}$/.test(formData.pincode)) {
+      nextErrors.pincode = "Enter a valid 6-digit Indian PIN code";
+    } else if (isSequentialPincode(formData.pincode)) {
+      nextErrors.pincode = "Enter a valid Indian PIN code, not a repeated or sequential number";
     }
 
     return nextErrors;
@@ -507,6 +596,32 @@ function PersonalInfo({ onNext, viewMode, data, employeeId = "", selfProfile = f
 
     setApiError("");
     setSuccessMsg("");
+
+    try {
+      const postalLookup = await lookupIndianPincode(formData.pincode);
+      if (!postalLookup.valid) {
+        setErrors((prev) => ({ ...prev, pincode: "This PIN code was not found in India's postal directory" }));
+        return;
+      }
+
+      const enteredState = normalizePostalLocation(formData.state);
+      const enteredDistrict = normalizePostalLocation(formData.district);
+      if (!postalLookup.states.includes(enteredState)) {
+        setErrors((prev) => ({ ...prev, pincode: "PIN code does not match the entered state" }));
+        return;
+      }
+      if (!postalLookup.districts.includes(enteredDistrict)) {
+        setErrors((prev) => ({ ...prev, pincode: "PIN code does not match the entered district" }));
+        return;
+      }
+    } catch (error) {
+      setErrors((prev) => ({
+        ...prev,
+        pincode: error?.message || "PIN code lookup is temporarily unavailable. Please try again."
+      }));
+      return;
+    }
+
     setSaving(true);
 
     const normalizedEmployeeId = normalizeEmployeeId(formData.employeeId);
@@ -521,9 +636,9 @@ function PersonalInfo({ onNext, viewMode, data, employeeId = "", selfProfile = f
 
     const payload = {
       employee_Id: normalizedEmployeeId,
-      firstName: normalizeWhitespace(formData.firstName),
+      firstName: capitalizeName(normalizeWhitespace(formData.firstName)),
       middleName: normalizeApiString(formData.middleName),
-      lastName: normalizeWhitespace(formData.lastName),
+      lastName: capitalizeName(normalizeWhitespace(formData.lastName)),
       dateOfBirth: toIsoDateString(formData.dob),
       phoneNumber: sanitizePhoneInput(formData.phone),
       email: sanitizeEmailInput(formData.email, 60),
@@ -793,7 +908,22 @@ function PersonalInfo({ onNext, viewMode, data, employeeId = "", selfProfile = f
 
             <label>Phone Number<span className="required">*</span></label>
 
-            <input type="tel" name="phone" value={formData.phone} onChange={handleChange} className={getFieldClassName("phone")} disabled={viewMode} />
+            <div className={`employee-phone-input ${errors.phone ? "is-invalid" : ""}`}>
+              <span className="employee-phone-country-code" aria-label="India country code">+91</span>
+              <input
+                type="tel"
+                name="phone"
+                value={formData.phone}
+                onChange={handleChange}
+                className={getFieldClassName("phone")}
+                placeholder="9876543210"
+                inputMode="numeric"
+                autoComplete="tel-national"
+                maxLength={10}
+                aria-label="Phone number without country code"
+                disabled={viewMode}
+              />
+            </div>
 
             {renderError("phone")}
 
@@ -1080,6 +1210,8 @@ function PersonalInfo({ onNext, viewMode, data, employeeId = "", selfProfile = f
             <label>Pincode<span className="required">*</span></label>
 
             <input type="text" name="pincode" value={formData.pincode} onChange={handleChange} className={getFieldClassName("pincode")} disabled={viewMode} />
+
+            <small>Enter a 6-digit PIN code to fill country, state, and district automatically.</small>
 
             {renderError("pincode")}
 
